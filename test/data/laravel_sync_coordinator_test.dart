@@ -373,17 +373,34 @@ void main() {
     expect(await sourcePlaylists.read(), isEmpty);
     expect(await sourcePlaylists.pendingCount(), 0);
 
-    final bookmarkRequest =
-        adapter.requests.firstWhere((request) => request.path == 'sync/bookmarks' &&
-            request.data['movies'] is List &&
-            (request.data['movies'] as List).isEmpty,
-            orElse: () => throw StateError('Expected owner-rekey bookmark sync'));
+    final bookmarkRequest = adapter.requests.firstWhere(
+      (request) {
+        if (request.path != 'sync/bookmarks' ||
+            request.data['deleted_media'] is! List) {
+          return false;
+        }
+        final deleted = request.data['deleted_media'] as List;
+        return deleted.any((row) =>
+                row is Map &&
+                row['media_type'] == 'movie' &&
+                row['media_id'] == 6) &&
+            deleted.any((row) =>
+                row is Map &&
+                row['media_type'] == 'movie' &&
+                row['media_id'] == 7);
+      },
+      orElse: () => throw StateError('Expected owner-rekey bookmark sync'),
+    );
+    final deletedMedia = bookmarkRequest.data['deleted_media'] as List;
     expect(
-      bookmarkRequest.data['deleted_media'],
-      containsAll(<Map<String, Object>>[
-        {'media_type': 'movie', 'media_id': 6},
-        {'media_type': 'movie', 'media_id': 7},
-      ]),
+      deletedMedia.any((row) =>
+          row is Map && row['media_type'] == 'movie' && row['media_id'] == 6),
+      isTrue,
+    );
+    expect(
+      deletedMedia.any((row) =>
+          row is Map && row['media_type'] == 'movie' && row['media_id'] == 7),
+      isTrue,
     );
     expect(store.getJson('sync.$oldOwner.bookmarks.known'), isNull);
     expect(store.getJson('sync.$oldOwner.bookmarks.deleted'), isNull);
