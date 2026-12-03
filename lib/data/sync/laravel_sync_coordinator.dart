@@ -1,0 +1,278 @@
+import 'sync_cursor.dart';
+import '../../controllers/wellness_database_controller.dart';
+import '../../core/storage/kv_store.dart';
+import '../../core/time/server_clock.dart';
+import '../playlists/playlist_store.dart';
+import '../repositories/bookmark_repository.dart';
+import '../repositories/playlist_repository.dart';
+import '../repositories/recently_watched_repository.dart';
+import '../repositories/wellness_repository.dart';
+import 'bookmark_sync_engine.dart';
+import 'library_scope.dart';
+import 'local_library.dart';
+import 'playlist_sync_engine.dart';
+import 'recent_sync_engine.dart';
+import 'sync_runner.dart';
+import 'wellness_sync_engine.dart';
+
+class LaravelSyncCoordinator {
+  LaravelSyncCoordinator(
+      {required this.bookmarkRepository,
+      required this.recentRepository,
+      required this.wellnessRepository,
+      required this.store,
+      required this.clock,
+      required this.authenticatedOwner,
+      this.playlistRepository,
+      WellnessDatabaseController? wellness,
+      Future<LocalLibrary> Function(String)? openLibrary,
+      Future<PlaylistStore> Function(String)? openPlaylists})
+      : wellness = wellness ?? WellnessDatabaseController.instance,
+        _openLibrary = openLibrary ?? LocalLibrary.open,
+        _openPlaylists = openPlaylists ?? PlaylistStore.forOwner {
+    bookmarks = SyncRunner(
+        canSync: () => canSync,
+        autoInterval: const Duration(minutes: 10),
+        debounce: const Duration(seconds: 3),
+        run: (owner, current) async {
+          final db = await _openLibrary(owner);
+          await BookmarkSyncEngine(bookmarkRepository)
+              .sync(owner, db.movies, db.tv, isCurrent: current);
+          if (current()) {
+            await store.setInt(
+                'sync.$owner.bookmarks.last_synced', clock.nowUtcMs());
+          }
+        });
+    recents = SyncRunner(
+        canSync: () => canSync,
+        autoInterval: const Duration(minutes: 2),
+        debounce: const Duration(seconds: 5),
+        run: (owner, current) async {
+          final db = await _openLibrary(owner);
+          await RecentSyncEngine(recentRepository, clock).sync(
+              owner, db.recentMovies, db.recentEpisodes,
+              isCurrent: current);
+        });
+    playlists = SyncRunner(
+        canSync: () => canSync && playlistRepository != null,
+        autoInterval: const Duration(minutes: 10),
+        debounce: const Duration(seconds: 2),
+        run: (owner, current) async {
+          final more = await PlaylistSyncEngine(playlistRepository!)
+              .sync(owner, await _openPlaylists(owner), isCurrent: current);
+          if (current()) {
+            await store.setInt(
+                'sync.$owner.playlists.last_synced', clock.nowUtcMs());
+            if (more) playlists.changed();
+          }
+        });
+    wellnessSync = SyncRunner(
+        canSync: () => canSync,
+        autoInterval: const Duration(minutes: 2),
+        debounce: const Duration(seconds: 5),
+        run: (owner, current) =>
+            WellnessSyncEngine(wellnessRepository, this.wellness, clock)
+                .sync(owner, isCurrent: current));
+  }
+  final BookmarkRepository bookmarkRepository;
+
+  /// Null where the app is built without custom-list sync (some tests).
+  final PlaylistRepository? playlistRepository;
+  final RecentlyWatchedRepository recentRepository;
+  final WellnessRepository wellnessRepository;
+  final KvStore store;
+  final ServerClock clock;
+  final String? Function() authenticatedOwner;
+  final WellnessDatabaseController wellness;
+  final Future<LocalLibrary> Function(String) _openLibrary;
+  final Future<PlaylistStore> Function(String) _openPlaylists;
+  late final SyncRunner bookmarks, recents, wellnessSync, playlists;
+
+  /// [owner]'s custom lists on this device.
+  Future<PlaylistStore> openPlaylists(String owner) => _openPlaylists(owner);
+  bool get canSync =>
+      LibraryScope.enabled &&
+      authenticatedOwner() == LibraryScope.owner &&
+      LibraryScope.owner.startsWith('user:');
+
+  void activateOwner(String? owner) {
+    if (LibraryScope.owner != (owner ?? 'guest')) {
+      bookmarks.ownerChanged();
+      playlists.ownerChanged();
+      recents.ownerChanged();
+      wellnessSync.ownerChanged();
+    }
+    LibraryScope.activate(owner);
+    if (owner != null) {
+      final stamp = store.getInt('sync.$owner.bookmarks.last_synced');
+      bookmarks.lastSynced.value = stamp == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(stamp, isUtc: true);
+      final listsStamp = store.getInt('sync.$owner.playlists.last_synced');
+      playlists.lastSynced.value = listsStamp == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(listsStamp, isUtc: true);
+      recents.lastSynced.value =
+          SyncCursor.load(store, owner, 'recent').lastSyncAt;
+      wellnessSync.lastSynced.value =
+          SyncCursor.load(store, owner, 'wellness').lastSyncAt;
+    }
+  }
+
+  Set<String> _bookmarkJournal(String key) {
+    final raw = store.getJson(key);
+    if (raw == null) return <String>{};
+    if (raw is! List || raw.any((value) => value is! String)) {
+      throw FormatException('Invalid bookmark journal: $key');
+    }
+    return raw.cast<String>().toSet();
+  }
+
+  Future<void> _mergeBookmarkJournals(String fromOwner, String toOwner) async {
+    if (fromOwner == toOwner) return;
+    final known = <String>{
+      ..._bookmarkJournal('sync.$fromOwner.bookmarks.known'),
+      ..._bookmarkJournal('sync.$toOwner.bookmarks.known'),
+    };
+    final deleted = <String>{
+      ..._bookmarkJournal('sync.$fromOwner.bookmarks.deleted'),
+      ..._bookmarkJournal('sync.$toOwner.bookmarks.deleted'),
+    };
+    await store.setJson(
+      'sync.$toOwner.bookmarks.known',
+      known.toList()..sort(),
+    );
+    await store.setJson(
+      'sync.$toOwner.bookmarks.deleted',
+      deleted.toList()..sort(),
+    );
+  }
+
+  Future<void> _clearBookmarkJournals(String owner) async {
+    await store.remove('sync.$owner.bookmarks.known');
+    await store.remove('sync.$owner.bookmarks.deleted');
+  }
+
+  Future<bool> syncAll() async {
+    final owner = authenticatedOwner();
+    final bookmarkSuccess = await bookmarks.sync();
+    final recentSuccess = await recents.sync();
+    final wellnessSuccess = await wellnessSync.sync();
+    final playlistSuccess =
+        playlistRepository == null ? true : await playlists.sync();
+    final success = bookmarkSuccess &&
+        recentSuccess &&
+        wellnessSuccess &&
+        playlistSuccess;
+    if (success && owner != null && authenticatedOwner() == owner) {
+      await _clearGuestCopy(owner);
+    }
+    return success;
+  }
+
+  Future<void> mergeGuest(String owner) async {
+    final claimed = store.getString('sync.guest.claimed_by');
+    // Failed/offline merges remain assigned to the account that claimed them.
+    if (claimed != null && claimed != owner) {
+      await syncAll();
+      return;
+    }
+    await store.setString('sync.guest.claimed_by', owner);
+    final guest = await _openLibrary('guest');
+    final account = await _openLibrary(owner);
+    final copied = await guest.copyInto(account);
+    await store.setJson('sync.guest.copied', copied);
+    await _mergeBookmarkJournals('guest', owner);
+    await (await _openPlaylists('guest'))
+        .moveInto(await _openPlaylists(owner));
+    await wellness.moveOwner(fromOwnerId: 'guest', toOwnerId: owner);
+    await syncAll();
+  }
+
+  /// Re-keys a legacy Firebase owner's local stores after the Laravel session
+  /// has been established. Data remains in the source until the destination
+  /// finishes bookmark, recent, and wellness synchronization. A durable
+  /// marker lets the Firebase bridge retry this operation after process death.
+  Future<bool> rekeyLocalOwner(String fromOwner, String toOwner) async {
+    if (fromOwner == toOwner) return true;
+    if (!fromOwner.startsWith('user:') || !toOwner.startsWith('user:')) {
+      throw ArgumentError('Owner re-key requires two user-scoped owners.');
+    }
+    if (!canSync ||
+        authenticatedOwner() != toOwner ||
+        LibraryScope.owner != toOwner) {
+      return false;
+    }
+
+    final markerKey = 'sync.$toOwner.owner_rekey';
+    final previous = store.getJson(markerKey);
+    if (previous is Map && previous['from'] != null &&
+        previous['from'] != fromOwner) {
+      throw StateError('A different owner re-key is already pending.');
+    }
+
+    final source = await _openLibrary(fromOwner);
+    final destination = await _openLibrary(toOwner);
+    final snapshots = await source.copyInto(destination);
+    // Keep the durable marker small. Source rows remain untouched until sync
+    // succeeds, so a retry after process death can take a fresh safe snapshot.
+    await store.setJson(markerKey, <String, String>{
+      'from': fromOwner,
+    });
+
+    await _mergeBookmarkJournals(fromOwner, toOwner);
+    await (await _openPlaylists(fromOwner))
+        .moveInto(await _openPlaylists(toOwner));
+    await wellness.moveOwner(
+      fromOwnerId: fromOwner,
+      toOwnerId: toOwner,
+    );
+
+    final success = await syncAll();
+    if (!success ||
+        authenticatedOwner() != toOwner ||
+        LibraryScope.owner != toOwner) {
+      return false;
+    }
+
+    await source.clearCopied(snapshots);
+    await _clearBookmarkJournals(fromOwner);
+    await store.remove(markerKey);
+    return true;
+  }
+
+  Future<void> _clearGuestCopy(String owner) async {
+    if (store.getString('sync.guest.claimed_by') != owner) return;
+    final raw = store.getJson('sync.guest.copied');
+    if (raw is! List || raw.length != 4) return;
+    final snapshots = raw
+        .map((rows) => (rows as List)
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList())
+        .toList();
+    await (await _openLibrary('guest')).clearCopied(snapshots);
+    await _clearBookmarkJournals('guest');
+    await store.remove('sync.guest.copied');
+    await store.remove('sync.guest.claimed_by');
+  }
+
+  Future<void> deleteLocal(String owner) async {
+    // Invalidate an old request before wiping its captured database handles.
+    LibraryScope.generation++;
+    await (await _openLibrary(owner)).clear();
+    await (await _openPlaylists(owner)).clear();
+    await wellness.permanentlyDeleteOwner(owner);
+    await store.removePrefix('sync.$owner.');
+    if (store.getString('sync.guest.claimed_by') == owner) {
+      await _clearGuestCopy(owner);
+      await store.remove('sync.guest.claimed_by');
+    }
+  }
+
+  void dispose() {
+    bookmarks.dispose();
+    playlists.dispose();
+    recents.dispose();
+    wellnessSync.dispose();
+  }
+}
