@@ -11,6 +11,7 @@ import 'package:raven23/core/error/result.dart';
 import 'package:raven23/core/network/interceptors/auth_interceptor.dart';
 import 'package:raven23/core/time/server_clock.dart';
 import 'package:raven23/data/models/auth_requests.dart';
+import 'package:raven23/data/playlists/playlist.dart';
 import 'package:raven23/data/playlists/playlist_store.dart';
 import 'package:raven23/data/repositories/auth_repository.dart';
 import 'package:raven23/data/repositories/bookmark_repository.dart';
@@ -332,7 +333,6 @@ void main() {
       ..enqueueJson({
         'success': true,
         'movies': [
-          {'id': 88, 'title': 'Existing target'},
           {'id': 99, 'title': 'Firebase local bookmark'}
         ],
         'tvShows': []
