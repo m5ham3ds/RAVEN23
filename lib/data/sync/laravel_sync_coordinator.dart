@@ -119,14 +119,51 @@ class LaravelSyncCoordinator {
     }
   }
 
+  Set<String> _bookmarkJournal(String key) {
+    final raw = store.getJson(key);
+    if (raw == null) return <String>{};
+    if (raw is! List || raw.any((value) => value is! String)) {
+      throw FormatException('Invalid bookmark journal: $key');
+    }
+    return raw.cast<String>().toSet();
+  }
+
+  Future<void> _mergeBookmarkJournals(String fromOwner, String toOwner) async {
+    if (fromOwner == toOwner) return;
+    final known = <String>{
+      ..._bookmarkJournal('sync.$fromOwner.bookmarks.known'),
+      ..._bookmarkJournal('sync.$toOwner.bookmarks.known'),
+    };
+    final deleted = <String>{
+      ..._bookmarkJournal('sync.$fromOwner.bookmarks.deleted'),
+      ..._bookmarkJournal('sync.$toOwner.bookmarks.deleted'),
+    };
+    await store.setJson(
+      'sync.$toOwner.bookmarks.known',
+      known.toList()..sort(),
+    );
+    await store.setJson(
+      'sync.$toOwner.bookmarks.deleted',
+      deleted.toList()..sort(),
+    );
+  }
+
+  Future<void> _clearBookmarkJournals(String owner) async {
+    await store.remove('sync.$owner.bookmarks.known');
+    await store.remove('sync.$owner.bookmarks.deleted');
+  }
+
   Future<bool> syncAll() async {
     final owner = authenticatedOwner();
     final bookmarkSuccess = await bookmarks.sync();
     final recentSuccess = await recents.sync();
     final wellnessSuccess = await wellnessSync.sync();
-    // Lists are not part of the guest copy below, so they do not hold it up.
-    await playlists.sync();
-    final success = bookmarkSuccess && recentSuccess && wellnessSuccess;
+    final playlistSuccess =
+        playlistRepository == null ? true : await playlists.sync();
+    final success = bookmarkSuccess &&
+        recentSuccess &&
+        wellnessSuccess &&
+        playlistSuccess;
     if (success && owner != null && authenticatedOwner() == owner) {
       await _clearGuestCopy(owner);
     }
@@ -145,13 +182,62 @@ class LaravelSyncCoordinator {
     final account = await _openLibrary(owner);
     final copied = await guest.copyInto(account);
     await store.setJson('sync.guest.copied', copied);
-    // Guest lists are only queued edits; they move as edits, keyed by id.
-    if (playlistRepository != null) {
-      await (await _openPlaylists('guest'))
-          .moveInto(await _openPlaylists(owner));
-    }
+    await _mergeBookmarkJournals('guest', owner);
+    await (await _openPlaylists('guest'))
+        .moveInto(await _openPlaylists(owner));
     await wellness.moveOwner(fromOwnerId: 'guest', toOwnerId: owner);
     await syncAll();
+  }
+
+  /// Re-keys a legacy Firebase owner's local stores after the Laravel session
+  /// has been established. Data remains in the source until the destination
+  /// finishes bookmark, recent, and wellness synchronization. A durable
+  /// marker lets the Firebase bridge retry this operation after process death.
+  Future<bool> rekeyLocalOwner(String fromOwner, String toOwner) async {
+    if (fromOwner == toOwner) return true;
+    if (!fromOwner.startsWith('user:') || !toOwner.startsWith('user:')) {
+      throw ArgumentError('Owner re-key requires two user-scoped owners.');
+    }
+    if (!canSync ||
+        authenticatedOwner() != toOwner ||
+        LibraryScope.owner != toOwner) {
+      return false;
+    }
+
+    final markerKey = 'sync.$toOwner.owner_rekey';
+    final previous = store.getJson(markerKey);
+    if (previous is Map && previous['from'] != null &&
+        previous['from'] != fromOwner) {
+      throw StateError('A different owner re-key is already pending.');
+    }
+
+    final source = await _openLibrary(fromOwner);
+    final destination = await _openLibrary(toOwner);
+    final snapshots = await source.copyInto(destination);
+    await store.setJson(markerKey, <String, Object?>{
+      'from': fromOwner,
+      'snapshots': snapshots,
+    });
+
+    await _mergeBookmarkJournals(fromOwner, toOwner);
+    await (await _openPlaylists(fromOwner))
+        .moveInto(await _openPlaylists(toOwner));
+    await wellness.moveOwner(
+      fromOwnerId: fromOwner,
+      toOwnerId: toOwner,
+    );
+
+    final success = await syncAll();
+    if (!success ||
+        authenticatedOwner() != toOwner ||
+        LibraryScope.owner != toOwner) {
+      return false;
+    }
+
+    await source.clearCopied(snapshots);
+    await _clearBookmarkJournals(fromOwner);
+    await store.remove(markerKey);
+    return true;
   }
 
   Future<void> _clearGuestCopy(String owner) async {
@@ -164,6 +250,7 @@ class LaravelSyncCoordinator {
             .toList())
         .toList();
     await (await _openLibrary('guest')).clearCopied(snapshots);
+    await _clearBookmarkJournals('guest');
     await store.remove('sync.guest.copied');
     await store.remove('sync.guest.claimed_by');
   }
@@ -172,7 +259,7 @@ class LaravelSyncCoordinator {
     // Invalidate an old request before wiping its captured database handles.
     LibraryScope.generation++;
     await (await _openLibrary(owner)).clear();
-    if (playlistRepository != null) await (await _openPlaylists(owner)).clear();
+    await (await _openPlaylists(owner)).clear();
     await wellness.permanentlyDeleteOwner(owner);
     await store.removePrefix('sync.$owner.');
     if (store.getString('sync.guest.claimed_by') == owner) {

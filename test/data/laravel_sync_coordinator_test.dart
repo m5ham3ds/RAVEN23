@@ -11,6 +11,7 @@ import 'package:raven23/core/error/result.dart';
 import 'package:raven23/core/network/interceptors/auth_interceptor.dart';
 import 'package:raven23/core/time/server_clock.dart';
 import 'package:raven23/data/models/auth_requests.dart';
+import 'package:raven23/data/playlists/playlist_store.dart';
 import 'package:raven23/data/repositories/auth_repository.dart';
 import 'package:raven23/data/repositories/bookmark_repository.dart';
 import 'package:raven23/data/repositories/recently_watched_repository.dart';
@@ -40,6 +41,18 @@ void main() {
   late SessionViewModel vm;
   late HttpCache cache;
   final libraries = <String, LocalLibrary>{};
+  final playlistStores = <String, PlaylistStore>{};
+  Future<PlaylistStore> openPlaylists(String owner) async {
+    if (playlistStores[owner] case final existing?) return existing;
+    final folder = Directory(
+        '${dir.path}/playlists/${Uri.encodeComponent(owner)}');
+    await folder.create(recursive: true);
+    return playlistStores[owner] = await PlaylistStore.open(
+      owner: owner,
+      directoryPath: '${folder.path}/',
+    );
+  }
+
   Future<LocalLibrary> library(String owner) async {
     if (libraries[owner] case final existing?) return existing;
     return libraries[owner] = LocalLibrary(
@@ -77,7 +90,8 @@ void main() {
         clock: clock,
         authenticatedOwner: () => vm.token == null ? null : vm.ownerId.value,
         wellness: wellness,
-        openLibrary: library);
+        openLibrary: library,
+        openPlaylists: openPlaylists);
     cache = HttpCache(MemCacheStore());
     vm = SessionViewModel(
         repository: AuthRepository(LaravelApi(dio)),
@@ -100,6 +114,10 @@ void main() {
         await table.$1.close();
       }
     }
+    for (final playlistStore in playlistStores.values) {
+      await playlistStore.database.close();
+    }
+    playlistStores.clear();
     libraries.clear();
     await (await wellness.database).close();
     await dir.delete(recursive: true);
@@ -115,6 +133,10 @@ void main() {
         .insert('movie_bookmark_table', Movie(id: 1, title: 'Guest').toMap());
     await guest.recentMovies.insert('recently_watched_movies_table',
         {'id': 2, 'updated_at_utc': 100, 'synced': 0});
+    await store.setJson('sync.guest.bookmarks.known', ['movie:1', 'tv:9']);
+    await store.setJson('sync.guest.bookmarks.deleted', ['tv:9']);
+    await store.setJson('sync.user:7.bookmarks.known', ['movie:8']);
+    await store.setJson('sync.user:7.bookmarks.deleted', ['movie:8']);
     await wellness.upsertSession(WellnessViewingSession.fromMap(
         {...session('guest-session', 100), 'owner_id': 'guest'}));
     adapter
@@ -152,6 +174,17 @@ void main() {
         (await wellness.sessionsForOwner('user:7')).single.networkBytes, 1024);
     expect(await wellness.sessionsForOwner('guest'), isEmpty);
     expect(store.getString('sync.guest.claimed_by'), isNull);
+    final bookmarkRequest =
+        adapter.requests.firstWhere((request) => request.path == 'sync/bookmarks');
+    expect(
+      bookmarkRequest.data['deleted_media'],
+      containsAll(<Map<String, Object>>[
+        {'media_type': 'tv', 'media_id': 9},
+        {'media_type': 'movie', 'media_id': 8},
+      ]),
+    );
+    expect(store.getJson('sync.guest.bookmarks.known'), isNull);
+    expect(store.getJson('sync.guest.bookmarks.deleted'), isNull);
     final other = await library('user:8');
     await other.movies.insert(
         'movie_bookmark_table', Movie(id: 8, title: 'Other account').toMap());
@@ -227,6 +260,136 @@ void main() {
     expect(await guest.movies.query('movie_bookmark_table'), isEmpty);
     expect(store.getString('sync.guest.claimed_by'), isNull);
   });
+  test(
+      'Firebase owner re-key copies all local stores and bookmark journals before clearing the source',
+      () async {
+    adapter
+      ..enqueueJson(authFixture())
+      ..enqueueJson({'success': true, 'movies': [], 'tvShows': []})
+      ..enqueueJson({
+        'success': true,
+        'server_revision': 1,
+        'server_time_utc': 1000,
+        'movies': [],
+        'episodes': []
+      })
+      ..enqueueJson(page(2));
+    expect(await vm.signIn(login), isA<Ok>());
+
+    const oldOwner = 'user:fb-uid';
+    const newOwner = 'user:7';
+    final source = await library(oldOwner);
+    await source.movies.insert(
+      'movie_bookmark_table',
+      Movie(id: 99, title: 'Firebase local bookmark').toMap(),
+    );
+    await source.recentMovies.insert(
+      'recently_watched_movies_table',
+      {'id': 10, 'title': 'Firebase recent', 'updated_at_utc': 100, 'synced': 0},
+    );
+    await wellness.upsertSession(WellnessViewingSession.fromMap({
+      ...session('firebase-session', 100),
+      'owner_id': oldOwner,
+    }));
+    await store.setJson('sync.$oldOwner.bookmarks.known', ['movie:99']);
+    await store.setJson('sync.$oldOwner.bookmarks.deleted', ['movie:7']);
+    await store.setJson('sync.$newOwner.bookmarks.known', ['movie:88']);
+    await store.setJson('sync.$newOwner.bookmarks.deleted', ['movie:6']);
+
+    final sourcePlaylists = await openPlaylists(oldOwner);
+    await sourcePlaylists.database.insert('playlists', <String, Object?>{
+      'id': 'firebase-list',
+      'name': 'Firebase list',
+      'description': 'Migrated list',
+      'version': 3,
+      'source_provider': 'tmdb',
+      'source_id': 'movie-99',
+      'created_at': '2026-10-25T08:00:00.000000Z',
+      'share_code': 'firebase-share',
+      'share_url': 'https://backend.test/shared/firebase-share',
+    });
+    await sourcePlaylists.database.insert('playlist_items', <String, Object?>{
+      'playlist_id': 'firebase-list',
+      'media_type': 'movie',
+      'media_id': 99,
+      'position': 0,
+      'title': 'Firebase title',
+      'poster_path': '/firebase.jpg',
+      'backdrop_path': null,
+      'vote_average': 7.5,
+      'release_date': null,
+      'genre_ids': '[]',
+      'added_at': '2026-10-25T08:00:00.000000Z',
+    });
+    await sourcePlaylists.enqueue(const PlaylistOperation(
+      id: 'firebase-op-1',
+      action: PlaylistOperation.update,
+      playlistId: 'firebase-list',
+      fields: <String, Object?>{'name': 'Firebase list renamed', 'version': 4},
+    ));
+
+    adapter
+      ..enqueueJson({
+        'success': true,
+        'movies': [
+          {'id': 88, 'title': 'Existing target'},
+          {'id': 99, 'title': 'Firebase local bookmark'}
+        ],
+        'tvShows': []
+      })
+      ..enqueueJson({
+        'success': true,
+        'server_revision': 2,
+        'server_time_utc': 1000,
+        'movies': [
+          {'movie_id': 10, 'updated_at_utc': 100}
+        ],
+        'episodes': []
+      })
+      ..enqueueJson(page(3))
+      ..enqueueJson(page(4, sessions: [session('firebase-session', 1000)]));
+
+    expect(await coordinator.rekeyLocalOwner(oldOwner, newOwner), isTrue);
+
+    final destination = await library(newOwner);
+    expect(await source.movies.query('movie_bookmark_table'), isEmpty);
+    expect(await source.recentMovies.query('recently_watched_movies_table'),
+        isEmpty);
+    expect(await destination.movies.query('movie_bookmark_table'),
+        hasLength(1));
+    expect(await destination.recentMovies.query('recently_watched_movies_table'),
+        hasLength(1));
+    expect(await wellness.sessionsForOwner(oldOwner), isEmpty);
+    expect((await wellness.sessionsForOwner(newOwner)).single.id,
+        'firebase-session');
+
+    final destinationPlaylists = await openPlaylists(newOwner);
+    final lists = await destinationPlaylists.read();
+    expect(lists.single.record.shareCode, 'firebase-share');
+    expect(lists.single.record.shareUrl,
+        'https://backend.test/shared/firebase-share');
+    expect(lists.single.entries.single.mediaId, 99);
+    expect((await destinationPlaylists.pending()).single.id, 'firebase-op-1');
+    expect(await sourcePlaylists.read(), isEmpty);
+    expect(await sourcePlaylists.pendingCount(), 0);
+
+    final bookmarkRequest =
+        adapter.requests.firstWhere((request) => request.path == 'sync/bookmarks' &&
+            request.data['movies'] is List &&
+            (request.data['movies'] as List).isEmpty,
+            orElse: () => throw StateError('Expected owner-rekey bookmark sync'));
+    expect(
+      bookmarkRequest.data['deleted_media'],
+      containsAll(<Map<String, Object>>[
+        {'media_type': 'movie', 'media_id': 6},
+        {'media_type': 'movie', 'media_id': 7},
+      ]),
+    );
+    expect(store.getJson('sync.$oldOwner.bookmarks.known'), isNull);
+    expect(store.getJson('sync.$oldOwner.bookmarks.deleted'), isNull);
+    expect(store.getJson('sync.$newOwner.owner_rekey'), isNull);
+  });
+
   test(
       'an old account payload is rejected before it can receive a new account token',
       () async {

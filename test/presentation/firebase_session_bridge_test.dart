@@ -79,6 +79,46 @@ void main() {
     expect(legacy.reads, 1, reason: 'a finished bridge never runs again');
   });
 
+  test('a failed local owner re-key resumes with the active Laravel session', () async {
+    harness.adapter.enqueueJson(authFixture());
+    final legacy = FakeLegacySession(_account);
+    var attempts = 0;
+    final subject = FirebaseSessionBridge(
+      session: harness.session,
+      legacy: legacy,
+      preferences: harness.preferences,
+      moveLocalOwner: (from, to) async {
+        expect((from, to), ('user:fb-uid', 'user:7'));
+        attempts++;
+        if (attempts == 1) throw StateError('Temporary local database lock');
+        moves.add((from, to));
+      },
+    );
+
+    await subject.run();
+
+    expect(harness.session.user?.id, 7);
+    expect(legacy.signOuts, 0);
+    expect(done(), isFalse);
+    expect(
+      harness.preferences.getJson(FirebaseSessionBridge.ownerMovePendingKey),
+      {'from': 'user:fb-uid', 'to': 'user:7'},
+    );
+
+    await subject.run();
+
+    expect(attempts, 2);
+    expect(moves, [('user:fb-uid', 'user:7')]);
+    expect(legacy.signOuts, 1);
+    expect(done(), isTrue);
+    expect(
+      harness.preferences.getJson(FirebaseSessionBridge.ownerMovePendingKey),
+      isNull,
+    );
+    expect(harness.adapter.requests, hasLength(1),
+        reason: 'the Laravel exchange is not repeated');
+  });
+
   test('4.2.x guests keep browsing as tracked guest accounts', () async {
     harness.adapter.enqueueJson({
       'success': true,

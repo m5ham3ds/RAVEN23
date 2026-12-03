@@ -18,6 +18,8 @@ class FirebaseSessionBridge {
 
   static const doneKey = 'migration.firebase_session.done';
   static const emailHintKey = 'migration.firebase_session.email';
+  static const ownerMovePendingKey =
+      'migration.firebase_session.owner_move_pending';
 
   final SessionViewModel session;
   final LegacyFirebaseSession legacy;
@@ -43,6 +45,27 @@ class FirebaseSessionBridge {
   Future<void> run() => _running ??= _run().whenComplete(() => _running = null);
 
   Future<void> _run() async {
+    final pending = preferences.getJson(ownerMovePendingKey);
+    if (pending != null) {
+      if (pending is! Map ||
+          pending['from'] is! String ||
+          pending['to'] is! String ||
+          session.user == null ||
+          'user:${session.user!.id}' != pending['to'] ||
+          moveLocalOwner == null) {
+        return;
+      }
+      try {
+        await moveLocalOwner!(pending['from'] as String, pending['to'] as String);
+      } catch (_) {
+        // Keep both the marker and the legacy session; retry on next launch.
+        return;
+      }
+      await preferences.remove(ownerMovePendingKey);
+      await _finish(signOut: true);
+      return;
+    }
+
     if (preferences.getBool(doneKey) ?? false) return;
     final LegacyFirebaseUser? user;
     try {
@@ -71,7 +94,21 @@ class FirebaseSessionBridge {
     final result = await session.signInWithFirebaseSession(token);
     await result.when(
       ok: (auth) async {
-        await moveLocalOwner?.call('user:${user!.uid}', 'user:${auth.user.id}');
+        final from = 'user:${user!.uid}';
+        final to = 'user:${auth.user.id}';
+        if (moveLocalOwner == null) return;
+        // Persist before invoking the idempotent transfer. If it fails or the
+        // process is killed, a restored Laravel session resumes this exact move.
+        await preferences.setJson(ownerMovePendingKey, <String, String>{
+          'from': from,
+          'to': to,
+        });
+        try {
+          await moveLocalOwner!(from, to);
+        } catch (_) {
+          return;
+        }
+        await preferences.remove(ownerMovePendingKey);
         await _finish(signOut: true);
       },
       err: (failure) async {

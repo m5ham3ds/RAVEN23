@@ -199,13 +199,91 @@ class PlaylistStore {
   Future<void> resetCheckpoint() => database
       .delete(_meta, where: 'key = ?', whereArgs: <Object?>[_checkpointKey]);
 
-  /// Hands a guest's lists to the account they signed in to: their edits are
-  /// queued there and replayed to Laravel like any other. Copying is keyed by
-  /// edit id, so a merge interrupted and run again adds nothing twice.
+  /// Transfers confirmed state and pending edits into [account].
+  ///
+  /// A list's UUID and server version decide conflicts: a newer source
+  /// snapshot replaces an older destination snapshot; equal versions fill
+  /// missing items without overwriting destination rows. Sharing metadata is
+  /// retained. Pending operations are deduplicated by their stable operation
+  /// IDs. The source is cleared only after the destination transaction commits.
   Future<void> moveInto(PlaylistStore account) async {
+    if (identical(database, account.database)) return;
+
+    final sourceLists = await database.query(_lists);
+    final sourceItems = await database.query(_items);
     final operations = await pending();
-    if (operations.isEmpty) return;
+    if (sourceLists.isEmpty && sourceItems.isEmpty && operations.isEmpty) {
+      await clear();
+      return;
+    }
+
     await account.database.transaction((txn) async {
+      for (final source in sourceLists) {
+        final id = source['id'] as String;
+        final existingRows = await txn.query(
+          _lists,
+          where: 'id = ?',
+          whereArgs: <Object?>[id],
+          limit: 1,
+        );
+        final existing = existingRows.isEmpty ? null : existingRows.single;
+        final sourceVersion = (source['version'] as num?)?.toInt() ?? 1;
+        final targetVersion =
+            (existing?['version'] as num?)?.toInt() ?? 0;
+        final replaceSnapshot = existing == null || sourceVersion > targetVersion;
+
+        if (replaceSnapshot) {
+          if (existing != null) {
+            await txn.delete(
+              _items,
+              where: 'playlist_id = ?',
+              whereArgs: <Object?>[id],
+            );
+          }
+          await txn.insert(
+            _lists,
+            source,
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          for (final item in sourceItems.where(
+            (row) => row['playlist_id'] == id,
+          )) {
+            await txn.insert(
+              _items,
+              item,
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+        } else if (sourceVersion == targetVersion) {
+          // The account snapshot wins at the same version, but a share link
+          // created locally on the source must not disappear if the target's
+          // copy has not received that metadata yet.
+          final merged = Map<String, Object?>.from(existing);
+          for (final key in const <String>['share_code', 'share_url']) {
+            if (merged[key] == null && source[key] != null) {
+              merged[key] = source[key];
+            }
+          }
+          if (merged['share_code'] != existing['share_code'] ||
+              merged['share_url'] != existing['share_url']) {
+            await txn.insert(
+              _lists,
+              merged,
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+          for (final item in sourceItems.where(
+            (row) => row['playlist_id'] == id,
+          )) {
+            await txn.insert(
+              _items,
+              item,
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+          }
+        }
+      }
+
       for (final operation in operations) {
         await txn.insert(
           _queue,
@@ -217,6 +295,7 @@ class PlaylistStore {
         );
       }
     });
+
     await clear();
   }
 

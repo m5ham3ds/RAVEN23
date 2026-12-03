@@ -298,14 +298,16 @@ void main() async {
           legacy: SdkLegacyFirebaseSession(),
           preferences: injector.kvStore,
           moveLocalOwner: (from, to) async {
-            await WellnessDatabaseController.instance.moveOwner(
-              fromOwnerId: from,
-              toOwnerId: to,
-            );
-            await wellnessProvider.reload();
-            if (SyncRuntime.enabled) {
-              unawaited(injector.syncCoordinator.syncAll());
+            final moved =
+                await injector.syncCoordinator.rekeyLocalOwner(from, to);
+            if (!moved) {
+              throw StateError('Local Firebase owner transfer is not yet synchronized.');
             }
+            await bookmarkProvider.fetchBookmarks();
+            await recentProvider.fetchMovies();
+            await recentProvider.fetchEpisodes();
+            await playlistProvider.load();
+            await wellnessProvider.reload();
           },
         )
       : null;

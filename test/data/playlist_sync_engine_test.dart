@@ -339,8 +339,32 @@ void main() {
       () async {
     final guest = await PlaylistStore.open(
         owner: 'guest', directoryPath: '${dir.path}/g');
+    await guest.database.insert('playlists', <String, Object?>{
+      'id': 'confirmed-guest-list',
+      'name': 'Shared guest list',
+      'description': 'Keep this description',
+      'version': 4,
+      'source_provider': 'tmdb',
+      'source_id': 'movie-55',
+      'created_at': '2026-10-25T08:00:00.000000Z',
+      'share_code': 'guest-share-code',
+      'share_url': 'https://backend.test/shared/guest-share-code',
+    });
+    await guest.database.insert('playlist_items', <String, Object?>{
+      'playlist_id': 'confirmed-guest-list',
+      'media_type': 'movie',
+      'media_id': 55,
+      'position': 0,
+      'title': 'Confirmed title',
+      'poster_path': '/poster.jpg',
+      'backdrop_path': '/backdrop.jpg',
+      'vote_average': 8.2,
+      'release_date': '2020-01-01',
+      'genre_ids': '[28]',
+      'added_at': '2026-10-25T08:00:00.000000Z',
+    });
     await guest.enqueue(_op('op-1', PlaylistOperation.create,
-        <String, Object?>{'name': 'Guest list'}));
+        <String, Object?>{'name': 'Pending guest list'}));
     await guest.enqueue(_op('op-2', PlaylistOperation.add, _title(5)));
     final copy = await PlaylistStore.open(
         owner: 'guest', directoryPath: '${dir.path}/g');
@@ -348,10 +372,24 @@ void main() {
     await guest.moveInto(store);
     await copy.moveInto(store);
 
+    final transferred = await store.read();
+    final confirmed = transferred.singleWhere(
+      (list) => list.record.id == 'confirmed-guest-list',
+    );
+    expect(confirmed.record.shareCode, 'guest-share-code');
+    expect(confirmed.record.shareUrl,
+        'https://backend.test/shared/guest-share-code');
+    expect(confirmed.record.sourceProvider, 'tmdb');
+    expect(confirmed.entries.single.mediaId, 55);
     expect(
         (await store.pending()).map((op) => op.id), <String>['op-1', 'op-2']);
     expect(await guest.read(), isEmpty);
-    expect((await store.read()).single.entries.single.mediaId, 5);
+    expect(transferred, hasLength(2));
+    expect(
+      (transferred.singleWhere((list) => list.record.name == 'Pending guest list'))
+          .entries.single.mediaId,
+      5,
+    );
     await guest.database.close();
   });
 
