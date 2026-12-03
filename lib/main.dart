@@ -1,4 +1,3 @@
-import 'controllers/wellness_database_controller.dart';
 import 'presentation/session/firebase_session_bridge.dart';
 import 'data/sources/legacy_firebase_session.dart';
 import 'data/sources/onesignal_messaging_client.dart';
