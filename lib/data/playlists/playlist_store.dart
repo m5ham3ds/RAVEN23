@@ -212,6 +212,12 @@ class PlaylistStore {
     final sourceLists = await database.query(_lists);
     final sourceItems = await database.query(_items);
     final operations = await pending();
+    final sourceListIds =
+        sourceLists.map((row) => row['id'] as String).toSet();
+    if (sourceItems.any((row) =>
+        !sourceListIds.contains(row['playlist_id'] as String?))) {
+      throw StateError('Guest playlist store contains an item without its list.');
+    }
     if (sourceLists.isEmpty && sourceItems.isEmpty && operations.isEmpty) {
       await clear();
       return;

@@ -96,13 +96,14 @@ class FirebaseSessionBridge {
       ok: (auth) async {
         final from = 'user:${user!.uid}';
         final to = 'user:${auth.user.id}';
-        if (moveLocalOwner == null) return;
-        // Persist before invoking the idempotent transfer. If it fails or the
-        // process is killed, a restored Laravel session resumes this exact move.
+        // Persist before invoking the idempotent transfer. If it fails, is
+        // unavailable, or the process is killed, the legacy session remains
+        // available and a restored Laravel session can resume this exact move.
         await preferences.setJson(ownerMovePendingKey, <String, String>{
           'from': from,
           'to': to,
         });
+        if (moveLocalOwner == null) return;
         try {
           await moveLocalOwner!(from, to);
         } catch (_) {

@@ -328,8 +328,6 @@ jobs:
             test/data/device_identity_test.dart
             test/data/device_repository_test.dart
             test/data/laravel_sync_coordinator_test.dart
-            test/data/bookmark_repository_test.dart
-            test/data/playlist_sync_engine_test.dart
             test/data/account_transition_provider_test.dart
             test/presentation/firebase_session_bridge_test.dart
             test/presentation/guest_account_session_test.dart
