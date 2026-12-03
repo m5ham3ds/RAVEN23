@@ -207,7 +207,7 @@ class PlaylistStore {
   /// retained. Pending operations are deduplicated by their stable operation
   /// IDs. The source is cleared only after the destination transaction commits.
   Future<void> moveInto(PlaylistStore account) async {
-    if (identical(database, account.database)) return;
+    if (identical(this, account)) return;
 
     final sourceLists = await database.query(_lists);
     final sourceItems = await database.query(_items);

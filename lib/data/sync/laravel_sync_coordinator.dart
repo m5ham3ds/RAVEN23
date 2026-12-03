@@ -214,9 +214,10 @@ class LaravelSyncCoordinator {
     final source = await _openLibrary(fromOwner);
     final destination = await _openLibrary(toOwner);
     final snapshots = await source.copyInto(destination);
-    await store.setJson(markerKey, <String, Object?>{
+    // Keep the durable marker small. Source rows remain untouched until sync
+    // succeeds, so a retry after process death can take a fresh safe snapshot.
+    await store.setJson(markerKey, <String, String>{
       'from': fromOwner,
-      'snapshots': snapshots,
     });
 
     await _mergeBookmarkJournals(fromOwner, toOwner);
