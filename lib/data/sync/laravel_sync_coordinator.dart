@@ -132,14 +132,24 @@ class LaravelSyncCoordinator {
     return raw.cast<String>().toSet();
   }
 
-  Future<void> _mergeBookmarkJournals(String fromOwner, String toOwner) async {
-    if (fromOwner == toOwner) return;
+  Future<Map<String, Object?>> _mergeBookmarkJournals(
+    String fromOwner,
+    String toOwner,
+  ) async {
+    if (fromOwner == toOwner) {
+      return <String, Object?>{
+        'known': <String>[],
+        'deleted': <String>[],
+      };
+    }
+    final sourceKnown = _bookmarkJournal('sync.$fromOwner.bookmarks.known');
+    final sourceDeleted = _bookmarkJournal('sync.$fromOwner.bookmarks.deleted');
     final known = <String>{
-      ..._bookmarkJournal('sync.$fromOwner.bookmarks.known'),
+      ...sourceKnown,
       ..._bookmarkJournal('sync.$toOwner.bookmarks.known'),
     };
     final deleted = <String>{
-      ..._bookmarkJournal('sync.$fromOwner.bookmarks.deleted'),
+      ...sourceDeleted,
       ..._bookmarkJournal('sync.$toOwner.bookmarks.deleted'),
     };
     await store.setJson(
@@ -150,11 +160,33 @@ class LaravelSyncCoordinator {
       'sync.$toOwner.bookmarks.deleted',
       deleted.toList()..sort(),
     );
+    return <String, Object?>{
+      'known': sourceKnown.toList()..sort(),
+      'deleted': sourceDeleted.toList()..sort(),
+    };
   }
 
-  Future<void> _clearBookmarkJournals(String owner) async {
+  bool _sameJournal(Set<String> current, Object? snapshot) {
+    if (snapshot is! List || snapshot.any((value) => value is! String)) {
+      return false;
+    }
+    final expected = snapshot.cast<String>().toSet();
+    return current.length == expected.length && current.containsAll(expected);
+  }
+
+  Future<bool> _clearBookmarkJournals(
+    String owner,
+    Map<String, Object?> snapshot,
+  ) async {
+    final known = _bookmarkJournal('sync.$owner.bookmarks.known');
+    final deleted = _bookmarkJournal('sync.$owner.bookmarks.deleted');
+    if (!_sameJournal(known, snapshot['known']) ||
+        !_sameJournal(deleted, snapshot['deleted'])) {
+      return false;
+    }
     await store.remove('sync.$owner.bookmarks.known');
     await store.remove('sync.$owner.bookmarks.deleted');
+    return true;
   }
 
   Future<bool> syncAll() async {
@@ -186,7 +218,11 @@ class LaravelSyncCoordinator {
     final account = await _openLibrary(owner);
     final copied = await guest.copyInto(account);
     await store.setJson('sync.guest.copied', copied);
-    await _mergeBookmarkJournals('guest', owner);
+    final bookmarkSnapshot = await _mergeBookmarkJournals('guest', owner);
+    await store.setJson(
+      'sync.guest.bookmarks.copied',
+      bookmarkSnapshot,
+    );
     final guestPlaylists = await _openPlaylists('guest');
     final accountPlaylists = await _openPlaylists(owner);
     final playlistSnapshot = await guestPlaylists.moveInto(accountPlaylists);
@@ -226,12 +262,14 @@ class LaravelSyncCoordinator {
         await sourcePlaylists.moveInto(destinationPlaylists);
     // A small durable marker is enough to retry: the source DB remains the
     // authoritative snapshot until every target operation is acknowledged.
+    final bookmarkSnapshot =
+        await _mergeBookmarkJournals(fromOwner, toOwner);
     await store.setJson(markerKey, <String, Object?>{
       'from': fromOwner,
       'playlists': playlistSnapshot,
+      'bookmarks': bookmarkSnapshot,
     });
 
-    await _mergeBookmarkJournals(fromOwner, toOwner);
     await wellness.moveOwner(
       fromOwnerId: fromOwner,
       toOwnerId: toOwner,
@@ -248,40 +286,52 @@ class LaravelSyncCoordinator {
         await sourcePlaylists.clearCopied(playlistSnapshot, destinationPlaylists);
     if (!playlistsCleared) return false;
 
-    await source.clearCopied(snapshots);
-    await _clearBookmarkJournals(fromOwner);
+    final libraryCleared = await source.clearCopied(snapshots);
+    if (!libraryCleared) return false;
+    final bookmarksCleared =
+        await _clearBookmarkJournals(fromOwner, bookmarkSnapshot);
+    if (!bookmarksCleared) return false;
     await store.remove(markerKey);
     return true;
   }
 
-  Future<void> _clearGuestCopy(String owner) async {
-    if (store.getString('sync.guest.claimed_by') != owner) return;
+  Future<bool> _clearGuestCopy(String owner) async {
+    if (store.getString('sync.guest.claimed_by') != owner) return false;
 
     final raw = store.getJson('sync.guest.copied');
-    if (raw is List && raw.length == 4) {
-      final snapshots = raw
-          .map((rows) => (rows as List)
-              .map((row) => Map<String, dynamic>.from(row))
-              .toList())
-          .toList();
-      await (await _openLibrary('guest')).clearCopied(snapshots);
-      await _clearBookmarkJournals('guest');
-      await store.remove('sync.guest.copied');
-    }
+    if (raw is! List || raw.length != 4) return false;
+    final snapshots = raw
+        .map((rows) => (rows as List)
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList())
+        .toList();
+    final libraryCleared =
+        await (await _openLibrary('guest')).clearCopied(snapshots);
+    if (!libraryCleared) return false;
+    await store.remove('sync.guest.copied');
+
+    final bookmarkRaw = store.getJson('sync.guest.bookmarks.copied');
+    if (bookmarkRaw is! Map) return false;
+    final bookmarksCleared = await _clearBookmarkJournals(
+      'guest',
+      Map<String, Object?>.from(bookmarkRaw),
+    );
+    if (!bookmarksCleared) return false;
+    await store.remove('sync.guest.bookmarks.copied');
 
     final playlistRaw = store.getJson('sync.guest.playlists.copied');
-    if (playlistRaw is! Map) return;
+    if (playlistRaw is! Map) return false;
     final guestPlaylists = await _openPlaylists('guest');
     final accountPlaylists = await _openPlaylists(owner);
-    final cleared = await guestPlaylists.clearCopied(
+    final playlistsCleared = await guestPlaylists.clearCopied(
       Map<String, Object?>.from(playlistRaw),
       accountPlaylists,
     );
-    if (!cleared) return;
+    if (!playlistsCleared) return false;
 
     await store.remove('sync.guest.playlists.copied');
-    if (store.getJson('sync.guest.copied') != null) return;
     await store.remove('sync.guest.claimed_by');
+    return true;
   }
 
   Future<void> deleteLocal(String owner) async {
