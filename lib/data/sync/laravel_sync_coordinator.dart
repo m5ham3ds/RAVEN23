@@ -63,7 +63,11 @@ class LaravelSyncCoordinator {
           if (current()) {
             await store.setInt(
                 'sync.$owner.playlists.last_synced', clock.nowUtcMs());
-            if (more) playlists.changed();
+            if (more) {
+              playlists.changed();
+            } else {
+              await _clearGuestCopy(owner);
+            }
           }
         });
     wellnessSync = SyncRunner(
@@ -183,8 +187,10 @@ class LaravelSyncCoordinator {
     final copied = await guest.copyInto(account);
     await store.setJson('sync.guest.copied', copied);
     await _mergeBookmarkJournals('guest', owner);
-    await (await _openPlaylists('guest'))
-        .moveInto(await _openPlaylists(owner));
+    final guestPlaylists = await _openPlaylists('guest');
+    final accountPlaylists = await _openPlaylists(owner);
+    final playlistSnapshot = await guestPlaylists.moveInto(accountPlaylists);
+    await store.setJson('sync.guest.playlists.copied', playlistSnapshot);
     await wellness.moveOwner(fromOwnerId: 'guest', toOwnerId: owner);
     await syncAll();
   }
@@ -214,15 +220,18 @@ class LaravelSyncCoordinator {
     final source = await _openLibrary(fromOwner);
     final destination = await _openLibrary(toOwner);
     final snapshots = await source.copyInto(destination);
-    // Keep the durable marker small. Source rows remain untouched until sync
-    // succeeds, so a retry after process death can take a fresh safe snapshot.
-    await store.setJson(markerKey, <String, String>{
+    final sourcePlaylists = await _openPlaylists(fromOwner);
+    final destinationPlaylists = await _openPlaylists(toOwner);
+    final playlistSnapshot =
+        await sourcePlaylists.moveInto(destinationPlaylists);
+    // A small durable marker is enough to retry: the source DB remains the
+    // authoritative snapshot until every target operation is acknowledged.
+    await store.setJson(markerKey, <String, Object?>{
       'from': fromOwner,
+      'playlists': playlistSnapshot,
     });
 
     await _mergeBookmarkJournals(fromOwner, toOwner);
-    await (await _openPlaylists(fromOwner))
-        .moveInto(await _openPlaylists(toOwner));
     await wellness.moveOwner(
       fromOwnerId: fromOwner,
       toOwnerId: toOwner,
@@ -235,6 +244,10 @@ class LaravelSyncCoordinator {
       return false;
     }
 
+    final playlistsCleared =
+        await sourcePlaylists.clearCopied(playlistSnapshot, destinationPlaylists);
+    if (!playlistsCleared) return false;
+
     await source.clearCopied(snapshots);
     await _clearBookmarkJournals(fromOwner);
     await store.remove(markerKey);
@@ -243,16 +256,31 @@ class LaravelSyncCoordinator {
 
   Future<void> _clearGuestCopy(String owner) async {
     if (store.getString('sync.guest.claimed_by') != owner) return;
+
     final raw = store.getJson('sync.guest.copied');
-    if (raw is! List || raw.length != 4) return;
-    final snapshots = raw
-        .map((rows) => (rows as List)
-            .map((row) => Map<String, dynamic>.from(row))
-            .toList())
-        .toList();
-    await (await _openLibrary('guest')).clearCopied(snapshots);
-    await _clearBookmarkJournals('guest');
-    await store.remove('sync.guest.copied');
+    if (raw is List && raw.length == 4) {
+      final snapshots = raw
+          .map((rows) => (rows as List)
+              .map((row) => Map<String, dynamic>.from(row))
+              .toList())
+          .toList();
+      await (await _openLibrary('guest')).clearCopied(snapshots);
+      await _clearBookmarkJournals('guest');
+      await store.remove('sync.guest.copied');
+    }
+
+    final playlistRaw = store.getJson('sync.guest.playlists.copied');
+    if (playlistRaw is! Map) return;
+    final guestPlaylists = await _openPlaylists('guest');
+    final accountPlaylists = await _openPlaylists(owner);
+    final cleared = await guestPlaylists.clearCopied(
+      Map<String, Object?>.from(playlistRaw),
+      accountPlaylists,
+    );
+    if (!cleared) return;
+
+    await store.remove('sync.guest.playlists.copied');
+    if (store.getJson('sync.guest.copied') != null) return;
     await store.remove('sync.guest.claimed_by');
   }
 
