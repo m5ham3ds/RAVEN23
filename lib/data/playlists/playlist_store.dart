@@ -227,7 +227,6 @@ class PlaylistStore {
           'vote_average',
           'release_date',
           'genre_ids',
-          'added_at',
         ]) {
           final a = row[key];
           final b = candidate[key];

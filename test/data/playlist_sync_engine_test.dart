@@ -80,7 +80,7 @@ Map<String, Object?> _answer({
 Map<String, Object?> _listJson({
   String id = _list,
   String name = 'Family night',
-  String? description = 'Saved for later',
+  String? description,
   int version = 1,
   bool deleted = false,
 }) =>
@@ -400,7 +400,19 @@ void main() {
     await guest.enqueue(_op(addOperationId, PlaylistOperation.add, _title(5)));
 
     final snapshot = await guest.moveInto(store);
-    final transferredAgain = await guest.moveInto(store);
+
+    // Simulate process death after copying, then reopen both local databases.
+    await guest.database.close();
+    await store.database.close();
+    final guestAfterRestart = await PlaylistStore.open(
+      owner: 'guest',
+      directoryPath: '${dir.path}/guest/',
+    );
+    store = await PlaylistStore.open(
+      owner: 'user:1',
+      directoryPath: '${dir.path}/',
+    );
+    final transferredAgain = await guestAfterRestart.moveInto(store);
     expect(transferredAgain['fingerprint'], snapshot['fingerprint']);
 
     final transferred = await store.read();
@@ -420,10 +432,10 @@ void main() {
       )).entries.single.mediaId,
       5,
     );
-    expect(await guest.read(), hasLength(2),
+    expect(await guestAfterRestart.read(), hasLength(2),
         reason: 'The source must remain intact while the destination is unsynced.');
-    expect(await guest.pendingCount(), 2);
-    expect(await guest.clearCopied(snapshot, store), isFalse);
+    expect(await guestAfterRestart.pendingCount(), 2);
+    expect(await guestAfterRestart.clearCopied(snapshot, store), isFalse);
 
     final pending = await store.pending();
     final acknowledgedIds = pending.map((operation) => operation.id).toList();
@@ -458,10 +470,10 @@ void main() {
     await engine.sync('user:1', store);
 
     expect(await store.checkpoint(), 4);
-    expect(await guest.clearCopied(snapshot, store), isTrue);
-    expect(await guest.read(), isEmpty);
-    expect(await guest.pendingCount(), 0);
-    await guest.database.close();
+    expect(await guestAfterRestart.clearCopied(snapshot, store), isTrue);
+    expect(await guestAfterRestart.read(), isEmpty);
+    expect(await guestAfterRestart.pendingCount(), 0);
+    await guestAfterRestart.database.close();
   });
 
   test('retains the source when the server rejects a transferred operation',
