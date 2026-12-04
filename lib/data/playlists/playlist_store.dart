@@ -34,6 +34,7 @@ class PlaylistStore {
   static const _transferPendingPrefix = 'transfer.pending:';
   static const _transferRejectedPrefix = 'transfer.rejected:';
   static const _transferConflictPrefix = 'transfer.conflict:';
+  static const _transferSnapshotPrefix = 'transfer.snapshot:';
   static const _transferNamespace = '72f03e2a-4c86-5db1-9b42-12d391e8a670';
 
   /// The store for [owner], opened once per run.
@@ -482,6 +483,27 @@ class PlaylistStore {
       for (final row in targetQueueRows)
         row['operation_id'] as String: row['body'] as String,
     };
+    final previousSnapshotRows = await account.database.query(
+      _meta,
+      where: 'key = ?',
+      whereArgs: <Object?>[_transferSnapshotPrefix + owner],
+      limit: 1,
+    );
+    final previousTransferIds = <String>{};
+    if (previousSnapshotRows.isNotEmpty) {
+      try {
+        final previous = jsonDecode(
+          previousSnapshotRows.single['value'] as String,
+        );
+        if (previous is Map && previous['transfer_operation_ids'] is List) {
+          previousTransferIds.addAll(
+            (previous['transfer_operation_ids'] as List).whereType<String>(),
+          );
+        }
+      } catch (_) {
+        throw StateError('Stored playlist transfer snapshot is corrupt.');
+      }
+    }
 
     final generatedBefore = <PlaylistOperation>[];
     final generatedAfter = <PlaylistOperation>[];
@@ -652,7 +674,23 @@ class PlaylistStore {
       ...generatedAfter,
     ];
     final transferIds = <String>{
+      ...previousTransferIds,
       for (final operation in allOperations) operation.id,
+    };
+    final listIds = <String>{
+      ...sourceIds,
+      for (final operation in sourceOperations) operation.playlistId,
+    }.toList()
+      ..sort();
+    final snapshot = <String, Object?>{
+      'fingerprint': fingerprint,
+      'list_ids': listIds,
+      'transfer_operation_ids': transferIds.toList()..sort(),
+      'source_counts': <String, int>{
+        'lists': sourceLists.length,
+        'items': sourceItems.length,
+        'operations': sourceOperations.length,
+      },
     };
 
     for (final operation in allOperations) {
@@ -735,23 +773,17 @@ class PlaylistStore {
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
+      await txn.insert(
+        _meta,
+        <String, Object?>{
+          'key': _transferSnapshotPrefix + owner,
+          'value': jsonEncode(snapshot),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
     });
 
-    final listIds = <String>{
-      ...sourceIds,
-      for (final operation in sourceOperations) operation.playlistId,
-    }.toList()
-      ..sort();
-    return <String, Object?>{
-      'fingerprint': fingerprint,
-      'list_ids': listIds,
-      'transfer_operation_ids': transferIds.toList()..sort(),
-      'source_counts': <String, int>{
-        'lists': sourceLists.length,
-        'items': sourceItems.length,
-        'operations': sourceOperations.length,
-      },
-    };
+    return snapshot;
   }
 
   /// Deletes the source only when it is unchanged, every transferred
@@ -833,7 +865,7 @@ class PlaylistStore {
       }
     }
 
-    return database.transaction((txn) async {
+    final cleared = await database.transaction((txn) async {
       if (await _currentFingerprint(executor: txn) != expectedFingerprint) {
         return false;
       }
@@ -842,6 +874,13 @@ class PlaylistStore {
       }
       return true;
     });
+    if (!cleared) return false;
+    await account.database.delete(
+      _meta,
+      where: 'key = ?',
+      whereArgs: <Object?>[_transferSnapshotPrefix + owner],
+    );
+    return true;
   }
 
   Future<void> clear() async {
