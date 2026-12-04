@@ -331,13 +331,14 @@ class PlaylistStore {
               where: 'playlist_id = ?', whereArgs: <Object?>[change.record.id]);
         } else {
           final id = change.record.id;
+          final oldRows = await txn.query(
+            _lists,
+            where: 'id = ?',
+            whereArgs: <Object?>[id],
+            limit: 1,
+          );
           final old = localRows[id] ??
-              (await txn.query(
-                _lists,
-                where: 'id = ?',
-                whereArgs: <Object?>[id],
-                limit: 1,
-              )).firstOrNull;
+              (oldRows.isEmpty ? null : Map<String, Object?>.from(oldRows.single));
           final row = change.record.toRow();
           if (old != null) {
             for (final key in const <String>['source_provider', 'source_id']) {
@@ -490,6 +491,15 @@ class PlaylistStore {
           operation.playlistId + '|' + operation.fields['media_type'].toString() +
               '|' + operation.fields['media_id'].toString(),
     };
+    final queuedRemoveKeys = <String>{
+      for (final operation in sourceOperations)
+        if (operation.action == PlaylistOperation.remove)
+          operation.playlistId + '|' + operation.fields['media_type'].toString() +
+              '|' + operation.fields['media_id'].toString(),
+    };
+    final uuidPattern = RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+    );
 
     for (final source in sourceLists) {
       final id = source['id'] as String;
@@ -534,13 +544,24 @@ class PlaylistStore {
           throw PlaylistTransferConflictException(id);
         }
       } else if (!hasCreate && !hasDelete) {
+        if (!uuidPattern.hasMatch(id)) {
+          await _saveTransferConflict(
+            account,
+            'playlist:' + id,
+            <String, Object?>{
+              'type': 'playlist_id_is_not_a_uuid',
+              'playlist_id': id,
+            },
+          );
+          throw PlaylistTransferConflictException(id);
+        }
         final incompatible = waiting.where((operation) {
           if (operation.action != PlaylistOperation.update &&
               operation.action != PlaylistOperation.reorder) {
             return false;
           }
           final base = (operation.fields['base_version'] as num?)?.toInt();
-          return base != null && base > 1;
+          return base != 1;
         }).toList();
         if (incompatible.isNotEmpty) {
           await _saveTransferConflict(
@@ -573,7 +594,9 @@ class PlaylistStore {
           final mediaType = item['media_type'] as String;
           final mediaId = (item['media_id'] as num).toInt();
           final key = id + '|' + mediaType + '|' + mediaId.toString();
-          if (queuedAddKeys.contains(key)) continue;
+          if (queuedAddKeys.contains(key) || queuedRemoveKeys.contains(key)) {
+            continue;
+          }
           final targetHasItem = (targetItemsByList[id] ?? const [])
               .any((candidate) =>
                   candidate['media_type'] == mediaType &&
@@ -609,7 +632,8 @@ class PlaylistStore {
       final id = row['operation_id'] as String;
       final body = row['body'] as String;
       final existingBody = targetQueueById[id];
-      if (existingBody != null && existingBody != body) {
+      if (!uuidPattern.hasMatch(id) ||
+          existingBody != null && existingBody != body) {
         await _saveTransferConflict(
           account,
           'operation:' + id,
@@ -630,6 +654,22 @@ class PlaylistStore {
     final transferIds = <String>{
       for (final operation in allOperations) operation.id,
     };
+
+    for (final operation in allOperations) {
+      final existingBody = targetQueueById[operation.id];
+      if (!uuidPattern.hasMatch(operation.id) ||
+          existingBody != null && existingBody != operation.encode()) {
+        await _saveTransferConflict(
+          account,
+          'operation:' + operation.id,
+          <String, Object?>{
+            'type': 'playlist_transfer_operation_conflict',
+            'operation_id': operation.id,
+          },
+        );
+        throw PlaylistTransferConflictException(operation.id);
+      }
+    }
 
     await account.database.transaction((txn) async {
       for (final source in sourceLists) {
