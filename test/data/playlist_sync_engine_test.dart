@@ -24,15 +24,31 @@ PlaylistOperation _op(String id, String action,
 Map<String, Object?> _title(int id, {String type = 'movie'}) =>
     <String, Object?>{'media_type': type, 'media_id': id, 'title': 'T$id'};
 
-Map<String, Object?> _row(int id, int position,
-        {String type = 'movie', bool deleted = false}) =>
+Map<String, Object?> _row(
+  int id,
+  int position, {
+  String playlistId = _list,
+  String type = 'movie',
+  bool deleted = false,
+  List<int> genreIds = const <int>[10751],
+  String? title,
+  String? posterPath,
+  String? backdropPath,
+  double? voteAverage,
+  String? releaseDate,
+}) =>
     <String, Object?>{
-      'playlist_id': _list,
+      'playlist_id': playlistId,
       'media_type': type,
       'media_id': id,
       'position': position,
-      'title': 'T$id',
-      'genre_ids': <int>[10751],
+      'title': title ?? 'T$id',
+      'poster_path': posterPath,
+      'backdrop_path': backdropPath,
+      'vote_average': voteAverage,
+      'release_date': releaseDate,
+      'genre_ids': genreIds,
+      'added_at': null,
       'deleted': deleted,
     };
 
@@ -43,6 +59,7 @@ Map<String, Object?> _answer({
   List<Map<String, Object?>>? lists,
   List<Map<String, Object?>> items = const <Map<String, Object?>>[],
   int? cursor,
+  Map<String, String> statuses = const <String, String>{},
 }) =>
     <String, Object?>{
       'success': true,
@@ -50,17 +67,27 @@ Map<String, Object?> _answer({
       'full': full,
       'results': <Map<String, Object?>>[
         for (final id in answered)
-          <String, Object?>{'operation_id': id, 'status': 'applied'},
+          <String, Object?>{
+            'operation_id': id,
+            'status': statuses[id] ?? 'applied',
+          },
       ],
       'playlists': lists,
       'items': items,
       'next_cursor': cursor,
     };
 
-Map<String, Object?> _listJson({int version = 1, bool deleted = false}) =>
+Map<String, Object?> _listJson({
+  String id = _list,
+  String name = 'Family night',
+  String? description = 'Saved for later',
+  int version = 1,
+  bool deleted = false,
+}) =>
     <String, Object?>{
-      'id': _list,
-      'name': 'Family night',
+      'id': id,
+      'name': name,
+      'description': description,
       'version': version,
       'deleted': deleted,
       'created_at': '2026-10-25T08:00:00.000000Z',
@@ -335,12 +362,17 @@ void main() {
     expect(await store.checkpoint(), isNull);
   });
 
-  test("moves a guest's lists to the account once, however often it runs",
+  test("moves a guest's confirmed and pending lists without clearing the source before acknowledgement",
       () async {
+    const confirmedId = '22222222-2222-4222-8222-222222222222';
+    const createOperationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const addOperationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     final guest = await PlaylistStore.open(
-        owner: 'guest', directoryPath: '${dir.path}/g');
+      owner: 'guest',
+      directoryPath: '\${dir.path}/guest/',
+    );
     await guest.database.insert('playlists', <String, Object?>{
-      'id': 'confirmed-guest-list',
+      'id': confirmedId,
       'name': 'Shared guest list',
       'description': 'Keep this description',
       'version': 4,
@@ -351,7 +383,7 @@ void main() {
       'share_url': 'https://backend.test/shared/guest-share-code',
     });
     await guest.database.insert('playlist_items', <String, Object?>{
-      'playlist_id': 'confirmed-guest-list',
+      'playlist_id': confirmedId,
       'media_type': 'movie',
       'media_id': 55,
       'position': 0,
@@ -363,32 +395,193 @@ void main() {
       'genre_ids': '[28]',
       'added_at': '2026-10-25T08:00:00.000000Z',
     });
-    await guest.enqueue(_op('op-1', PlaylistOperation.create,
+    await guest.enqueue(_op(createOperationId, PlaylistOperation.create,
         <String, Object?>{'name': 'Pending guest list'}));
-    await guest.enqueue(_op('op-2', PlaylistOperation.add, _title(5)));
-    final copy = await PlaylistStore.open(
-        owner: 'guest', directoryPath: '${dir.path}/g');
+    await guest.enqueue(_op(addOperationId, PlaylistOperation.add, _title(5)));
 
-    await guest.moveInto(store);
-    await copy.moveInto(store);
+    final snapshot = await guest.moveInto(store);
+    final transferredAgain = await guest.moveInto(store);
+    expect(transferredAgain['fingerprint'], snapshot['fingerprint']);
 
     final transferred = await store.read();
     final confirmed = transferred.singleWhere(
-      (list) => list.record.id == 'confirmed-guest-list',
+      (list) => list.record.id == confirmedId,
     );
     expect(confirmed.record.shareCode, 'guest-share-code');
     expect(confirmed.record.shareUrl,
         'https://backend.test/shared/guest-share-code');
     expect(confirmed.record.sourceProvider, 'tmdb');
+    expect(confirmed.record.sourceId, 'movie-55');
     expect(confirmed.entries.single.mediaId, 55);
-    expect(
-        (await store.pending()).map((op) => op.id), <String>['op-1', 'op-2']);
-    expect(await guest.read(), isEmpty);
     expect(transferred, hasLength(2));
     expect(
-      (transferred.singleWhere((list) => list.record.name == 'Pending guest list'))
-          .entries.single.mediaId,
+      (transferred.singleWhere(
+        (list) => list.record.name == 'Pending guest list',
+      )).entries.single.mediaId,
       5,
+    );
+    expect(await guest.read(), hasLength(2),
+        reason: 'The source must remain intact while the destination is unsynced.');
+    expect(await guest.pendingCount(), 2);
+    expect(await guest.clearCopied(snapshot, store), isFalse);
+
+    final pending = await store.pending();
+    final acknowledgedIds = pending.map((operation) => operation.id).toList();
+    expect(acknowledgedIds, hasLength(4));
+    adapter.enqueueJson(_answer(
+      revision: 4,
+      full: true,
+      answered: acknowledgedIds,
+      lists: <Map<String, Object?>>[
+        _listJson(
+          id: confirmedId,
+          name: 'Shared guest list',
+          description: 'Keep this description',
+        ),
+        _listJson(name: 'Pending guest list', description: null),
+      ],
+      items: <Map<String, Object?>>[
+        _row(
+          55,
+          0,
+          playlistId: confirmedId,
+          title: 'Confirmed title',
+          posterPath: '/poster.jpg',
+          backdropPath: '/backdrop.jpg',
+          voteAverage: 8.2,
+          releaseDate: '2020-01-01',
+          genreIds: const <int>[28],
+        ),
+        _row(5, 0, genreIds: const <int>[]),
+      ],
+    ));
+    await engine.sync('user:1', store);
+
+    expect(await store.checkpoint(), 4);
+    expect(await guest.clearCopied(snapshot, store), isTrue);
+    expect(await guest.read(), isEmpty);
+    expect(await guest.pendingCount(), 0);
+    await guest.database.close();
+  });
+
+  test('retains the source when the server rejects a transferred operation',
+      () async {
+    const rejectedList = '33333333-3333-4333-8333-333333333333';
+    final guest = await PlaylistStore.open(
+      owner: 'guest',
+      directoryPath: '\${dir.path}/rejected/',
+    );
+    await guest.database.insert('playlists', <String, Object?>{
+      'id': rejectedList,
+      'name': 'Keep me',
+      'description': null,
+      'version': 1,
+      'source_provider': null,
+      'source_id': null,
+      'created_at': '2026-10-25T08:00:00.000000Z',
+      'share_code': null,
+      'share_url': null,
+    });
+    final snapshot = await guest.moveInto(store);
+    final transferOperation = (await store.pending()).single;
+    adapter.enqueueJson(_answer(
+      revision: 0,
+      full: true,
+      answered: <String>[transferOperation.id],
+      statuses: <String, String>{transferOperation.id: 'rejected'},
+      lists: const <Map<String, Object?>>[],
+      items: const <Map<String, Object?>>[],
+    ));
+
+    await engine.sync('user:1', store);
+
+    expect(await store.pendingCount(), 0);
+    expect(await guest.clearCopied(snapshot, store), isFalse);
+    expect((await guest.read()).single.id, rejectedList);
+    expect(
+      await store.database.query(
+        'playlist_meta',
+        where: 'key = ?',
+        whereArgs: <Object?>['transfer.rejected:' + transferOperation.id],
+      ),
+      hasLength(1),
+    );
+    await guest.database.close();
+  });
+
+  test('does not clear a playlist edited after its transfer snapshot', () async {
+    const changedList = '44444444-4444-4444-8444-444444444444';
+    final guest = await PlaylistStore.open(
+      owner: 'guest',
+      directoryPath: '\${dir.path}/changed/',
+    );
+    await guest.database.insert('playlists', <String, Object?>{
+      'id': changedList,
+      'name': 'Before snapshot',
+      'description': null,
+      'version': 1,
+      'source_provider': null,
+      'source_id': null,
+      'created_at': '2026-10-25T08:00:00.000000Z',
+      'share_code': null,
+      'share_url': null,
+    });
+    final snapshot = await guest.moveInto(store);
+    await guest.database.update(
+      'playlists',
+      <String, Object?>{'name': 'Edited after snapshot'},
+      where: 'id = ?',
+      whereArgs: <Object?>[changedList],
+    );
+
+    expect(await guest.clearCopied(snapshot, store), isFalse);
+    expect((await guest.read()).single.name, 'Edited after snapshot');
+    await guest.database.close();
+  });
+
+  test('records conflicting same-id playlist content without overwriting either copy',
+      () async {
+    const conflictId = '55555555-5555-4555-8555-555555555555';
+    final guest = await PlaylistStore.open(
+      owner: 'guest',
+      directoryPath: '\${dir.path}/conflict/',
+    );
+    await guest.database.insert('playlists', <String, Object?>{
+      'id': conflictId,
+      'name': 'Guest version',
+      'description': null,
+      'version': 1,
+      'source_provider': null,
+      'source_id': null,
+      'created_at': '2026-10-25T08:00:00.000000Z',
+      'share_code': null,
+      'share_url': null,
+    });
+    await store.database.insert('playlists', <String, Object?>{
+      'id': conflictId,
+      'name': 'Account version',
+      'description': null,
+      'version': 1,
+      'source_provider': null,
+      'source_id': null,
+      'created_at': '2026-10-25T08:00:00.000000Z',
+      'share_code': null,
+      'share_url': null,
+    });
+
+    await expectLater(
+      guest.moveInto(store),
+      throwsA(isA<PlaylistTransferConflictException>()),
+    );
+    expect((await guest.read()).single.name, 'Guest version');
+    expect((await store.read()).single.name, 'Account version');
+    expect(
+      await store.database.query(
+        'playlist_meta',
+        where: 'key = ?',
+        whereArgs: <Object?>['transfer.conflict:playlist:' + conflictId],
+      ),
+      hasLength(1),
     );
     await guest.database.close();
   });
