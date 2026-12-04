@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -17,9 +19,10 @@ import 'playlist_replay.dart';
 /// leave an edit both applied and still queued, or the checkpoint ahead of
 /// the rows it describes.
 class PlaylistStore {
-  PlaylistStore(this.database);
+  PlaylistStore(this.database, {this.owner = 'legacy'});
 
   final Database database;
+  final String owner;
 
   static final Map<String, Future<PlaylistStore>> _stores = {};
 
@@ -28,6 +31,10 @@ class PlaylistStore {
   static const _queue = 'playlist_operations';
   static const _meta = 'playlist_meta';
   static const _checkpointKey = 'checkpoint';
+  static const _transferPendingPrefix = 'transfer.pending:';
+  static const _transferRejectedPrefix = 'transfer.rejected:';
+  static const _transferConflictPrefix = 'transfer.conflict:';
+  static const _transferNamespace = '72f03e2a-4c86-5db1-9b42-12d391e8a670';
 
   /// The store for [owner], opened once per run.
   static Future<PlaylistStore> forOwner(String owner) {
@@ -41,8 +48,10 @@ class PlaylistStore {
         ? await getApplicationDocumentsDirectory()
         : Directory(directoryPath);
     final path = LibraryScope.filename('${directory.path}playlists.db', owner);
-    return PlaylistStore(await openDatabase(path,
-        version: 2, onCreate: _create, onUpgrade: _upgrade));
+    return PlaylistStore(
+      await openDatabase(path, version: 2, onCreate: _create, onUpgrade: _upgrade),
+      owner: owner,
+    );
   }
 
   /// Version 2 keeps each list's share link. Lists confirmed before it have
@@ -68,6 +77,170 @@ class PlaylistStore {
     await db.execute('CREATE TABLE $_queue(seq INTEGER PRIMARY KEY '
         'AUTOINCREMENT, operation_id TEXT UNIQUE, body TEXT)');
     await db.execute('CREATE TABLE $_meta(key TEXT PRIMARY KEY, value TEXT)');
+  }
+
+
+  static List<int> _uuidBytes(String value) {
+    final compact = value.replaceAll('-', '');
+    if (compact.length != 32) {
+      throw ArgumentError.value(value, 'value', 'Expected a UUID.');
+    }
+    return <int>[
+      for (var index = 0; index < compact.length; index += 2)
+        int.parse(compact.substring(index, index + 2), radix: 16),
+    ];
+  }
+
+  String _transferUuid(String targetOwner, String playlistId, String purpose) {
+    final name =
+        'raven23-playlist-transfer-v1|$owner|$targetOwner|$playlistId|$purpose';
+    final bytes = sha1
+        .convert(<int>[
+          ..._uuidBytes(_transferNamespace),
+          ...utf8.encode(name),
+        ])
+        .bytes
+        .take(16)
+        .toList();
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+    return hex.substring(0, 8) + '-' + hex.substring(8, 12) + '-' +
+        hex.substring(12, 16) + '-' + hex.substring(16, 20) + '-' +
+        hex.substring(20, 32);
+  }
+
+  static Object? _canonical(Object? value) {
+    if (value is Map) {
+      final keys = value.keys.map((key) => key.toString()).toList()..sort();
+      return <String, Object?>{
+        for (final key in keys) key: _canonical(value[key]),
+      };
+    }
+    if (value is List) return value.map(_canonical).toList();
+    return value;
+  }
+
+  static String _fingerprint({
+    required List<Map<String, Object?>> lists,
+    required List<Map<String, Object?>> items,
+    required List<Map<String, Object?>> operations,
+  }) {
+    final canonicalLists = lists.map(_canonical).toList()
+      ..sort((left, right) {
+        final leftId = ((left as Map)['id'] ?? '').toString();
+        final rightId = ((right as Map)['id'] ?? '').toString();
+        return leftId.compareTo(rightId);
+      });
+    final canonicalItems = items.map(_canonical).toList()
+      ..sort((left, right) {
+        final a = left as Map;
+        final b = right as Map;
+        final aKey = [
+          a['playlist_id'],
+          a['media_type'],
+          a['media_id'],
+          a['position'],
+        ].join('|');
+        final bKey = [
+          b['playlist_id'],
+          b['media_type'],
+          b['media_id'],
+          b['position'],
+        ].join('|');
+        return aKey.compareTo(bKey);
+      });
+    return sha256
+        .convert(utf8.encode(jsonEncode(<String, Object?>{
+          'lists': canonicalLists,
+          'items': canonicalItems,
+          'operations': operations.map(_canonical).toList(),
+        })))
+        .toString();
+  }
+
+  Future<String> _currentFingerprint({DatabaseExecutor? executor}) async {
+    final db = executor ?? database;
+    final lists = (await db.query(_lists, orderBy: 'id'))
+        .map(Map<String, Object?>.from)
+        .toList();
+    final items = (await db.query(
+      _items,
+      orderBy: 'playlist_id, position, media_type, media_id',
+    )).map(Map<String, Object?>.from).toList();
+    final queueRows = await db.query(_queue, orderBy: 'seq');
+    final operations = queueRows
+        .map((row) => <String, Object?>{
+              'operation_id': row['operation_id'],
+              'body': row['body'],
+            })
+        .toList();
+    return _fingerprint(lists: lists, items: items, operations: operations);
+  }
+
+  static List<int> _genreIds(Object? value) {
+    try {
+      final decoded = value is String ? jsonDecode(value) : value;
+      if (decoded is List) {
+        return <int>[
+          for (final item in decoded)
+            if (item is num && item.toInt() > 0) item.toInt(),
+        ];
+      }
+    } catch (_) {
+      // A malformed legacy genre cache must not corrupt a transfer.
+    }
+    return const <int>[];
+  }
+
+  Future<void> _saveTransferConflict(
+    PlaylistStore account,
+    String key,
+    Map<String, Object?> details,
+  ) =>
+      account.database.insert(
+        _meta,
+        <String, Object?>{
+          'key': _transferConflictPrefix + key,
+          'value': jsonEncode(details),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  static bool _entryRowsMatch(
+    List<Map<String, Object?>> left,
+    List<Map<String, Object?>> right,
+  ) {
+    if (left.length != right.length) return false;
+    final unmatched = List<Map<String, Object?>>.from(right);
+    for (final row in left) {
+      final index = unmatched.indexWhere((candidate) {
+        for (final key in const <String>[
+          'playlist_id',
+          'media_type',
+          'media_id',
+          'position',
+          'title',
+          'poster_path',
+          'backdrop_path',
+          'vote_average',
+          'release_date',
+          'genre_ids',
+        ]) {
+          final a = row[key];
+          final b = candidate[key];
+          if (a is num && b is num) {
+            if (a.toDouble() != b.toDouble()) return false;
+          } else if (a != b) {
+            return false;
+          }
+        }
+        return true;
+      });
+      if (index < 0) return false;
+      unmatched.removeAt(index);
+    }
+    return unmatched.isEmpty;
   }
 
   /// The lists as they should look now.
@@ -139,9 +312,14 @@ class PlaylistStore {
     required List<PlaylistRecordChange> lists,
     required List<PlaylistEntryChange> items,
     required Iterable<String> answered,
+    Map<String, String> operationStatuses = const <String, String>{},
   }) async {
     await database.transaction((txn) async {
+      final localRows = <String, Map<String, Object?>>{};
       if (full) {
+        for (final row in await txn.query(_lists)) {
+          localRows[row['id'] as String] = Map<String, Object?>.from(row);
+        }
         await txn.delete(_lists);
         await txn.delete(_items);
       }
@@ -152,7 +330,25 @@ class PlaylistStore {
           await txn.delete(_items,
               where: 'playlist_id = ?', whereArgs: <Object?>[change.record.id]);
         } else {
-          await txn.insert(_lists, change.record.toRow(),
+          final id = change.record.id;
+          final old = localRows[id] ??
+              (await txn.query(
+                _lists,
+                where: 'id = ?',
+                whereArgs: <Object?>[id],
+                limit: 1,
+              )).firstOrNull;
+          final row = change.record.toRow();
+          if (old != null) {
+            for (final key in const <String>['source_provider', 'source_id']) {
+              if (row[key] == null && old[key] != null) row[key] = old[key];
+            }
+            if (row['share_code'] == null && old['share_code'] != null) {
+              row['share_code'] = old['share_code'];
+              row['share_url'] = old['share_url'];
+            }
+          }
+          await txn.insert(_lists, row,
               conflictAlgorithm: ConflictAlgorithm.replace);
         }
       }
@@ -169,6 +365,37 @@ class PlaylistStore {
         } else {
           await txn.insert(_items, entry.toRow(),
               conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+      for (final entry in operationStatuses.entries) {
+        final pendingKey = _transferPendingPrefix + entry.key;
+        final pending = await txn.query(
+          _meta,
+          where: 'key = ?',
+          whereArgs: <Object?>[pendingKey],
+          limit: 1,
+        );
+        if (pending.isEmpty) continue;
+        if (entry.value == 'applied') {
+          await txn.delete(
+            _meta,
+            where: 'key = ?',
+            whereArgs: <Object?>[pendingKey],
+          );
+        } else if (entry.value == 'rejected') {
+          await txn.insert(
+            _meta,
+            <String, Object?>{
+              'key': _transferRejectedPrefix + entry.key,
+              'value': 'rejected',
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          await txn.delete(
+            _meta,
+            where: 'key = ?',
+            whereArgs: <Object?>[pendingKey],
+          );
         }
       }
       for (final id in answered) {
@@ -199,110 +426,382 @@ class PlaylistStore {
   Future<void> resetCheckpoint() => database
       .delete(_meta, where: 'key = ?', whereArgs: <Object?>[_checkpointKey]);
 
-  /// Transfers confirmed state and pending edits into [account].
-  ///
-  /// A list's UUID and server version decide conflicts: a newer source
-  /// snapshot replaces an older destination snapshot; equal versions fill
-  /// missing items without overwriting destination rows. Sharing metadata is
-  /// retained. Pending operations are deduplicated by their stable operation
-  /// IDs. The source is cleared only after the destination transaction commits.
-  Future<void> moveInto(PlaylistStore account) async {
-    if (identical(this, account)) return;
+  /// Copies confirmed rows and queued operations without destroying the source.
+  /// The result contains only aggregate identifiers and a content fingerprint;
+  /// the caller persists it until the destination acknowledges every operation.
+  Future<Map<String, Object?>> moveInto(PlaylistStore account) async {
+    if (identical(database, account.database)) {
+      return <String, Object?>{
+        'fingerprint': await _currentFingerprint(),
+        'list_ids': <String>[],
+        'transfer_operation_ids': <String>[],
+        'source_counts': <String, int>{'lists': 0, 'items': 0, 'operations': 0},
+      };
+    }
 
-    final sourceLists = await database.query(_lists);
-    final sourceItems = await database.query(_items);
-    final operations = await pending();
-    final sourceListIds =
-        sourceLists.map((row) => row['id'] as String).toSet();
+    final sourceLists = (await database.query(_lists, orderBy: 'id'))
+        .map(Map<String, Object?>.from)
+        .toList();
+    final sourceItems = (await database.query(
+      _items,
+      orderBy: 'playlist_id, position, media_type, media_id',
+    )).map(Map<String, Object?>.from).toList();
+    final queueRows = await database.query(_queue, orderBy: 'seq');
+    final sourceQueue = queueRows
+        .map((row) => <String, Object?>{
+              'operation_id': row['operation_id'],
+              'body': row['body'],
+            })
+        .toList();
+    final sourceOperations = queueRows
+        .map((row) => PlaylistOperation.decode(row['body'] as String))
+        .toList(growable: false);
+    final sourceIds = sourceLists.map((row) => row['id'] as String).toSet();
+
     if (sourceItems.any((row) =>
-        !sourceListIds.contains(row['playlist_id'] as String?))) {
-      throw StateError('Guest playlist store contains an item without its list.');
+        !sourceIds.contains(row['playlist_id'] as String?))) {
+      throw StateError('Playlist transfer source contains an orphan item.');
     }
-    if (sourceLists.isEmpty && sourceItems.isEmpty && operations.isEmpty) {
-      await clear();
-      return;
+
+    final fingerprint =
+        _fingerprint(lists: sourceLists, items: sourceItems, operations: sourceQueue);
+    final targetLists = await account.database.query(_lists);
+    final targetItems = await account.database.query(_items);
+    final targetQueueRows = await account.database.query(_queue);
+    final targetById = <String, Map<String, Object?>>{
+      for (final row in targetLists)
+        row['id'] as String: Map<String, Object?>.from(row),
+    };
+    final targetItemsByList = <String, List<Map<String, Object?>>>{};
+    for (final row in targetItems.map(Map<String, Object?>.from)) {
+      (targetItemsByList[row['playlist_id'] as String] ??= <Map<String, Object?>>[])
+          .add(row);
     }
+    final targetQueueById = <String, String>{
+      for (final row in targetQueueRows)
+        row['operation_id'] as String: row['body'] as String,
+    };
+
+    final generatedBefore = <PlaylistOperation>[];
+    final generatedAfter = <PlaylistOperation>[];
+    final queuedAddKeys = <String>{
+      for (final operation in sourceOperations)
+        if (operation.action == PlaylistOperation.add)
+          operation.playlistId + '|' + operation.fields['media_type'].toString() +
+              '|' + operation.fields['media_id'].toString(),
+    };
+
+    for (final source in sourceLists) {
+      final id = source['id'] as String;
+      final sourceForList =
+          sourceItems.where((row) => row['playlist_id'] == id).toList();
+      final existing = targetById[id];
+      final waiting =
+          sourceOperations.where((operation) => operation.playlistId == id).toList();
+      final hasCreate =
+          waiting.any((operation) => operation.action == PlaylistOperation.create);
+      final hasDelete =
+          waiting.any((operation) => operation.action == PlaylistOperation.delete);
+
+      if (existing != null) {
+        final destinationItems =
+            targetItemsByList[id] ?? <Map<String, Object?>>[];
+        final coreMatches = source['name'] == existing['name'] &&
+            source['description'] == existing['description'] &&
+            _entryRowsMatch(sourceForList, destinationItems);
+        final metadataConflict = const <String>[
+          'source_provider',
+          'source_id',
+          'share_code',
+          'share_url',
+        ].any((key) =>
+            source[key] != null &&
+            existing[key] != null &&
+            source[key] != existing[key]);
+        if (!coreMatches || metadataConflict) {
+          await _saveTransferConflict(
+            account,
+            'playlist:' + id,
+            <String, Object?>{
+              'type': 'playlist_id_content_conflict',
+              'playlist_id': id,
+              'source': source,
+              'destination': existing,
+              'source_items': sourceForList,
+              'destination_items': destinationItems,
+            },
+          );
+          throw PlaylistTransferConflictException(id);
+        }
+      } else if (!hasCreate && !hasDelete) {
+        final incompatible = waiting.where((operation) {
+          if (operation.action != PlaylistOperation.update &&
+              operation.action != PlaylistOperation.reorder) {
+            return false;
+          }
+          final base = (operation.fields['base_version'] as num?)?.toInt();
+          return base != null && base > 1;
+        }).toList();
+        if (incompatible.isNotEmpty) {
+          await _saveTransferConflict(
+            account,
+            'playlist:' + id,
+            <String, Object?>{
+              'type': 'playlist_transfer_requires_version_decision',
+              'playlist_id': id,
+              'source_version': source['version'],
+              'operations': <String>[for (final op in incompatible) op.id],
+            },
+          );
+          throw PlaylistTransferConflictException(id);
+        }
+        generatedBefore.add(PlaylistOperation(
+          id: _transferUuid(account.owner, id, 'playlist.create'),
+          action: PlaylistOperation.create,
+          playlistId: id,
+          fields: <String, Object?>{
+            'name': source['name'],
+            if (source['description'] != null)
+              'description': source['description'],
+          },
+          createdAt: source['created_at'] as String?,
+        ));
+      }
+
+      if (!hasDelete) {
+        for (final item in sourceForList) {
+          final mediaType = item['media_type'] as String;
+          final mediaId = (item['media_id'] as num).toInt();
+          final key = id + '|' + mediaType + '|' + mediaId.toString();
+          if (queuedAddKeys.contains(key)) continue;
+          final targetHasItem = (targetItemsByList[id] ?? const [])
+              .any((candidate) =>
+                  candidate['media_type'] == mediaType &&
+                  (candidate['media_id'] as num).toInt() == mediaId);
+          if (existing != null && targetHasItem) continue;
+          final operation = PlaylistOperation(
+            id: _transferUuid(
+                account.owner, id, 'item.add:' + mediaType + ':' + mediaId.toString()),
+            action: PlaylistOperation.add,
+            playlistId: id,
+            fields: <String, Object?>{
+              'media_type': mediaType,
+              'media_id': mediaId,
+              'title': item['title'],
+              'poster_path': item['poster_path'],
+              'backdrop_path': item['backdrop_path'],
+              'vote_average': item['vote_average'],
+              'release_date': item['release_date'],
+              'genre_ids': _genreIds(item['genre_ids']),
+            },
+            createdAt: item['added_at'] as String?,
+          );
+          if (hasCreate || existing != null) {
+            generatedAfter.add(operation);
+          } else {
+            generatedBefore.add(operation);
+          }
+        }
+      }
+    }
+
+    for (final row in sourceQueue) {
+      final id = row['operation_id'] as String;
+      final body = row['body'] as String;
+      final existingBody = targetQueueById[id];
+      if (existingBody != null && existingBody != body) {
+        await _saveTransferConflict(
+          account,
+          'operation:' + id,
+          <String, Object?>{
+            'type': 'playlist_operation_id_reused',
+            'operation_id': id,
+          },
+        );
+        throw PlaylistTransferConflictException(id);
+      }
+    }
+
+    final allOperations = <PlaylistOperation>[
+      ...generatedBefore,
+      ...sourceOperations,
+      ...generatedAfter,
+    ];
+    final transferIds = <String>{
+      for (final operation in allOperations) operation.id,
+    };
 
     await account.database.transaction((txn) async {
       for (final source in sourceLists) {
         final id = source['id'] as String;
-        final existingRows = await txn.query(
+        final rows = await txn.query(
           _lists,
           where: 'id = ?',
           whereArgs: <Object?>[id],
           limit: 1,
         );
-        final existing = existingRows.isEmpty ? null : existingRows.single;
-        final sourceVersion = (source['version'] as num?)?.toInt() ?? 1;
-        final targetVersion =
-            (existing?['version'] as num?)?.toInt() ?? 0;
-        final replaceSnapshot = existing == null || sourceVersion > targetVersion;
-
-        if (replaceSnapshot) {
-          if (existing != null) {
-            await txn.delete(
-              _items,
-              where: 'playlist_id = ?',
-              whereArgs: <Object?>[id],
-            );
-          }
-          await txn.insert(
-            _lists,
-            source,
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-          for (final item in sourceItems.where(
-            (row) => row['playlist_id'] == id,
-          )) {
-            await txn.insert(
-              _items,
-              item,
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-          }
-        } else if (sourceVersion == targetVersion) {
-          // The account snapshot wins at the same version, but a share link
-          // created locally on the source must not disappear if the target's
-          // copy has not received that metadata yet.
-          final merged = Map<String, Object?>.from(existing);
-          for (final key in const <String>['share_code', 'share_url']) {
+        if (rows.isEmpty) {
+          await txn.insert(_lists, source,
+              conflictAlgorithm: ConflictAlgorithm.ignore);
+        } else {
+          final merged = Map<String, Object?>.from(rows.single);
+          var changed = false;
+          for (final key in const <String>[
+            'source_provider',
+            'source_id',
+            'share_code',
+            'share_url',
+          ]) {
             if (merged[key] == null && source[key] != null) {
               merged[key] = source[key];
+              changed = true;
             }
           }
-          if (merged['share_code'] != existing['share_code'] ||
-              merged['share_url'] != existing['share_url']) {
-            await txn.insert(
-              _lists,
-              merged,
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-          }
-          for (final item in sourceItems.where(
-            (row) => row['playlist_id'] == id,
-          )) {
-            await txn.insert(
-              _items,
-              item,
-              conflictAlgorithm: ConflictAlgorithm.ignore,
-            );
+          if (changed) {
+            await txn.insert(_lists, merged,
+                conflictAlgorithm: ConflictAlgorithm.replace);
           }
         }
       }
-
-      for (final operation in operations) {
+      for (final item in sourceItems) {
+        await txn.insert(_items, item,
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      for (final operation in allOperations) {
+        final body = operation.encode();
+        final rows = await txn.query(
+          _queue,
+          where: 'operation_id = ?',
+          whereArgs: <Object?>[operation.id],
+          limit: 1,
+        );
+        if (rows.isNotEmpty && rows.single['body'] != body) {
+          throw PlaylistTransferConflictException(operation.id);
+        }
         await txn.insert(
           _queue,
           <String, Object?>{
             'operation_id': operation.id,
-            'body': operation.encode()
+            'body': body,
           },
           conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        await txn.insert(
+          _meta,
+          <String, Object?>{
+            'key': _transferPendingPrefix + operation.id,
+            'value': 'pending',
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
     });
 
-    await clear();
+    final listIds = <String>{
+      ...sourceIds,
+      for (final operation in sourceOperations) operation.playlistId,
+    }.toList()
+      ..sort();
+    return <String, Object?>{
+      'fingerprint': fingerprint,
+      'list_ids': listIds,
+      'transfer_operation_ids': transferIds.toList()..sort(),
+      'source_counts': <String, int>{
+        'lists': sourceLists.length,
+        'items': sourceItems.length,
+        'operations': sourceOperations.length,
+      },
+    };
+  }
+
+  /// Deletes the source only when it is unchanged, every transferred
+  /// operation was acknowledged, and the destination shows the same lists.
+  Future<bool> clearCopied(
+    Map<String, Object?> snapshot,
+    PlaylistStore account,
+  ) async {
+    final expectedFingerprint = snapshot['fingerprint'];
+    if (expectedFingerprint is! String ||
+        await _currentFingerprint() != expectedFingerprint) {
+      return false;
+    }
+
+    final transferIds = (snapshot['transfer_operation_ids'] as List? ??
+            const <Object>[])
+        .whereType<String>()
+        .toSet();
+    for (final id in transferIds) {
+      final pending = await account.database.query(
+        _meta,
+        where: 'key = ?',
+        whereArgs: <Object?>[_transferPendingPrefix + id],
+        limit: 1,
+      );
+      final rejected = await account.database.query(
+        _meta,
+        where: 'key = ?',
+        whereArgs: <Object?>[_transferRejectedPrefix + id],
+        limit: 1,
+      );
+      final queued = await account.database.query(
+        _queue,
+        where: 'operation_id = ?',
+        whereArgs: <Object?>[id],
+        limit: 1,
+      );
+      if (pending.isNotEmpty || rejected.isNotEmpty || queued.isNotEmpty) {
+        return false;
+      }
+    }
+
+    final counts = snapshot['source_counts'] as Map?;
+    if (transferIds.isEmpty &&
+        (counts?['lists'] as num? ?? 0) > 0 &&
+        await account.checkpoint() == null) {
+      return false;
+    }
+
+    final sourceVisible = await read();
+    final destinationVisible = await account.read();
+    final ids = (snapshot['list_ids'] as List? ?? const <Object>[])
+        .whereType<String>()
+        .toSet();
+    final sourceById = <String, Playlist>{
+      for (final list in sourceVisible) list.id: list,
+    };
+    final destinationById = <String, Playlist>{
+      for (final list in destinationVisible) list.id: list,
+    };
+    for (final id in ids) {
+      final source = sourceById[id];
+      final destination = destinationById[id];
+      if (source == null || destination == null) {
+        if (source != null || destination != null) return false;
+        continue;
+      }
+      if (source.name != destination.name ||
+          source.description != destination.description ||
+          source.record.sourceProvider != destination.record.sourceProvider ||
+          source.record.sourceId != destination.record.sourceId ||
+          source.record.shareCode != destination.record.shareCode ||
+          source.record.shareUrl != destination.record.shareUrl ||
+          !_entryRowsMatch(
+            source.entries.map((entry) => entry.toRow()).toList(),
+            destination.entries.map((entry) => entry.toRow()).toList(),
+          )) {
+        return false;
+      }
+    }
+
+    return database.transaction((txn) async {
+      if (await _currentFingerprint(executor: txn) != expectedFingerprint) {
+        return false;
+      }
+      for (final table in <String>[_lists, _items, _queue, _meta]) {
+        await txn.delete(table);
+      }
+      return true;
+    });
   }
 
   Future<void> clear() async {
@@ -312,6 +811,15 @@ class PlaylistStore {
       }
     });
   }
+}
+
+class PlaylistTransferConflictException implements Exception {
+  const PlaylistTransferConflictException(this.conflictKey);
+
+  final String conflictKey;
+
+  @override
+  String toString() => 'PlaylistTransferConflictException';
 }
 
 class PlaylistRecordChange {
