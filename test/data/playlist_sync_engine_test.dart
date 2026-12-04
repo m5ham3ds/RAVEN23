@@ -369,7 +369,7 @@ void main() {
     const addOperationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     final guest = await PlaylistStore.open(
       owner: 'guest',
-      directoryPath: '\${dir.path}/guest/',
+      directoryPath: '${dir.path}/guest/'
     );
     await guest.database.insert('playlists', <String, Object?>{
       'id': confirmedId,
@@ -469,7 +469,7 @@ void main() {
     const rejectedList = '33333333-3333-4333-8333-333333333333';
     final guest = await PlaylistStore.open(
       owner: 'guest',
-      directoryPath: '\${dir.path}/rejected/',
+      directoryPath: '${dir.path}/rejected/'
     );
     await guest.database.insert('playlists', <String, Object?>{
       'id': rejectedList,
@@ -513,7 +513,7 @@ void main() {
     const changedList = '44444444-4444-4444-8444-444444444444';
     final guest = await PlaylistStore.open(
       owner: 'guest',
-      directoryPath: '\${dir.path}/changed/',
+      directoryPath: '${dir.path}/changed/'
     );
     await guest.database.insert('playlists', <String, Object?>{
       'id': changedList,
@@ -544,7 +544,7 @@ void main() {
     const conflictId = '55555555-5555-4555-8555-555555555555';
     final guest = await PlaylistStore.open(
       owner: 'guest',
-      directoryPath: '\${dir.path}/conflict/',
+      directoryPath: '${dir.path}/conflict/'
     );
     await guest.database.insert('playlists', <String, Object?>{
       'id': conflictId,
