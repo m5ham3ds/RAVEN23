@@ -459,6 +459,12 @@ class PlaylistStore {
         .map((row) => PlaylistOperation.decode(row['body'] as String))
         .toList(growable: false);
     final sourceIds = sourceLists.map((row) => row['id'] as String).toSet();
+    final sourceVisibleById = <String, Playlist>{
+      for (final list in await read()) list.id: list,
+    };
+    final targetVisibleById = <String, Playlist>{
+      for (final list in await account.read()) list.id: list,
+    };
 
     if (sourceItems.any((row) =>
         !sourceIds.contains(row['playlist_id'] as String?))) {
@@ -538,9 +544,16 @@ class PlaylistStore {
       if (existing != null) {
         final destinationItems =
             targetItemsByList[id] ?? <Map<String, Object?>>[];
-        final coreMatches = source['name'] == existing['name'] &&
-            source['description'] == existing['description'] &&
-            _entryRowsMatch(sourceForList, destinationItems);
+        final sourceVisible = sourceVisibleById[id];
+        final targetVisible = targetVisibleById[id];
+        final coreMatches = sourceVisible != null &&
+            targetVisible != null &&
+            sourceVisible.name == targetVisible.name &&
+            sourceVisible.description == targetVisible.description &&
+            _entryRowsMatch(
+              sourceVisible.entries.map((entry) => entry.toRow()).toList(),
+              targetVisible.entries.map((entry) => entry.toRow()).toList(),
+            );
         final metadataConflict = const <String>[
           'source_provider',
           'source_id',
