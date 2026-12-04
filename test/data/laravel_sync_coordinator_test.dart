@@ -186,6 +186,7 @@ void main() {
     );
     expect(store.getJson('sync.guest.bookmarks.known'), isNull);
     expect(store.getJson('sync.guest.bookmarks.deleted'), isNull);
+    expect(store.getJson('sync.guest.bookmarks.copied'), isNull);
     final other = await library('user:8');
     await other.movies.insert(
         'movie_bookmark_table', Movie(id: 8, title: 'Other account').toMap());
@@ -223,6 +224,31 @@ void main() {
     expect(await account.movies.query('movie_bookmark_table'), isEmpty);
     expect(await wellness.sessionsForOwner('user:7'), isEmpty);
   });
+  test('LocalLibrary keeps a source row edited after its transfer snapshot', () async {
+    final guest = await library('guest');
+    final account = await library('user:41');
+    await guest.movies.insert(
+      'movie_bookmark_table',
+      Movie(id: 41, title: 'Before snapshot').toMap(),
+    );
+    final snapshot = await guest.copyInto(account);
+
+    await guest.movies.update(
+      'movie_bookmark_table',
+      <String, Object?>{'title': 'Edited after snapshot'},
+      where: 'id = ?',
+      whereArgs: <Object?>[41],
+    );
+
+    expect(await guest.clearCopied(snapshot), isFalse);
+    final remaining = await guest.movies.query('movie_bookmark_table');
+    expect(remaining.single['title'], 'Edited after snapshot');
+    expect(
+      (await account.movies.query('movie_bookmark_table')).single['title'],
+      'Before snapshot',
+    );
+  });
+
   test(
       'offline first login stays authenticated with durable pending rows and a retry clears the guest copy',
       () async {
