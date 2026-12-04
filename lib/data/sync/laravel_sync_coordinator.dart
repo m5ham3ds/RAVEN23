@@ -308,8 +308,6 @@ class LaravelSyncCoordinator {
     final libraryCleared =
         await (await _openLibrary('guest')).clearCopied(snapshots);
     if (!libraryCleared) return false;
-    await store.remove('sync.guest.copied');
-
     final bookmarkRaw = store.getJson('sync.guest.bookmarks.copied');
     if (bookmarkRaw is! Map) return false;
     final bookmarksCleared = await _clearBookmarkJournals(
@@ -318,6 +316,7 @@ class LaravelSyncCoordinator {
     );
     if (!bookmarksCleared) return false;
     await store.remove('sync.guest.bookmarks.copied');
+    await store.remove('sync.guest.copied');
 
     final playlistRaw = store.getJson('sync.guest.playlists.copied');
     if (playlistRaw is! Map) return false;
