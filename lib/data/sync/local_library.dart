@@ -55,21 +55,38 @@ class LocalLibrary {
     return snapshots;
   }
 
-  Future<void> clearCopied(List<List<Map<String, dynamic>>> snapshots) async {
+  /// Clears only rows that still match the copied snapshot. Rows edited
+  /// after the snapshot and rows added since then remain in the source. Missing
+  /// rows are treated as already cleared by an earlier successful retry.
+  Future<bool> clearCopied(List<List<Map<String, dynamic>>> snapshots) async {
+    if (snapshots.length != tables.length) return false;
+    var unchanged = true;
     for (var i = 0; i < tables.length; i++) {
       final target = tables[i];
       await target.$1.transaction((txn) async {
+        final currentRows = await txn.query(target.$2);
+        final snapshotIds = <Object?>{
+          for (final row in snapshots[i]) row['id'],
+        };
         for (final row in snapshots[i]) {
-          final current = await txn.query(target.$2,
-              where: 'id = ?', whereArgs: [row['id']], limit: 1);
-          if (current.isNotEmpty &&
-              row.entries
-                  .every((entry) => current.first[entry.key] == entry.value)) {
-            await txn
-                .delete(target.$2, where: 'id = ?', whereArgs: [row['id']]);
+          final current = currentRows.where((item) => item['id'] == row['id']);
+          if (current.isEmpty) continue;
+          final value = current.first;
+          if (row.entries.every((entry) => value[entry.key] == entry.value)) {
+            await txn.delete(
+              target.$2,
+              where: 'id = ?',
+              whereArgs: <Object?>[row['id']],
+            );
+          } else {
+            unchanged = false;
           }
+        }
+        if (currentRows.any((row) => !snapshotIds.contains(row['id']))) {
+          unchanged = false;
         }
       });
     }
+    return unchanged;
   }
 }
