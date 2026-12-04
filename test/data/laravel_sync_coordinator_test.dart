@@ -262,7 +262,7 @@ void main() {
     expect(store.getString('sync.guest.claimed_by'), isNull);
   });
   test(
-      'Firebase owner re-key copies all local stores and bookmark journals before clearing the source',
+      'Firebase owner re-key keeps the old source until playlist operations are acknowledged',
       () async {
     adapter
       ..enqueueJson(authFixture())
@@ -299,7 +299,7 @@ void main() {
 
     final sourcePlaylists = await openPlaylists(oldOwner);
     await sourcePlaylists.database.insert('playlists', <String, Object?>{
-      'id': 'firebase-list',
+      'id': '66666666-6666-4666-8666-666666666666',
       'name': 'Firebase list',
       'description': 'Migrated list',
       'version': 3,
@@ -310,7 +310,7 @@ void main() {
       'share_url': 'https://backend.test/shared/firebase-share',
     });
     await sourcePlaylists.database.insert('playlist_items', <String, Object?>{
-      'playlist_id': 'firebase-list',
+      'playlist_id': '66666666-6666-4666-8666-666666666666',
       'media_type': 'movie',
       'media_id': 99,
       'position': 0,
@@ -323,10 +323,14 @@ void main() {
       'added_at': '2026-10-25T08:00:00.000000Z',
     });
     await sourcePlaylists.enqueue(const PlaylistOperation(
-      id: 'firebase-op-1',
-      action: PlaylistOperation.update,
-      playlistId: 'firebase-list',
-      fields: <String, Object?>{'name': 'Firebase list renamed', 'version': 4},
+      id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      action: PlaylistOperation.add,
+      playlistId: '66666666-6666-4666-8666-666666666666',
+      fields: <String, Object?>{
+        'media_type': 'movie',
+        'media_id': 100,
+        'title': 'Pending Firebase title',
+      },
     ));
 
     adapter
@@ -349,12 +353,13 @@ void main() {
       ..enqueueJson(page(3))
       ..enqueueJson(page(4, sessions: [session('firebase-session', 1000)]));
 
-    expect(await coordinator.rekeyLocalOwner(oldOwner, newOwner), isTrue);
+    expect(await coordinator.rekeyLocalOwner(oldOwner, newOwner), isFalse,
+        reason: 'No playlist repository is configured in this fixture, so no transfer ACK is possible.');
 
     final destination = await library(newOwner);
-    expect(await source.movies.query('movie_bookmark_table'), isEmpty);
+    expect(await source.movies.query('movie_bookmark_table'), hasLength(1));
     expect(await source.recentMovies.query('recently_watched_movies_table'),
-        isEmpty);
+        hasLength(1));
     expect(await destination.movies.query('movie_bookmark_table'),
         hasLength(1));
     expect(await destination.recentMovies.query('recently_watched_movies_table'),
@@ -368,10 +373,17 @@ void main() {
     expect(lists.single.record.shareCode, 'firebase-share');
     expect(lists.single.record.shareUrl,
         'https://backend.test/shared/firebase-share');
-    expect(lists.single.entries.single.mediaId, 99);
-    expect((await destinationPlaylists.pending()).single.id, 'firebase-op-1');
-    expect(await sourcePlaylists.read(), isEmpty);
-    expect(await sourcePlaylists.pendingCount(), 0);
+    expect(lists.single.entries.map((entry) => entry.mediaId),
+        containsAll(<int>[99, 100]));
+    final destinationPending = await destinationPlaylists.pending();
+    expect(destinationPending, hasLength(3));
+    expect(
+      destinationPending.map((operation) => operation.id),
+      contains('dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
+    );
+    expect((await sourcePlaylists.read()).single.entries,
+        hasLength(2));
+    expect(await sourcePlaylists.pendingCount(), 1);
 
     final bookmarkRequest = adapter.requests.firstWhere(
       (request) {
@@ -402,9 +414,9 @@ void main() {
           row is Map && row['media_type'] == 'movie' && row['media_id'] == 7),
       isTrue,
     );
-    expect(store.getJson('sync.$oldOwner.bookmarks.known'), isNull);
-    expect(store.getJson('sync.$oldOwner.bookmarks.deleted'), isNull);
-    expect(store.getJson('sync.$newOwner.owner_rekey'), isNull);
+    expect(store.getJson('sync.$oldOwner.bookmarks.known'), isNotNull);
+    expect(store.getJson('sync.$oldOwner.bookmarks.deleted'), isNotNull);
+    expect(store.getJson('sync.$newOwner.owner_rekey'), isA<Map>());
   });
 
   test(
