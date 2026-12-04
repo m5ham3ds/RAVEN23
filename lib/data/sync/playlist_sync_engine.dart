@@ -54,6 +54,7 @@ class PlaylistSyncEngine {
       lists: lists,
       items: items,
       answered: first.answered,
+      operationStatuses: first.operationStatuses,
     );
     return await store.pendingCount() > 0 &&
         operations.length >= PlaylistRepository.maxOperations;

@@ -10,6 +10,7 @@ class PlaylistSyncPage {
     required this.revision,
     required this.full,
     required this.answered,
+    required this.operationStatuses,
     required this.lists,
     required this.items,
     required this.nextCursor,
@@ -20,6 +21,7 @@ class PlaylistSyncPage {
 
   /// Ids of the edits Laravel applied or refused.
   final List<String> answered;
+  final Map<String, String> operationStatuses;
   final List<PlaylistRecordChange> lists;
   final List<PlaylistEntryChange> items;
   final int? nextCursor;
@@ -245,6 +247,13 @@ class PlaylistRepository {
           if (result is Map && result['operation_id'] is String)
             result['operation_id'] as String,
       ],
+      operationStatuses: <String, String>{
+        for (final result in body['results'] as List? ?? const <Object>[])
+          if (result is Map &&
+              result['operation_id'] is String &&
+              result['status'] is String)
+            result['operation_id'] as String: result['status'] as String,
+      },
       lists: <PlaylistRecordChange>[
         for (final list in body['playlists'] as List? ?? const <Object>[])
           if (list is Map)
