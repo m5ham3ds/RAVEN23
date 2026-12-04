@@ -227,6 +227,7 @@ class PlaylistStore {
           'vote_average',
           'release_date',
           'genre_ids',
+          'added_at',
         ]) {
           final a = row[key];
           final b = candidate[key];
@@ -531,6 +532,17 @@ class PlaylistStore {
 
     for (final source in sourceLists) {
       final id = source['id'] as String;
+      if (!uuidPattern.hasMatch(id)) {
+        await _saveTransferConflict(
+          account,
+          'playlist:' + id,
+          <String, Object?>{
+            'type': 'playlist_id_is_not_a_uuid',
+            'playlist_id': id,
+          },
+        );
+        throw PlaylistTransferConflictException(id);
+      }
       final sourceForList =
           sourceItems.where((row) => row['playlist_id'] == id).toList();
       final existing = targetById[id];
@@ -579,17 +591,6 @@ class PlaylistStore {
           throw PlaylistTransferConflictException(id);
         }
       } else if (!hasCreate && !hasDelete) {
-        if (!uuidPattern.hasMatch(id)) {
-          await _saveTransferConflict(
-            account,
-            'playlist:' + id,
-            <String, Object?>{
-              'type': 'playlist_id_is_not_a_uuid',
-              'playlist_id': id,
-            },
-          );
-          throw PlaylistTransferConflictException(id);
-        }
         final incompatible = waiting.where((operation) {
           if (operation.action != PlaylistOperation.update &&
               operation.action != PlaylistOperation.reorder) {
@@ -667,7 +668,11 @@ class PlaylistStore {
       final id = row['operation_id'] as String;
       final body = row['body'] as String;
       final existingBody = targetQueueById[id];
+      final operation = sourceOperations.firstWhere(
+        (candidate) => candidate.id == id,
+      );
       if (!uuidPattern.hasMatch(id) ||
+          !uuidPattern.hasMatch(operation.playlistId) ||
           existingBody != null && existingBody != body) {
         await _saveTransferConflict(
           account,
@@ -709,6 +714,7 @@ class PlaylistStore {
     for (final operation in allOperations) {
       final existingBody = targetQueueById[operation.id];
       if (!uuidPattern.hasMatch(operation.id) ||
+          !uuidPattern.hasMatch(operation.playlistId) ||
           existingBody != null && existingBody != operation.encode()) {
         await _saveTransferConflict(
           account,
