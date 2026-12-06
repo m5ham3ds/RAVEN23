@@ -18,6 +18,7 @@
 - **No provider selection:** push delivery remains disabled by Backend decision; Phase65 does not activate FCM or OneSignal by assumption.
 - **65A is BLOCKED:** a fresh cross-repository audit found that Backend `routes/api.php` does not implement `GET /api/v1/config/bootstrap`; `API_CONTRACT_INVENTORY.md` and `FEATURE_MATRIX.md` also classify it as missing, and no settings store/operator publication surface exists. The next prerequisite is a Backend configuration API/specification with schema, safe defaults, ETag/304 and an approved publication workflow. Do not wire Flutter to a nonexistent endpoint or fall back to Firebase.
 - Phase64 and PHASE63.39 remain separately open; Phase65 must not change protected playback, downloads, subtitles or local-data stores.
+- **65D implemented — CI validation pending:** removed Firebase Crashlytics and unused Firebase Analytics, plus the Crashlytics Gradle plugin and dedicated error-reporting wrapper/test. Mixpanel is retained. Google OAuth/Google Services, Firebase Core/Auth/Remote Config/Messaging, and local account data were not changed. Phase65D acceptance is not closed until the new Flutter/Android CI run succeeds.
 
 ## Critical release issue discovered — 2026-11-28
 

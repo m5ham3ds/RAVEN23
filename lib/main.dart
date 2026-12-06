@@ -3,7 +3,6 @@ import 'data/sources/legacy_firebase_session.dart';
 import 'data/sources/onesignal_messaging_client.dart';
 import 'data/repositories/push_message_repository.dart';
 import 'presentation/notifications/push_message_controller.dart';
-import 'services/google_error_reporting.dart';
 import 'presentation/notifications/device_registration_controller.dart';
 import 'presentation/notifications/in_app_message_controller.dart';
 import 'presentation/notifications/notification_controller.dart';
@@ -32,13 +31,11 @@ import 'core/config/app_environment.dart';
 import 'core/config/app_runtime.dart';
 import 'core/di/injector.dart';
 import 'core/network/network_runtime.dart';
-import 'dart:ui' show PlatformDispatcher;
 import 'package:raven23/raven23_main.dart';
 import 'models/translation.dart';
 import 'provider/app_dependency_provider.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_downloader/flutter_downloader.dart';
@@ -84,18 +81,6 @@ PlaylistProvider playlistProvider = PlaylistProvider();
 AppDependencyProvider appDependencyProvider = AppDependencyProvider();
 WellnessProvider wellnessProvider = WellnessProvider.instance;
 
-bool _isRecoverableImageError(FlutterErrorDetails details) {
-  final context = details.context?.toString() ?? '';
-  final stack = details.stack?.toString() ?? '';
-
-  // cached_network_image reports failed downloads and evicted cache files
-  // through Flutter's image error channel. These are expected per-image
-  // failures and widgets already provide their own fallback content.
-  return context.contains('resolving an image codec') ||
-      context.contains('loading an image') ||
-      stack.contains('MultiImageStreamCompleter');
-}
-
 Future<DevicePresentation> appInitialize({
   DevicePresentationDetector? devicePresentationDetector,
 }) async {
@@ -110,12 +95,6 @@ Future<DevicePresentation> appInitialize({
   // without google-services.json or any Firebase project configuration.
   if (AppRuntime.firebaseEnabled) {
     await Firebase.initializeApp();
-    final reporting = GoogleErrorReporting(
-      FirebaseCrashlytics.instance,
-      ignoreFlutterError: _isRecoverableImageError,
-    );
-    FlutterError.onError = reporting.flutterError;
-    PlatformDispatcher.instance.onError = reporting.platformError;
   }
 
   final devicePresentation = await resolveDevicePresentation(
