@@ -286,6 +286,7 @@ jobs:
             test/data/playlist_sync_engine_test.dart
             test/data/account_transition_provider_test.dart
             test/presentation/firebase_session_bridge_test.dart
+            test/presentation/local_account_data_test.dart
             test/presentation/guest_account_session_test.dart
             test/manga/manga_repository_manager_test.dart
             test/manga/manga_reader_crop_test.dart
