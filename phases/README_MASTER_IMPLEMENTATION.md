@@ -1,9 +1,9 @@
 # CURRENT PROJECT STATUS — UPDATED 2026-12-06
 
 **Repository:** `m5ham3ds/RAVEN23`  
-**Current source baseline:** `main` @ `8ca50c40a9da619a77d31e039e5b18978afe3f52`  
-**Latest successful same-tree CI:** [Run #355](https://github.com/m5ham3ds/RAVEN23/actions/runs/47239127429) succeeded on `73d6bef`; GitHub commit comparison reports zero changed files between that commit and the current head.  
-**Exact-head CI revalidation:** [Run #356](https://github.com/m5ham3ds/RAVEN23/actions/runs/47240183622) first attempt failed only on Maven Central HTTP 429 while resolving a Robolectric test dependency; failed job re-run was still pending at this update.  
+**Current source baseline before documentation closeout:** `main` @ `9bafc3ed2d810be91365afb4b9a29c13fd5f061b`; documentation update follows the 65E implementation.
+**Latest successful implementation CI:** [Run #361](https://github.com/m5ham3ds/RAVEN23/actions/runs/47588755921) succeeded on `ad011b2`; Flutter analysis/tests, Android contract tests, ARM64 APK build and APK size/ABI audit all passed. APK: 44.98 MiB, `arm64-v8a` only; actual signer SHA-1 matched the OAuth registration.
+**Backend safety gates:** Docker #743, Security #489, Authentication #365 and Pint #487 all succeeded on Backend `main` @ `f17ddd4`.
 **Current approved architecture track:** PHASE65 — Firebase Dependency Elimination & Laravel-Only Architecture; audit and cutover plan recorded.  
 **Other open acceptance items:** PHASE63.39 offline partial-playback/device acceptance; PHASE64 subtitle/provider acceptance; Backend Phase12A legacy-owner re-key and data-merge acceptance.  
 **Branches:** `main` only.
@@ -18,7 +18,8 @@
 - **No provider selection:** push delivery remains disabled by Backend decision; Phase65 does not activate FCM or OneSignal by assumption.
 - **65A is BLOCKED:** a fresh cross-repository audit found that Backend `routes/api.php` does not implement `GET /api/v1/config/bootstrap`; `API_CONTRACT_INVENTORY.md` and `FEATURE_MATRIX.md` also classify it as missing, and no settings store/operator publication surface exists. The next prerequisite is a Backend configuration API/specification with schema, safe defaults, ETag/304 and an approved publication workflow. Do not wire Flutter to a nonexistent endpoint or fall back to Firebase.
 - Phase64 and PHASE63.39 remain separately open; Phase65 must not change protected playback, downloads, subtitles or local-data stores.
-- **65D implementation repaired — CI validation pending:** removed Firebase Crashlytics and unused Firebase Analytics, Crashlytics Gradle wiring and the player background-save Crashlytics hook; kept the asynchronous save flow, its injectable error reporting and tests, and Mixpanel. The first analyzer run caught the missed player hook; it has been removed. Google OAuth/Google Services, Firebase Core/Auth/Remote Config/Messaging, and local account data remain unchanged. Phase65D is not accepted until CI succeeds on the corrected commit.
+- **65D ACCEPTED:** CI #361 passed on `ad011b2`; Firebase Crashlytics and unused Firebase Analytics were removed without changing Mixpanel or asynchronous player-save behavior. Flutter/Android tests and the ARM64 APK audit passed.
+- **65E IN PROGRESS:** Google OAuth is separated from Google Services/Firebase. The implementation adds `android/google-oauth-clients.json` plus a Python validator/test suite, removes the Google Services Gradle plugin and Firebase JSON, and keeps legacy Firebase session/Remote Config/FCM initialization temporarily via explicit `LegacyFirebaseOptions` until 65B/65C/65F gates are accepted.
 
 ## Critical release issue discovered — 2026-11-28
 
