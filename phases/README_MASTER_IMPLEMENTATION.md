@@ -1,4 +1,24 @@
-# CURRENT PROJECT STATUS — VERIFIED 2026-11-27
+# CURRENT PROJECT STATUS — UPDATED 2026-12-06
+
+**Repository:** `m5ham3ds/RAVEN23`  
+**Current source baseline:** `main` @ `8ca50c40a9da619a77d31e039e5b18978afe3f52`  
+**Latest successful same-tree CI:** [Run #355](https://github.com/m5ham3ds/RAVEN23/actions/runs/47239127429) succeeded on `73d6bef`; GitHub commit comparison reports zero changed files between that commit and the current head.  
+**Exact-head CI revalidation:** [Run #356](https://github.com/m5ham3ds/RAVEN23/actions/runs/47240183622) first attempt failed only on Maven Central HTTP 429 while resolving a Robolectric test dependency; failed job re-run was still pending at this update.  
+**Current approved architecture track:** PHASE65 — Firebase Dependency Elimination & Laravel-Only Architecture; audit and cutover plan recorded.  
+**Other open acceptance items:** PHASE63.39 offline partial-playback/device acceptance; PHASE64 subtitle/provider acceptance; Backend Phase12A legacy-owner re-key and data-merge acceptance.  
+**Branches:** `main` only.
+
+## New owner direction — PHASE65 (2026-12-06)
+
+- Firebase is not to remain an application platform dependency. Laravel is the authority for accounts, sessions, user data, synchronization, bootstrap configuration, ads, billing and announcements.
+- Google Sign-In remains, using Google ID tokens exchanged through Laravel `auth/google`; this must not be conflated with Firebase Authentication.
+- The earlier 2026-10-04 decision to retain Firebase Remote Config, Crashlytics, Analytics and Messaging is superseded for future implementation by this newer owner direction. Historical decision text is retained unchanged.
+- Firebase is disabled by default in the current runtime, but Firebase SDK packages, config controllers, FCM/OneSignal gating and the Firebase JSON-based OAuth CI check remain. Their complete inventory and staged removal gates are recorded in [PHASE65](PHASE65_FIREBASE_DEPENDENCY_ELIMINATION_AND_LARAVEL_ONLY_ARCHITECTURE.md).
+- **Data-safety gate:** the Flutter legacy Firebase session bridge calls `auth/firebase/exchange`, but the current Backend has no such route; Backend Phase12A marks the exchange as design-only. Do not remove the local legacy owner/data safeguards or clear any local data until Phase12A records a safe final disposition.
+- **No provider selection:** push delivery remains disabled by Backend decision; Phase65 does not activate FCM or OneSignal by assumption.
+- The next implementation slice is **65A — Laravel bootstrap as the sole configuration source**. Phase64 and PHASE63.39 remain separately open; this phase must not change protected playback, downloads, subtitles or local-data stores.
+
+## Critical release issue discovered — 2026-11-28
 
 **Repository:** `m5ham3ds/RAVEN23`  
 **Verified baseline:** `main` @ `9c78364e1d631cc26414b3b086a263cd4450e6b2`  
