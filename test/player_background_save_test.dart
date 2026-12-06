@@ -60,7 +60,7 @@ void main() {
       operation: 'progress',
       reportError: (error, stack, operation) async {
         reported = true;
-        throw StateError('Crashlytics unavailable');
+        throw StateError('reporting unavailable');
       },
     );
     await Future<void>.delayed(Duration.zero);
