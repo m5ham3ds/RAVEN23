@@ -5,21 +5,6 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
-// Firebase is intentionally disabled during the current development phase.
-// Enable it later with -PenableFirebaseGradlePlugins=true and provide a
-// matching android/app/google-services.json for this applicationId.
-def enableFirebaseGradlePlugins = project.hasProperty('enableFirebaseGradlePlugins') &&
-        project.property('enableFirebaseGradlePlugins').toString().toBoolean()
-
-if (enableFirebaseGradlePlugins) {
-    if (!file('google-services.json').isFile()) {
-        throw new GradleException(
-            'Firebase Gradle plugins were enabled, but android/app/google-services.json is missing.'
-        )
-    }
-    apply plugin: 'com.google.gms.google-services'
-}
-
 def localProperties = new Properties()
 def localPropertiesFile = rootProject.file('local.properties')
 if (localPropertiesFile.exists()) {
@@ -49,8 +34,8 @@ def hasReleaseSigning = keystorePropertiesFile.isFile() && releaseSigningKeys.ev
     value != null && !value.trim().isEmpty()
 } && file(keystoreProperties.getProperty('storeFile')).isFile()
 
-// CI creates and verifies one Firebase-registered development keystore before
-// building. Make the CI release variant use that exact file even if an
+// CI creates and verifies one Google-OAuth-registered development keystore
+// before building. Make the CI release variant use that exact file even if an
 // unrelated key.properties file happens to be present in the runner.
 def ciDevelopmentSigning = project.findProperty('ciDevelopmentSigning')
         ?.toString()?.toBoolean() ?: false
@@ -105,8 +90,8 @@ android {
     }
 
     defaultConfig {
-        // Firebase and Android application identity. Keep this exact value
-        // aligned with the package name registered in the Firebase Console.
+        // Stable Android application identity. Keep this exact value aligned
+        // with the package name in the independent Google OAuth contract.
         applicationId "com.m5ham3d.raven23"
         minSdkVersion flutter.minSdkVersion
         targetSdkVersion 36
@@ -173,8 +158,8 @@ android {
         }
         dev {
             dimension "environment"
-            // Keep the same Android application ID as prod for now. Firebase
-            // registration will be updated to this package when enabled later.
+            // Keep the same Android application ID as prod; Google OAuth signer
+            // fingerprints are validated independently of Gradle plugins.
             manifestPlaceholders = [appLabel: "RAVEN23 Dev"]
         }
     }
@@ -198,10 +183,10 @@ android {
     buildTypes {
         release {
             // CI must use the exact pre-verified keystore whose SHA-1 is
-            // registered in Firebase. Outside CI, prefer the private release
-            // key and otherwise use Android's normal debug signing fallback.
-            // A production distribution must use the private release key and
-            // register its fingerprint with Firebase.
+            // registered in the independent Google OAuth contract. Outside CI,
+            // prefer the private release key and otherwise use Android's normal
+            // debug signing fallback. Production releases must register their
+            // private release certificate in that OAuth contract.
             signingConfig ciDevelopmentSigning
                     ? signingConfigs.ciDevelopment
                     : (hasReleaseSigning ? signingConfigs.release : signingConfigs.debug)

@@ -10,10 +10,9 @@ class PlatformGoogleIdentityClient implements GoogleIdentityClient {
   final GoogleSignIn? _provided;
   GoogleSignIn? _client;
 
-  // This is the Web OAuth client ID (client_type: 3) from the current
-  // Firebase project. Firebase initialization is intentionally disabled in
-  // local-development builds, so the Google Services Gradle plugin does not
-  // generate default_web_client_id for those APKs. Pass it explicitly instead.
+  // Public Web OAuth client ID used to request a Google ID token for
+  // Laravel's auth/google endpoint. Its certificate/package contract lives in
+  // android/google-oauth-clients.json; Google Sign-In does not depend on Firebase.
   static const String _serverClientId = String.fromEnvironment(
     'RAVEN23_GOOGLE_SERVER_CLIENT_ID',
     defaultValue:

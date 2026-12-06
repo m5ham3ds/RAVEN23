@@ -29,6 +29,7 @@ import 'dart:io';
 import 'package:provider/provider.dart';
 import 'core/config/app_environment.dart';
 import 'core/config/app_runtime.dart';
+import 'core/config/legacy_firebase_options.dart';
 import 'core/di/injector.dart';
 import 'core/network/network_runtime.dart';
 import 'package:raven23/raven23_main.dart';
@@ -64,7 +65,7 @@ import 'video_providers/unified/stream_host_priority_manager.dart';
 @pragma('vm:entry-point')
 Future<void> _messageHandler(RemoteMessage message) async {
   if (AppRuntime.firebaseEnabled) {
-    await Firebase.initializeApp();
+    await Firebase.initializeApp(options: LegacyFirebaseOptions.android);
   }
 }
 
@@ -91,10 +92,11 @@ Future<DevicePresentation> appInitialize({
   // interactive content.
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
-  // Cloud services are opt-in. A local-development build must remain usable
-  // without google-services.json or any Firebase project configuration.
+  // Legacy Firebase adapters remain opt-in for the old-session migration
+  // window. Explicit options keep this compatibility path independent of the
+  // Google Services Gradle plugin; Google Sign-In uses its own OAuth contract.
   if (AppRuntime.firebaseEnabled) {
-    await Firebase.initializeApp();
+    await Firebase.initializeApp(options: LegacyFirebaseOptions.android);
   }
 
   final devicePresentation = await resolveDevicePresentation(

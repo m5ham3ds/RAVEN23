@@ -110,6 +110,9 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Test provider-independent Google OAuth metadata contract
+        run: python3 -m unittest discover -s scripts/tests -p 'test_google_oauth_metadata.py' -v
+
       - name: Report Google Sign-In signing certificate
         id: report_google_signin_sha1
         shell: bash
@@ -125,56 +128,7 @@ jobs:
             echo 'Could not read the CI Android signing SHA-1.' >&2
             exit 1
           fi
-          CI_ANDROID_SHA1="$ci_sha1" python3 - <<'PY'
-          import json
-          import os
-          import re
-          from pathlib import Path
-
-          package = 'com.m5ham3d.raven23'
-          ci_sha1 = re.sub(r'[^0-9a-f]', '', os.environ['CI_ANDROID_SHA1'].lower())
-          config = json.loads(Path('android/app/google-services.json').read_text())
-          matching_clients = [
-              client for client in config.get('client', [])
-              if client.get('client_info', {}).get('android_client_info', {}).get('package_name') == package
-          ]
-          if not matching_clients:
-              raise SystemExit(f'Firebase config has no Android client for {package}.')
-
-          fingerprints = {
-              re.sub(r'[^0-9a-f]', '', str(oauth.get('android_info', {}).get('certificate_hash', '')).lower())
-              for client in matching_clients
-              for oauth in client.get('oauth_client', [])
-              if str(oauth.get('client_type')) == '1'
-          }
-          web_client_ids = {
-              str(oauth.get('client_id', '')).strip()
-              for client in matching_clients
-              for oauth in client.get('oauth_client', [])
-              if str(oauth.get('client_type')) == '3' and oauth.get('client_id')
-          }
-          source = Path('lib/data/sources/google_identity_client.dart').read_text()
-          match = re.search(r"defaultValue:\s*'([^']+)'", source)
-          dart_web_client_id = match.group(1).strip() if match else ''
-
-          print(f'CI Android signing SHA-1: {ci_sha1}')
-          print('Firebase Android SHA-1 values: ' + ' '.join(sorted(fingerprints)))
-          print('Firebase Web OAuth client IDs: ' + ' '.join(sorted(web_client_ids)))
-          print(f'Dart Google serverClientId: {dart_web_client_id or "missing"}')
-
-          if ci_sha1 not in fingerprints:
-              raise SystemExit('CI APK signing SHA-1 is not registered in Firebase.')
-          if not dart_web_client_id or dart_web_client_id not in web_client_ids:
-              raise SystemExit('Dart Google serverClientId does not exactly match this Android Firebase client Web OAuth ID.')
-
-          print('Google Sign-In package, signing SHA-1 and Web OAuth client are aligned.')
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
-              summary.write('### Google Sign-In configuration\n')
-              summary.write(f'- Android package: {package}\n')
-              summary.write(f'- CI APK SHA-1: {ci_sha1}\n')
-              summary.write('- Firebase SHA-1: matched\n')
-              summary.write('- Web OAuth client: matched\n')
-          PY
+          python3 scripts/verify_google_oauth_metadata.py --ci-sha1 "$ci_sha1"
       - name: Set up Flutter 3.35.7
         id: setup_flutter
         uses: subosito/flutter-action@v2
@@ -797,30 +751,7 @@ jobs:
             echo 'Could not read the actual APK signing SHA-1.' | tee -a build-artifacts/apk-audit.log
             exit 1
           fi
-          python3 - "$apk_sign_sha1" <<'PYTHON' 2>&1 | tee -a build-artifacts/apk-audit.log
-          import json
-          import sys
-          from pathlib import Path
-
-          actual = sys.argv[1].replace(':', '').lower()
-          config = json.loads(Path('android/app/google-services.json').read_text())
-          package = 'com.m5ham3d.raven23'
-          expected = set()
-          for client in config.get('client', []):
-              android = client.get('client_info', {}).get('android_client_info', {})
-              if android.get('package_name') != package:
-                  continue
-              for oauth in client.get('oauth_client', []):
-                  if oauth.get('client_type') == 1:
-                      sha = oauth.get('android_info', {}).get('certificate_hash', '')
-                      if sha:
-                          expected.add(sha.replace(':', '').lower())
-          print(f'Actual APK SHA-1: {actual}')
-          print(f'Firebase Android SHA-1 values: {", ".join(sorted(expected)) or "none"}')
-          if actual not in expected:
-              raise SystemExit('The actual APK signer is not registered in Firebase for this application ID.')
-          print('Verified: the actual APK signer is registered for Google Sign-In.')
-          PYTHON
+          python3 scripts/verify_google_oauth_metadata.py --apk-sha1 "$apk_sign_sha1" 2>&1 | tee -a build-artifacts/apk-audit.log
           printf '\n- Actual APK signing SHA-1: `%s`\n' "$apk_sign_sha1" >> "$GITHUB_STEP_SUMMARY"
           cat apk-size-report.md >> "$GITHUB_STEP_SUMMARY"
 
