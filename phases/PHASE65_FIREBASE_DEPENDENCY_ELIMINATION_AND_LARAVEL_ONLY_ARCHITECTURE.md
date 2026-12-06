@@ -31,17 +31,17 @@ This phase does **not** authorize:
 
 ### Laravel-owned capabilities
 
-The current app contains working Laravel client layers for the new account/backend architecture:
+The current app contains Laravel-oriented client repositories and service layers for the new account/backend architecture. These describe Flutter-side requests and models; they are not proof that every expected endpoint exists in the Backend. The cross-repository route audit below distinguishes the implemented server contract from client-only wrappers:
 
 | Capability | Current client implementation |
 |---|---|
 | HTTP API and bearer sessions | `lib/data/sources/laravel_api.dart`, `lib/core/network/interceptors/auth_interceptor.dart` |
 | Email/password, Google-token and guest auth | `lib/data/repositories/auth_repository.dart`, `lib/presentation/session/session_view_model.dart` |
 | User profile/account operations | `AuthRepository` and `Raven23AuthService` |
-| Bookmarks, recents, playlists and wellness sync | `lib/data/sync/laravel_sync_coordinator.dart` and the corresponding repositories |
-| Hosted ads and events | `lib/data/repositories/ads_repository.dart` |
-| Plus, entitlements and wallet | `lib/data/repositories/billing_repository.dart` |
-| Bootstrap settings DTO/repository | `lib/data/repositories/config_repository.dart`, `lib/presentation/config/bootstrap_view_model.dart` |
+| Bookmarks, recents, playlists and wellness sync | `lib/data/sync/laravel_sync_coordinator.dart` and repositories; each feature must be matched to the current Backend route inventory before claiming end-to-end availability |
+| Hosted ads and events | `lib/data/repositories/ads_repository.dart` — client wrapper only; Backend inventory marks `ads` and event routes missing |
+| Plus, entitlements and wallet | `lib/data/repositories/billing_repository.dart` — Backend has selected entitlement/wallet read contracts; client top-up/payment expectations are not all implemented server-side |
+| Bootstrap settings DTO/repository | `lib/data/repositories/config_repository.dart`, `lib/presentation/config/bootstrap_view_model.dart` — client-side only; Backend `GET config/bootstrap` is missing |
 | Scraping and stream extraction | `lib/video_providers/scraper_api.dart` |
 | Analytics currently wired in app code | Mixpanel through `lib/services/analytics_service.dart` |
 
