@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "android": {
+    "application_id": "com.m5ham3d.raven23",
+    "sha1_fingerprints": [
+      "4b8e3ecff57393a396e14fd842d1a4e293a687d0",
+      "5f5910d24c0328b2ae71ab4ec4c24340fd961610"
+    ]
+  },
+  "web": {
+    "server_client_id": "1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com"
+  }
+}
