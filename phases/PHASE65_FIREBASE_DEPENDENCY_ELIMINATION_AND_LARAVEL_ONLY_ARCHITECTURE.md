@@ -53,6 +53,20 @@ The application does not declare `cloud_firestore` in `pubspec.yaml`; the README
 
 This means Firebase SDK declarations and Firebase-specific source files remain in the repository, but the normal runtime preset does not initialize them. Their presence must not be confused with the active account or sync backend.
 
+### Backend contract verification — critical 65A blocker
+
+The Flutter-side `ConfigRepository` and `BootstrapViewModel` are client implementations only; they do not prove that Laravel currently serves the endpoint. A fresh read-only review of `m5ham3ds/RAVEN23-BACKEND@8c7e32bc2cfd727c3f0b03565271300538d10f56` found:
+
+- `routes/api.php` has no `GET /api/v1/config/bootstrap` route.
+- Backend `phases/API_CONTRACT_INVENTORY.md` explicitly classifies `GET config/bootstrap` with ETag as **not implemented**.
+- Backend `phases/FEATURE_MATRIX.md` classifies configuration bootstrap as client-only / backend missing.
+- The inspected Backend tree has no configuration controller/model/migration or persisted runtime-settings subsystem, and `composer.json` has no Filament/admin-panel dependency.
+- The application also expects separate `ads` and announcement endpoints that the Backend inventory classifies as missing; this phase does not claim those client repositories are active server capabilities.
+
+Therefore 65A cannot safely be implemented by simply replacing `ConfigSourceController` with `RefreshController`: the app would call a missing route and fall back to local settings. A stable default Laravel URL is not a substitute for the missing runtime configuration contract or an operator-controlled way to publish configuration.
+
+**Disposition:** 65A is **BLOCKED** pending a Backend configuration-bootstrap phase that defines the public settings schema, storage/source-of-truth, safe defaults, ETag/304 semantics, and approved operator publication workflow. Do not enable this client path, force the `config` migration flag, or fabricate a static response until that contract exists and passes Backend CI.
+
 ## 4. Firebase dependency inventory
 
 | Dependency / path | Current role and finding | Required disposition |
@@ -117,7 +131,7 @@ The implementation must separate Laravel in-app announcements from device-push t
 
 | Subphase | Work | Acceptance gate |
 |---|---|---|
-| 65A — Laravel bootstrap as the sole config source | Start `ConfigRepository`/`BootstrapViewModel` without requiring Firebase; remove Firebase-vs-Laravel runtime selection and Firebase backend URL override. Keep the stable `LARAVEL_API_URL` deployment input and cached/offline bootstrap behavior. | Fresh install, cached offline boot, launch/resume refresh, phone/TV parity and config tests pass with `ENABLE_FIREBASE=false`. |
+| 65A — Laravel bootstrap as the sole config source | **BLOCKED by Backend contract.** First implement/accept the missing `GET /api/v1/config/bootstrap` contract and operator publication workflow; only then remove Firebase source selection and use the stable `LARAVEL_API_URL`. | Backend endpoint/storage/schema/operator workflow and ETag/304 tests pass first; then Flutter fresh install, cached offline boot, launch/resume, phone/TV parity and config tests pass with `ENABLE_FIREBASE=false`. |
 | 65B — Notifications separation | Decouple Laravel announcements/in-app presentation from push transport. Remove direct FCM fallback; keep push disabled until provider selection is explicitly reopened. | Announcements work with Firebase disabled; no FCM initialization; no device token is sent to a provider that was not selected. |
 | 65C — Legacy identity and local-data disposition | Reconcile this app phase with Backend Phase12A. Define the old-install cohort, supported sign-in path, local owner re-key policy and a non-destructive retirement rule. | Synthetic tests prove no cross-account claim, no source deletion before acceptance, and retry-safe preservation of every store/journal. |
 | 65D — Telemetry cleanup | Remove Crashlytics/Google Analytics Firebase SDK use; retain the existing Mixpanel integration and its current consent/configuration behavior. Do not add Laravel crash telemetry without a separate design/approval. | No Firebase telemetry SDK initializes; Mixpanel tests and settings behavior remain unchanged. |
@@ -139,6 +153,8 @@ The phase's required regressions are auth/Google/guest transitions, Laravel sync
 
 ## 9. Audit disposition
 
-**Audit complete; implementation remains IN PROGRESS.** The evidence supports Laravel as the active account/sync/billing/ads API and confirms that Firebase is disabled by default. It does not justify deleting Firebase compatibility code before the Phase12A legacy-data decision, nor does it justify enabling OneSignal before the Backend provider decision.
+**Source audit complete; Firebase-elimination implementation remains IN PROGRESS.** Firebase is disabled by default, and Laravel is the active backend for the confirmed account/session and implemented sync contracts. The audit also found that some Flutter repositories are client-only: in particular, Backend does not yet provide the configuration bootstrap endpoint, hosted ads catalog/events or announcements endpoints listed in the client contract inventory. Billing is implemented only for the specific routes documented by Backend; client top-up/payment expectations are not proof of server support.
 
-No application source, Android Gradle file, Firebase JSON, Backend source, database, secrets or external project configuration was changed during this audit. The next implementation slice is **65A — Laravel bootstrap as the sole configuration source**.
+The first attempt of CI #356 failed on an external Maven Central HTTP 429 while resolving a Robolectric dependency. Its failed job was re-run; the exact-head retry had passed Flutter analysis and focused Flutter tests and was in the Android contract test step when this update was recorded. CI #355 succeeded on the same source tree as the pre-documentation app HEAD. The documentation-only app commit started CI #357; its final result is not yet known.
+
+No application source, Android Gradle file, Firebase JSON, Backend runtime, database, secrets or external project configuration was changed. **65A is BLOCKED** until Backend implements and verifies the missing Laravel configuration-bootstrap API and an approved operator publication mechanism. The missing route is documented with evidence in Backend `API_CONTRACT_INVENTORY.md`; do not wire the Flutter client to a nonexistent endpoint or use Firebase data as an implicit fallback. Legacy data/owner migration and push-provider decisions remain separate hard gates.

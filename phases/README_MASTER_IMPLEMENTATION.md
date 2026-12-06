@@ -16,7 +16,8 @@
 - Firebase is disabled by default in the current runtime, but Firebase SDK packages, config controllers, FCM/OneSignal gating and the Firebase JSON-based OAuth CI check remain. Their complete inventory and staged removal gates are recorded in [PHASE65](PHASE65_FIREBASE_DEPENDENCY_ELIMINATION_AND_LARAVEL_ONLY_ARCHITECTURE.md).
 - **Data-safety gate:** the Flutter legacy Firebase session bridge calls `auth/firebase/exchange`, but the current Backend has no such route; Backend Phase12A marks the exchange as design-only. Do not remove the local legacy owner/data safeguards or clear any local data until Phase12A records a safe final disposition.
 - **No provider selection:** push delivery remains disabled by Backend decision; Phase65 does not activate FCM or OneSignal by assumption.
-- The next implementation slice is **65A — Laravel bootstrap as the sole configuration source**. Phase64 and PHASE63.39 remain separately open; this phase must not change protected playback, downloads, subtitles or local-data stores.
+- **65A is BLOCKED:** a fresh cross-repository audit found that Backend `routes/api.php` does not implement `GET /api/v1/config/bootstrap`; `API_CONTRACT_INVENTORY.md` and `FEATURE_MATRIX.md` also classify it as missing, and no settings store/operator publication surface exists. The next prerequisite is a Backend configuration API/specification with schema, safe defaults, ETag/304 and an approved publication workflow. Do not wire Flutter to a nonexistent endpoint or fall back to Firebase.
+- Phase64 and PHASE63.39 remain separately open; Phase65 must not change protected playback, downloads, subtitles or local-data stores.
 
 ## Critical release issue discovered — 2026-11-28
 
