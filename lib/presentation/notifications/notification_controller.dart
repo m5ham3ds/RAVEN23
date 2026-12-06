@@ -6,23 +6,38 @@ import 'device_registration_controller.dart';
 import 'in_app_message_controller.dart';
 
 class NotificationController {
-  const NotificationController(this.devices, this.messages, this.messaging,
-      {this.pushMessages});
-  final DeviceRegistrationController devices;
+  const NotificationController({
+    required this.messages,
+    this.devices,
+    this.messaging,
+    this.pushMessages,
+  });
+
+  final DeviceRegistrationController? devices;
   final InAppMessageController messages;
-  final PushMessagingClient messaging;
+  final PushMessagingClient? messaging;
   final PushMessageController? pushMessages;
+
+  bool get pushEnabled => devices != null && messaging != null;
+
   Future<void> receive(Map<String, dynamic> data) =>
       pushMessages?.receive(data) ?? messages.receive(data);
-  Future<void> boot() async => Future.wait([devices.boot(), messages.boot()]);
-  Future<void> onResume() async =>
-      Future.wait([devices.onResume(), messages.onResume()]);
+
+  Future<void> boot() async {
+    await messages.boot();
+    if (pushEnabled) await devices!.boot();
+  }
+
+  Future<void> onResume() async {
+    await messages.onResume();
+    if (pushEnabled) await devices!.onResume();
+  }
+
   void dispose() {
     pushMessages?.dispose();
-    if (messaging is OneSignalMessagingClient) {
-      unawaited((messaging as OneSignalMessagingClient).dispose());
-    }
-    devices.dispose();
+    final client = messaging;
+    if (client is OneSignalMessagingClient) unawaited(client.dispose());
+    devices?.dispose();
     messages.dispose();
   }
 }

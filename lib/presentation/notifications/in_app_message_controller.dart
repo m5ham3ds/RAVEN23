@@ -9,7 +9,7 @@ typedef MessagePresenter = Future<bool> Function(
 /// A presenter acknowledges when UI opens, rather than when it is dismissed.
 class InAppMessageController {
   InAppMessageController(this.repository, this.store, this.present,
-      {DateTime Function()? now})
+      {DateTime Function()? now, this.publicAnnouncementsEnabled = true})
       : _now = now ?? DateTime.now {
     _seen.addAll(store.getStringList(_seenKey) ?? const []);
   }
@@ -17,6 +17,7 @@ class InAppMessageController {
   final KvStore store;
   final MessagePresenter present;
   final DateTime Function() _now;
+  final bool publicAnnouncementsEnabled;
   static const _seenKey = 'notifications.announcements.shown';
   final _seen = <String>{};
   final _pendingIds = <String>{};
@@ -27,12 +28,13 @@ class InAppMessageController {
   bool _disposed = false;
 
   Future<void> boot() {
-    if (_disposed) return Future.value();
+    if (_disposed || !publicAnnouncementsEnabled) return Future.value();
     return _polling ??= _poll().whenComplete(() => _polling = null);
   }
 
   Future<void> onResume() async {
     await onReady();
+    if (!publicAnnouncementsEnabled) return;
     await boot();
   }
 

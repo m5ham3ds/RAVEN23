@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:raven23/data/repositories/announcement_repository.dart';
+import 'package:raven23/models/in_app_message_payload.dart';
 import 'package:raven23/presentation/notifications/in_app_message_controller.dart';
 import 'package:raven23/services/in_app_messaging_service.dart';
 import 'package:flutter/material.dart';
@@ -120,6 +121,42 @@ void main() {
     expect(hints, before + 1);
     expect(find.text('Disposed'), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+      'in-app presentation works without constructing a device-push client',
+      (tester) async {
+    await tester.pumpWidget(app());
+    InAppMessagingService.initialize(messages: controller);
+    final work = controller.offer(InAppMessagePayload(
+      id: 'local-only',
+      title: 'Independent in-app notice',
+      body: 'No FCM or OneSignal transport is required.',
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Independent in-app notice'), findsOneWidget);
+    expect(
+      find.text('No FCM or OneSignal transport is required.'),
+      findsOneWidget,
+    );
+    InAppMessagingService.navigatorKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    await work;
+    expect(h.adapter.requests, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('disabled Laravel announcement polling makes no HTTP requests', () async {
+    final disabled = InAppMessageController(
+      AnnouncementRepository(h.dio),
+      h.preferences,
+      InAppMessagingService.present,
+      publicAnnouncementsEnabled: false,
+    );
+    await disabled.boot();
+    await disabled.onResume();
+    expect(h.adapter.requests, isEmpty);
+    disabled.dispose();
   });
 
   testWidgets('flag-off delivery still renders legacy FCM data',

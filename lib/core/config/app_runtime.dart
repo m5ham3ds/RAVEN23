@@ -19,4 +19,11 @@ class AppRuntime {
 
   /// This build preset keeps account endpoints local-only until a backend is configured.
   static const bool useLocalServices = localDevelopment;
+
+  /// Public Laravel announcements stay off until Backend publishes and tests
+  /// the matching messages/active API contract.
+  static const bool publicAnnouncementsEnabled = bool.fromEnvironment(
+    'RAVEN23_PUBLIC_ANNOUNCEMENTS_ENABLED',
+    defaultValue: false,
+  );
 }

@@ -105,9 +105,9 @@ class _Raven23AppState extends State<Raven23App>
     if (mounted) {
       // The first check can run before config supplies the proxy URL.
       unawaited(_checkTmdb());
-      if (widget.notifications != null) {
+      if (widget.notifications?.pushEnabled == true) {
         await requestNotificationPermissions();
-        if (mounted) await widget.notifications?.devices.onResume();
+        if (mounted) await widget.notifications?.devices?.onResume();
       }
     }
   }

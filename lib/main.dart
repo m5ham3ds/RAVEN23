@@ -1,12 +1,7 @@
 import 'presentation/session/firebase_session_bridge.dart';
 import 'data/sources/legacy_firebase_session.dart';
-import 'data/sources/onesignal_messaging_client.dart';
-import 'data/repositories/push_message_repository.dart';
-import 'presentation/notifications/push_message_controller.dart';
-import 'presentation/notifications/device_registration_controller.dart';
 import 'presentation/notifications/in_app_message_controller.dart';
 import 'presentation/notifications/notification_controller.dart';
-import 'data/sources/push_messaging_client.dart';
 import 'services/in_app_messaging_service.dart';
 import 'data/sync/sync_runtime.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -25,7 +20,6 @@ import 'presentation/billing/plus_controller.dart';
 import 'services/plus_navigation.dart';
 import 'services/auth_session_controller.dart';
 import 'dart:async';
-import 'dart:io';
 import 'package:provider/provider.dart';
 import 'core/config/app_environment.dart';
 import 'core/config/app_runtime.dart';
@@ -37,7 +31,6 @@ import 'models/translation.dart';
 import 'provider/app_dependency_provider.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_downloader/flutter_downloader.dart';
 // import 'package:media_kit/media_kit.dart';
@@ -61,13 +54,6 @@ import 'tv/platform/device_presentation.dart';
 import 'tv/platform/device_presentation_detector.dart';
 import 'manga/ui/manga_notification_service.dart';
 import 'video_providers/unified/stream_host_priority_manager.dart';
-
-@pragma('vm:entry-point')
-Future<void> _messageHandler(RemoteMessage message) async {
-  if (AppRuntime.firebaseEnabled) {
-    await Firebase.initializeApp(options: LegacyFirebaseOptions.android);
-  }
-}
 
 bool isTablet(BuildContext context) {
   double screenWidth = MediaQuery.of(context).size.width;
@@ -139,9 +125,6 @@ Future<DevicePresentation> appInitialize({
       settingsProvider.appMode.resolve(devicePresentation) ==
       DevicePresentation.television;
   await clearVideoPlaybackCache();
-  if (AppRuntime.firebaseEnabled) {
-    FirebaseMessaging.onBackgroundMessage(_messageHandler);
-  }
   await FlutterDownloader.initialize(debug: true, ignoreSsl: true);
 
   await settingsProvider.getCurrentThemeMode();
@@ -319,58 +302,16 @@ void main() async {
     // Read after the owner is known, so the first frame shows this account's.
     await playlistProvider.load();
   }
-  NotificationController? notifications;
-  if (AppRuntime.firebaseEnabled && injector.migrationFlags.notifications) {
-    final platform = devicePresentation == DevicePresentation.television
-        ? 'tv'
-        : Platform.isIOS
-        ? 'ios'
-        : 'android';
-    final oneSignalAppId = injector.environment.oneSignalAppId;
-    if (oneSignalAppId.isNotEmpty &&
-        !OneSignalMessagingClient.validAppId(oneSignalAppId)) {
-      throw StateError('ONESIGNAL_APP_ID must be a valid public App ID.');
-    }
-    PushMessagingClient messaging = SdkPushMessagingClient();
-    if (oneSignalAppId.isNotEmpty) {
-      final oneSignal = OneSignalMessagingClient();
-      try {
-        await oneSignal
-            .initialize(oneSignalAppId, platform: platform)
-            .timeout(const Duration(seconds: 10));
-        messaging = oneSignal;
-      } catch (_) {
-        await oneSignal.dispose();
-        debugPrint(
-          'OneSignal initialization unavailable; retry on next app launch.',
-        );
-      }
-    }
-    final messages = InAppMessageController(
-      injector.announcementRepository,
-      injector.kvStore,
-      InAppMessagingService.present,
-    );
-    notifications = NotificationController(
-      DeviceRegistrationController(
-        injector.deviceRepository,
-        injector.session,
-        injector.kvStore,
-        messaging,
-        platform: platform,
-        provider: messaging is OneSignalMessagingClient ? 'onesignal' : 'fcm',
-        appVersion: currentAppVersion,
-      ),
-      messages,
-      messaging,
-      pushMessages: PushMessageController(
-        PushMessageRepository(injector.laravelDio),
-        messages,
-        currentOwner: () => injector.session.accountId.value,
-        currentToken: () => injector.session.token,
-      ),
-    );
-  }
+  // The in-app presentation queue is independent from device-push delivery.
+  // Public polling remains disabled until Laravel exposes the matching
+  // messages/active contract; no FCM or OneSignal client is created here.
+  final messages = InAppMessageController(
+    injector.announcementRepository,
+    injector.kvStore,
+    InAppMessagingService.present,
+    publicAnnouncementsEnabled: AppRuntime.publicAnnouncementsEnabled,
+  );
+  final notifications = NotificationController(messages: messages);
   NetworkRuntime.configure(
     publicDio: injector.publicDio,
     httpCache: injector.httpCache,

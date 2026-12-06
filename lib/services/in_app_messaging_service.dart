@@ -29,14 +29,12 @@ class InAppMessagingService {
     _receiver = onMessage;
     // A local/offline build may have no push or config listeners at all. Do
     // not implicitly touch FirebaseMessaging in that case.
-    if (messaging == null &&
-        messages == null &&
-        onConfigHint == null &&
-        onMessage == null) {
-      return;
-    }
+    // In-app messages can be presented without any device-push SDK.
+    // Attach native listeners only when an approved transport is explicitly
+    // injected by the runtime.
+    final client = messaging;
+    if (client == null) return;
     final generation = _generation;
-    final client = messaging ?? SdkPushMessagingClient();
     try {
       _foreground = client.foregroundMessages
           .listen(_handleIncomingMessage, onError: (_) {});
