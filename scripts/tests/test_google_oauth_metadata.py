@@ -45,7 +45,9 @@ class GoogleOAuthMetadataTests(unittest.TestCase):
             encoding="utf-8",
         )
         self.gradle.write_text(
-            'defaultConfig { applicationId "com.m5ham3d.raven23" }',
+            'defaultConfig {\n'
+            '    applicationId "com.m5ham3d.raven23"\n'
+            '}\n',
             encoding="utf-8",
         )
 
