@@ -336,6 +336,7 @@ jobs:
             test/screens/common/source_health_priority_ranker_test.dart
             test/video_providers/stream_host_priority_manager_test.dart
             test/video_providers/offline_stream_identity_test.dart
+            test/presentation/in_app_messaging_service_test.dart
           )
           printf 'Focused Flutter pre-build test files: %s\n' "${#test_files[@]}" | tee -a "$log_file"
           for test_file in "${test_files[@]}"; do
