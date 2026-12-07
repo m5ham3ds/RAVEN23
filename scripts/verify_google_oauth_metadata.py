@@ -58,7 +58,7 @@ def load_contract(
     except OSError as error:
         raise ValueError(f"Cannot read Android Gradle application ID: {error}") from error
     namespace_match = re.search(
-        r"^\s*namespace\s+["']([^"']+)["']",
+        r"^\s*namespace\s+[\"']([^\"']+)[\"']",
         gradle_text,
         flags=re.MULTILINE,
     )
@@ -66,7 +66,7 @@ def load_contract(
         raise ValueError("Could not read namespace from android/app/build.gradle.")
 
     gradle_match = re.search(
-        r"^\s*applicationId\s+["']([^"']+)["']",
+        r"^\s*applicationId\s+[\"']([^\"']+)[\"']",
         gradle_text,
         flags=re.MULTILINE,
     )
