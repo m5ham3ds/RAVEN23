@@ -14,6 +14,7 @@ from typing import Any
 DEFAULT_METADATA = Path("android/google-oauth-clients.json")
 DEFAULT_DART_SOURCE = Path("lib/data/sources/google_identity_client.dart")
 DEFAULT_GRADLE_FILE = Path("android/app/build.gradle")
+CANONICAL_ANDROID_APPLICATION_ID = "com.m5ham3ds.raven23"
 
 
 def normalize_sha1(value: str) -> str:
@@ -56,8 +57,16 @@ def load_contract(
         gradle_text = gradle_file.read_text(encoding="utf-8")
     except OSError as error:
         raise ValueError(f"Cannot read Android Gradle application ID: {error}") from error
+    namespace_match = re.search(
+        r"^\s*namespace\s+["']([^"']+)["']",
+        gradle_text,
+        flags=re.MULTILINE,
+    )
+    if not namespace_match:
+        raise ValueError("Could not read namespace from android/app/build.gradle.")
+
     gradle_match = re.search(
-        r"^\s*applicationId\s+[\"']([^\"']+)[\"']",
+        r"^\s*applicationId\s+["']([^"']+)["']",
         gradle_text,
         flags=re.MULTILINE,
     )
@@ -66,6 +75,16 @@ def load_contract(
     if gradle_match.group(1) != application_id:
         raise ValueError(
             "Google OAuth application_id does not match the Android Gradle applicationId."
+        )
+    if application_id != CANONICAL_ANDROID_APPLICATION_ID:
+        raise ValueError(
+            "Google OAuth application_id must remain the original RAVEN23 application ID "
+            f"{CANONICAL_ANDROID_APPLICATION_ID}."
+        )
+    if namespace_match.group(1) != CANONICAL_ANDROID_APPLICATION_ID:
+        raise ValueError(
+            "Android namespace must remain the original RAVEN23 package "
+            f"{CANONICAL_ANDROID_APPLICATION_ID}."
         )
 
     fingerprints = android.get("sha1_fingerprints")

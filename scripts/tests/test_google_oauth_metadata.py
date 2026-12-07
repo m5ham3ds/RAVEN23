@@ -20,7 +20,7 @@ class GoogleOAuthMetadataTests(unittest.TestCase):
         self.data = {
             "schema_version": 1,
             "android": {
-                "application_id": "com.m5ham3d.raven23",
+                "application_id": "com.m5ham3ds.raven23",
                 "sha1_fingerprints": [
                     "4b8e3ecff57393a396e14fd842d1a4e293a687d0",
                     "5f5910d24c0328b2ae71ab4ec4c24340fd961610",
@@ -45,15 +45,18 @@ class GoogleOAuthMetadataTests(unittest.TestCase):
             encoding="utf-8",
         )
         self.gradle.write_text(
-            'defaultConfig {\n'
-            '    applicationId "com.m5ham3d.raven23"\n'
+            'android {\n'
+            '    namespace "com.m5ham3ds.raven23"\n'
+            '    defaultConfig {\n'
+            '        applicationId "com.m5ham3ds.raven23"\n'
+            '    }\n'
             '}\n',
             encoding="utf-8",
         )
 
     def test_accepts_matching_package_dart_client_and_registered_signer(self):
         contract = load_contract(self.metadata, self.dart_source, self.gradle)
-        self.assertEqual(contract["application_id"], "com.m5ham3d.raven23")
+        self.assertEqual(contract["application_id"], "com.m5ham3ds.raven23")
         self.assertEqual(
             verify_signer(
                 contract,
@@ -66,7 +69,45 @@ class GoogleOAuthMetadataTests(unittest.TestCase):
     def test_rejects_package_mismatch_with_gradle(self):
         self.data["android"]["application_id"] = "com.example.other"
         self.write_fixtures()
+        self.gradle.write_text(
+            'android {\n'
+            '    namespace "com.m5ham3ds.raven23"\n'
+            '    defaultConfig {\n'
+            '        applicationId "com.m5ham3ds.raven23"\n'
+            '    }\n'
+            '}\n',
+            encoding="utf-8",
+        )
         with self.assertRaisesRegex(ValueError, "does not match"):
+            load_contract(self.metadata, self.dart_source, self.gradle)
+
+    def test_rejects_noncanonical_package_even_if_gradle_and_metadata_match(self):
+        self.data["android"]["application_id"] = "com.m5ham3d.raven23"
+        self.write_fixtures()
+        self.gradle.write_text(
+            'android {\n'
+            '    namespace "com.m5ham3d.raven23"\n'
+            '    defaultConfig {\n'
+            '        applicationId "com.m5ham3d.raven23"\n'
+            '    }\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "original RAVEN23 application ID"):
+            load_contract(self.metadata, self.dart_source, self.gradle)
+
+    def test_rejects_noncanonical_android_namespace(self):
+        self.write_fixtures()
+        self.gradle.write_text(
+            'android {\n'
+            '    namespace "com.m5ham3d.raven23"\n'
+            '    defaultConfig {\n'
+            '        applicationId "com.m5ham3ds.raven23"\n'
+            '    }\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "namespace must remain"):
             load_contract(self.metadata, self.dart_source, self.gradle)
 
     def test_rejects_malformed_sha1(self):

@@ -11,6 +11,7 @@
 Determine whether historic RAVEN23 installs still hold a Firebase-authenticated user and local rows under `user:<firebase uid>`, how that identity may be safely mapped to a Laravel owner, and what must pass before retiring `firebase_auth`.
 
 This phase does **not** authorize:
+- changing the Android application ID away from the original `com.m5ham3ds.raven23`;
 - deleting, clearing, rewriting or reassigning any real user SQLite database, journal, owner namespace or sync queue;
 - signing out a real legacy Firebase session before both a verified server identity exchange and complete local owner-rekey acceptance;
 - treating an email match, display name, Firebase UID or Google subject as a substitute for an approved identity-link record;
@@ -62,9 +63,13 @@ Still missing:
 
 Google OAuth login is a different identity. Do not use Laravel Google ID-token verification as a Firebase Secure Token verifier.
 
-## 6. Additional old-install cohort and upgrade-identity risk
+## 6. Original Android application identity and upgrade acceptance
 
-The app release-history record notes the Android `applicationId` changed on 2026-11-18 from `com.m5ham3ds.raven23` to `com.m5ham3d.raven23`. Android treats these as different application identities. The size of the old-install cohort and whether those devices can receive an in-place update are not proven. The old Firebase bridge must not be assumed reachable for every 4.2.x installation until the package/signature/update path is explicitly checked.
+**Owner clarification — 2026-12-07:** the application's original and required Android identity is `com.m5ham3ds.raven23`. There is no approved package-ID migration. The `com.m5ham3d.raven23` value found in `android/app/build.gradle` and `android/google-oauth-clients.json` at baseline `a48b057` was an unintended configuration regression: the Android namespace and `MainActivity` remained under `com.m5ham3ds.raven23`.
+
+The previous CI #371 workflow completed successfully, but the AAPT package check on its APK artifact shows that the embedded package was `com.m5ham3d.raven23`. That artifact must not be treated as the canonical RAVEN23 update APK. The correction restores `applicationId` and the OAuth metadata to `com.m5ham3ds.raven23`, pins that exact identity in the validator, and checks the final APK manifest during CI.
+
+This correction removes the false premise that RAVEN23 intentionally migrated to a second package ID. It does **not** replace the separate physical-device acceptance test: after the corrected APK is built, verify installation/update with the intended historical signing certificate and confirm existing app data remains available. Until that smoke test passes, do not claim device-side upgrade acceptance or alter any local owner data.
 
 ## 7. Missing device-wide consistency evidence
 
@@ -87,7 +92,7 @@ Before claiming a device-wide owner transfer, implement and test:
 
 | Gate | Required evidence |
 |---|---|
-| Cohort identity | Documented previous package IDs, signer/version compatibility and measured/synthetic old-install cohorts |
+| Cohort identity | Supported historical APK versions and signing-certificate compatibility under the fixed `com.m5ham3ds.raven23` application ID; measured/synthetic legacy Firebase cohort evidence |
 | Server exchange | Owner-approved policy + implemented Firebase Secure Token verification + unique mapping + SQLite/PostgreSQL regression |
 | Stable owner | Verified Laravel user ID returned only from signed/verified server exchange |
 | Local transfer | Full successful copy/replay/ACK over all stores and journals; deterministic conflicts stop cleanup |

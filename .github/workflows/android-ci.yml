@@ -593,13 +593,51 @@ jobs:
           python3 - <<'PYTHON' 2>&1 | tee build-artifacts/apk-audit.log
           from collections import defaultdict
           from pathlib import Path
+          import json
           import os
+          import re
+          import shutil
+          import subprocess
           import zipfile
 
           build_mode = os.environ.get('BUILD_MODE', 'release').upper()
           apk = Path('RAVEN23-apk.apk')
           if not apk.is_file() or apk.stat().st_size == 0:
               raise SystemExit('APK artifact is missing or empty')
+
+          canonical_application_id = 'com.m5ham3ds.raven23'
+          oauth_metadata = json.loads(
+              Path('android/google-oauth-clients.json').read_text(encoding='utf-8')
+          )
+          metadata_application_id = oauth_metadata.get('android', {}).get('application_id')
+          if metadata_application_id != canonical_application_id:
+              raise SystemExit(
+                  'Google OAuth metadata must retain the original application ID '
+                  f'{canonical_application_id}; found {metadata_application_id!r}.'
+              )
+
+          build_tools_aapt = (
+              Path(os.environ.get('ANDROID_HOME', os.environ.get('ANDROID_SDK_ROOT', '')))
+              / 'build-tools' / '36.0.0' / 'aapt'
+          )
+          aapt = str(build_tools_aapt) if build_tools_aapt.is_file() else shutil.which('aapt')
+          if not aapt:
+              raise SystemExit('Android aapt tool is required to verify the final APK package ID.')
+          badging = subprocess.run(
+              [aapt, 'dump', 'badging', str(apk)],
+              check=True,
+              capture_output=True,
+              text=True,
+          ).stdout
+          package_match = re.search(r"^package: name='([^']+)'", badging, re.MULTILINE)
+          if not package_match:
+              raise SystemExit('Could not read the package ID from the final APK manifest.')
+          apk_application_id = package_match.group(1)
+          if apk_application_id != canonical_application_id:
+              raise SystemExit(
+                  'Final APK package ID does not match the original RAVEN23 identity: '
+                  f'expected {canonical_application_id}, found {apk_application_id}.'
+              )
 
           with zipfile.ZipFile(apk) as archive:
               members = [item for item in archive.infolist() if not item.is_dir()]
@@ -644,6 +682,7 @@ jobs:
                   f'- Artifact: `{apk.name}`',
                   f'- Build mode: **{build_mode}**',
                   f'- APK size: **{total / (1024 * 1024):.2f} MiB** ({total:,} bytes)',
+                  f'- Android application ID: **{apk_application_id}** (verified from the APK manifest)',
                   f'- Native ABIs found: **{", ".join(abi_dirs) if abi_dirs else "none"}**',
                   '- Required native ABIs: **arm64-v8a only**',
                   '- Build target: `android-arm64` (single APK; no split-per-ABI)',

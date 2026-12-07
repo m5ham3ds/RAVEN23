@@ -123,3 +123,10 @@ Android platform guidance:
 ---
 
 **Final audit status:** **OPEN — release update compatibility must be repaired and verified by an actual in-place upgrade test before the issue can be marked resolved.**
+
+
+## Owner correction — 2026-12-07
+
+The owner confirms that the original and only approved Android application ID is `com.m5ham3ds.raven23`. The prior `com.m5ham3d.raven23` value was not an approved application identity migration and must not be treated as the new package. The source regression is corrected in the current implementation; Gradle applicationId, Android namespace, MainActivity package, Google OAuth metadata, and the final APK manifest must all remain aligned to `com.m5ham3ds.raven23`.
+
+This correction supersedes any implication in the historical investigation that a package-ID migration was an accepted product decision. Device-side update acceptance is still tested separately with a verified signing certificate and preserved app data.

@@ -90,9 +90,9 @@ android {
     }
 
     defaultConfig {
-        // Stable Android application identity. Keep this exact value aligned
-        // with the package name in the independent Google OAuth contract.
-        applicationId "com.m5ham3d.raven23"
+        // Stable original Android application identity. Do not change this as part of
+        // Firebase removal or backend migration; keep OAuth metadata aligned.
+        applicationId "com.m5ham3ds.raven23"
         minSdkVersion flutter.minSdkVersion
         targetSdkVersion 36
         versionCode flutterVersionCode.toInteger()
