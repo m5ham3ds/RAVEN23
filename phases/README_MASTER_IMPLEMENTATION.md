@@ -1,7 +1,7 @@
-# CURRENT PROJECT STATUS — UPDATED 2026-12-06
+# CURRENT PROJECT STATUS — UPDATED 2026-12-08
 
 **Repository:** `m5ham3ds/RAVEN23`  
-**Latest baseline before package-identity correction:** `main` @ `a48b057e47e3e99d89a62f021827882b2a418797`. CI #371 completed, but its APK embedded the unintended `com.m5ham3d.raven23` application ID; do not use that APK as the canonical RAVEN23 update artifact. This correction restores the required original application ID and hardens the APK manifest audit.
+**Latest verified app baseline:** `main` @ `aa145b081f32f9d0bb92f37282e99c2462a0aedc`. CI [#374](https://github.com/m5ham3ds/RAVEN23/actions/runs/47865621850) passed all 27 job steps; AAPT confirmed the canonical APK manifest ID `com.m5ham3ds.raven23`, ARM64-only native payload (`arm64-v8a`) and 44.99 MiB APK. This run validates the package-ID correction; the next 65C owner-transfer barrier slice has its own pending CI gate and is not yet accepted.
 **Latest app implementation CI:** [Run #365](https://github.com/m5ham3ds/RAVEN23/actions/runs/47594248656) succeeded on `2ff740b`; independent OAuth tests and both CI-key/APK-signer checks passed, along with Flutter/Android tests, ARM64 APK build, and ABI/size audit. APK: 44.98 MiB, `arm64-v8a` only; actual SHA-1 `5f5910d24c0328b2ae71ab4ec4c24340fd961610` matched the OAuth allowlist. Earlier [Run #361](https://github.com/m5ham3ds/RAVEN23/actions/runs/47588755921) accepted 65D.
 **Backend safety gates:** Docker #743, Security #489, Authentication #365 and Pint #487 all succeeded on Backend `main` @ `f17ddd4`.
 **Current approved architecture track:** PHASE65 — Firebase Dependency Elimination & Laravel-Only Architecture; audit and cutover plan recorded.  

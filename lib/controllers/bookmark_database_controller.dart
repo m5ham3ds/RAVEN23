@@ -2,6 +2,7 @@ import '../data/sync/library_scope.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import '../core/storage/owner_transfer_gate.dart';
 import '../models/genre_ids.dart';
 import '../models/movie.dart';
 import '../models/tv.dart';
@@ -70,7 +71,7 @@ class MovieDatabaseController {
 
   /// Fills in [id]'s genres if the row has none yet, as when an older
   /// bookmark is seen again with them.
-  Future<void> backfillGenreIds(int id, List<int>? genreIds) async {
+  Future<void> backfillGenreIds(int id, List<int>? genreIds) => OwnerTransferGate.write(() async {
     final encoded = encodeGenreIds(genreIds);
     if (encoded == null) return;
     final db = await database;
@@ -80,7 +81,8 @@ class MovieDatabaseController {
       where: '$colId = ? AND ($colGenreIds IS NULL OR $colGenreIds = \'\')',
       whereArgs: <Object?>[id],
     );
-  }
+  
+  });
 
   //this function will return all the movies in the database.
   Future<List<Map<String, dynamic>>> getMovieMapList() async {
@@ -90,7 +92,7 @@ class MovieDatabaseController {
   }
 
   // this method will be used to insert movies in the database.
-  Future<int> insertMovie(Movie movie) async {
+  Future<int> insertMovie(Movie movie) => OwnerTransferGate.write(() async {
     if (LibraryScope.enabled) LibraryScope.bookmarkRevision++;
     Database db = await database;
     // A bookmark may already have been saved by another screen or cloud sync.
@@ -101,28 +103,31 @@ class MovieDatabaseController {
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
     return result;
-  }
+  
+  });
 
   // this method will update a movie
   //
   // The stored row is refreshed from whatever the app is showing, but never restamped: date_added is
   // what orders this list, and opening a bookmarked title is not saving it again.
-  Future<int> updateMovie(Movie movie, int id) async {
+  Future<int> updateMovie(Movie movie, int id) => OwnerTransferGate.write(() async {
     if (LibraryScope.enabled) LibraryScope.bookmarkRevision++;
     var db = await database;
     var result = await db.update(tableName, movie.toMap()..remove(colDateAdded),
         where: '$colId = $id');
     return result;
-  }
+  
+  });
 
   // this method will delete a movie
-  Future<int> deleteMovie(int id) async {
+  Future<int> deleteMovie(int id) => OwnerTransferGate.write(() async {
     if (LibraryScope.enabled) LibraryScope.bookmarkRevision++;
     var db = await database;
     int result =
         await db.rawDelete('DELETE FROM $tableName WHERE $colId = $id');
     return result;
-  }
+  
+  });
 
   // Get number of Movie objects in database
   Future<int> getCount() async {
@@ -219,7 +224,7 @@ class TVDatabaseController {
 
   /// Fills in [id]'s genres if the row has none yet, as when an older
   /// bookmark is seen again with them.
-  Future<void> backfillGenreIds(int id, List<int>? genreIds) async {
+  Future<void> backfillGenreIds(int id, List<int>? genreIds) => OwnerTransferGate.write(() async {
     final encoded = encodeGenreIds(genreIds);
     if (encoded == null) return;
     final db = await database;
@@ -229,7 +234,8 @@ class TVDatabaseController {
       where: '$colId = ? AND ($colGenreIds IS NULL OR $colGenreIds = \'\')',
       whereArgs: <Object?>[id],
     );
-  }
+  
+  });
 
   //this function will return all the tv in the database.
   Future<List<Map<String, dynamic>>> getTVMapList() async {
@@ -239,7 +245,7 @@ class TVDatabaseController {
   }
 
   // this method will be used to insert tv in the database.
-  Future<int> insertTV(TV tv) async {
+  Future<int> insertTV(TV tv) => OwnerTransferGate.write(() async {
     if (LibraryScope.enabled) LibraryScope.bookmarkRevision++;
     Database db = await database;
     // A bookmark may already have been saved by another screen or cloud sync.
@@ -250,27 +256,30 @@ class TVDatabaseController {
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
     return result;
-  }
+  
+  });
 
   // this method will update a tv
   //
   // As with movies, refreshing a saved show's facts must not move it to the top of the list.
-  Future<int> updateTV(TV tv, int id) async {
+  Future<int> updateTV(TV tv, int id) => OwnerTransferGate.write(() async {
     if (LibraryScope.enabled) LibraryScope.bookmarkRevision++;
     var db = await database;
     var result = await db.update(tableName, tv.toMap()..remove(colDateAdded),
         where: '$colId = $id');
     return result;
-  }
+  
+  });
 
   // this method will delete a tv
-  Future<int> deleteTV(int id) async {
+  Future<int> deleteTV(int id) => OwnerTransferGate.write(() async {
     if (LibraryScope.enabled) LibraryScope.bookmarkRevision++;
     var db = await database;
     int result =
         await db.rawDelete('DELETE FROM $tableName WHERE $colId = $id');
     return result;
-  }
+  
+  });
 
   // Get number of TV objects in database
   Future<int> getCount() async {

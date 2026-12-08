@@ -5,6 +5,7 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/wellness.dart';
+import '../core/storage/owner_transfer_gate.dart';
 
 class WellnessDatabaseController {
   WellnessDatabaseController._();
@@ -104,7 +105,7 @@ class WellnessDatabaseController {
     }
   }
 
-  Future<void> upsertSession(WellnessViewingSession session) async {
+  Future<void> upsertSession(WellnessViewingSession session) => OwnerTransferGate.write(() async {
     final db = await database;
     await db.insert(
       'wellness_sessions',
@@ -112,12 +113,13 @@ class WellnessDatabaseController {
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
     await rebuildDailySummaries(session.ownerId);
-  }
+  
+  });
 
   Future<void> upsertSessions(
     Iterable<WellnessViewingSession> sessions, {
     required String ownerId,
-  }) async {
+  }) => OwnerTransferGate.write(() async {
     final db = await database;
     await db.transaction((txn) async {
       for (final session in sessions) {
@@ -129,7 +131,8 @@ class WellnessDatabaseController {
       }
     });
     await rebuildDailySummaries(ownerId);
-  }
+  
+  });
 
   Future<List<WellnessViewingSession>> sessionsForOwner(
     String ownerId, {
@@ -173,7 +176,7 @@ class WellnessDatabaseController {
     return rows.isEmpty ? null : WellnessViewingSession.fromMap(rows.first);
   }
 
-  Future<void> markSynced(String ownerId, Iterable<String> ids) async {
+  Future<void> markSynced(String ownerId, Iterable<String> ids) => OwnerTransferGate.write(() async {
     final values = ids.toList(growable: false);
     if (values.isEmpty) return;
     final db = await database;
@@ -187,9 +190,10 @@ class WellnessDatabaseController {
         );
       }
     });
-  }
+  
+  });
 
-  Future<void> tombstoneSession(String ownerId, String id) async {
+  Future<void> tombstoneSession(String ownerId, String id) => OwnerTransferGate.write(() async {
     final db = await database;
     final now = LibraryScope.nowUtcMs();
     await db.update(
@@ -203,9 +207,10 @@ class WellnessDatabaseController {
       whereArgs: <Object?>[ownerId, id],
     );
     await rebuildDailySummaries(ownerId);
-  }
+  
+  });
 
-  Future<void> tombstoneAll(String ownerId) async {
+  Future<void> tombstoneAll(String ownerId) => OwnerTransferGate.write(() async {
     final db = await database;
     final now = LibraryScope.nowUtcMs();
     await db.update(
@@ -219,7 +224,8 @@ class WellnessDatabaseController {
       whereArgs: <Object?>[ownerId],
     );
     await rebuildDailySummaries(ownerId);
-  }
+  
+  });
 
   Future<int> ownerSessionCount(String ownerId) async {
     final db = await database;
@@ -234,7 +240,7 @@ class WellnessDatabaseController {
   Future<void> moveOwner({
     required String fromOwnerId,
     required String toOwnerId,
-  }) async {
+  }) => OwnerTransferGate.write(() async {
     final db = await database;
     final now = LibraryScope.nowUtcMs();
     await db.update(
@@ -249,9 +255,10 @@ class WellnessDatabaseController {
     );
     await rebuildDailySummaries(fromOwnerId);
     await rebuildDailySummaries(toOwnerId);
-  }
+  
+  });
 
-  Future<void> permanentlyDeleteOwner(String ownerId) async {
+  Future<void> permanentlyDeleteOwner(String ownerId) => OwnerTransferGate.write(() async {
     final db = await database;
     await db.transaction((txn) async {
       await txn.delete(
@@ -265,7 +272,8 @@ class WellnessDatabaseController {
         whereArgs: <Object?>[ownerId],
       );
     });
-  }
+  
+  });
 
   Future<List<Map<String, dynamic>>> dailySummaries(String ownerId) async {
     final db = await database;
@@ -277,7 +285,7 @@ class WellnessDatabaseController {
     );
   }
 
-  Future<void> rebuildDailySummaries(String ownerId) async {
+  Future<void> rebuildDailySummaries(String ownerId) => OwnerTransferGate.write(() async {
     final db = await database;
     final rows = await db.query(
       'wellness_sessions',
@@ -361,7 +369,8 @@ class WellnessDatabaseController {
         });
       }
     });
-  }
+  
+  });
 
   static String encodeExport(List<WellnessViewingSession> sessions) {
     return const JsonEncoder.withIndent('  ').convert(<String, dynamic>{

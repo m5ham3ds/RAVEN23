@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../core/time/server_clock.dart';
 import '../../models/recently_watched.dart';
 import '../repositories/recently_watched_repository.dart';
+import '../../core/storage/owner_transfer_gate.dart';
 
 /// Captured database handles keep an in-flight sync in its original account.
 class RecentSyncEngine {
@@ -10,7 +11,7 @@ class RecentSyncEngine {
   final ServerClock clock;
 
   Future<void> sync(String owner, Database movies, Database episodes,
-      {bool Function()? isCurrent}) async {
+      {bool Function()? isCurrent}) => OwnerTransferGate.write(() async {
     const movieTable = 'recently_watched_movies_table';
     const episodeTable = 'recently_watched_tv_shows_table';
     final movieRows = await movies.query(movieTable, where: 'synced = 0');
@@ -65,7 +66,8 @@ class RecentSyncEngine {
       await target.$1.delete(target.$2,
           where: 'deleted_at_utc < ? AND synced = 1', whereArgs: [cutoff]);
     }
-  }
+  
+  });
 
   static Future<void> _apply(
       Database db,

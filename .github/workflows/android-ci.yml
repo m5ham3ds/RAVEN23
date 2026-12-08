@@ -172,7 +172,7 @@ jobs:
           printf '\nCommand exit code: %s\n' "$command_status" | tee -a build-artifacts/dependency-resolution.log
           exit "$command_status"
 
-      - name: Apply and verify scoped Manga/Home/Anime/Mihon/PHASE63 Dart formatting
+      - name: Apply and verify scoped Dart formatting (PHASE57/63/65C)
         id: dart_format_phase57
         shell: bash
         run: |
@@ -184,7 +184,7 @@ jobs:
             bash tool/format_phase57_dart.sh --check 2>&1 | tee -a build-artifacts/phase57-dart-format.log
             command_status=${PIPESTATUS[0]}
           fi
-          printf '\nScoped Manga/Home/Anime/Mihon/PHASE63 formatter/check exit code: %s\n' "$command_status" | tee -a build-artifacts/phase57-dart-format.log
+          printf '\nScoped PHASE57/63/65C Dart formatter/check exit code: %s\n' "$command_status" | tee -a build-artifacts/phase57-dart-format.log
           exit "$command_status"
 
       # Persist the exact formatter output as a downloadable patch. The CI working
@@ -259,7 +259,7 @@ jobs:
       # subtitle normalization/options/local-cache, Manga/Mihon work-detail, source-binding,
       # offline-progress, quality-catalog/scanner, reader, Home/Anime and navigation regressions.
       # Run only after dependencies, canonical formatting and full-project analysis.
-      - name: Run focused auth, subtitle-provider, selector, Manga, Home, Anime, Mihon, navigation, reader and playback Flutter pre-build tests
+      - name: Run focused auth, subtitle, selector, owner-transfer, Manga, Home, Anime, Mihon, navigation, reader and playback Flutter pre-build tests
         id: flutter_tests
         if: ${{ steps.resolve_dependencies.outcome == 'success' && steps.dart_format_phase57.outcome == 'success' && steps.analyze.outcome == 'success' }}
         timeout-minutes: 12
@@ -271,6 +271,7 @@ jobs:
           : > "$log_file"
           test_files=(
             test/core/app_environment_test.dart
+            test/core/owner_transfer_gate_test.dart
             test/core/dio_factory_test.dart
             test/core/auth_injector_test.dart
             test/data/app_user_test.dart
@@ -914,11 +915,11 @@ jobs:
               ('Set up Flutter 3.35.7', 'STEP_SETUP_FLUTTER'),
               ('Set up Android SDK', 'STEP_SETUP_ANDROID_SDK'),
               ('Resolve Flutter dependencies', 'STEP_RESOLVE_DEPENDENCIES'),
-              ('Scoped Manga/Home/Anime Dart format fix + strict check', 'STEP_DART_FORMAT_PHASE57'),
+              ('Scoped PHASE57/63/65C Dart format fix + strict check', 'STEP_DART_FORMAT_PHASE57'),
               ('Capture formatter patch', 'STEP_CAPTURE_FORMAT_PATCH'),
               ('Capture environment details', 'STEP_ENVIRONMENT_SNAPSHOT'),
               ('Flutter analyze', 'STEP_ANALYZE'),
-              ('Focused Manga/Home/Anime/Mihon/mobile-navigation/reader Flutter pre-build tests', 'STEP_FLUTTER_TESTS'),
+              ('Focused auth/subtitle/owner-transfer/Manga/Home/Anime/Mihon/navigation/reader Flutter pre-build tests', 'STEP_FLUTTER_TESTS'),
               ('Generate Android Gradle Wrapper after required checks', 'STEP_GRADLE_WRAPPER'),
               ('Focused Android ABI and offline-download unit tests (2 classes)', 'STEP_ANDROID_UNIT_TESTS'),
               ('Build APK', 'STEP_BUILD_APK'),
@@ -1020,7 +1021,7 @@ jobs:
 
           log_specs = [
               ('Dependency resolution', artifacts / 'dependency-resolution.log'),
-              ('Scoped Manga/Home/Anime/Mihon Dart formatting', artifacts / 'phase57-dart-format.log'),
+              ('Scoped PHASE57/63/65C Dart formatting', artifacts / 'phase57-dart-format.log'),
               ('Formatter patch capture', artifacts / 'format-patch.log'),
               ('Flutter analyze', artifacts / 'flutter-analyze.log'),
               ('Focused Flutter pre-build tests (including subtitle provider and selector coverage)', artifacts / 'flutter-prebuild-tests.log'),
@@ -1039,7 +1040,7 @@ jobs:
               '## 4. Commands and build switches',
               '',
               '- Dependency resolution: `flutter pub get`.',
-              '- Formatting: scoped Manga/Home/Anime/Mihon, PHASE63 work-detail/reader/translation, source-priority, mobile-navigation, playback-quality and press-feedback Dart targets via `bash tool/format_phase57_dart.sh --fix` / `--check` (173 files).',
+              '- Formatting: scoped project Dart targets for PHASE57/63 and PHASE65C owner-transfer sources/tests via `bash tool/format_phase57_dart.sh --fix` / `--check`; the exact formatted-file patch is uploaded as an artifact.',
               '- Static analysis: `flutter analyze --no-fatal-infos`; it starts only after dependency resolution and formatting succeed.',
               '- Required pre-build tests: the exact Flutter test-file inventory and terminal result are extracted from the executed `flutter-prebuild-tests.log` below. The Android gate records the selected Mihon ABI and Media3/download contract methods from Gradle output. Other Flutter and Android test sources remain preserved for owner-led manual/deeper regression; they are not all part of the routine APK gate. Dedicated PHASE52/53 test files remain retired after owner-confirmed acceptance.',
               '- Live Laravel smoke/E2E tests are not pre-build gates; their source files are preserved for explicit manual/staging validation after APK creation. The write-enabled E2E test still requires a disposable staging backend and explicit write consent.',

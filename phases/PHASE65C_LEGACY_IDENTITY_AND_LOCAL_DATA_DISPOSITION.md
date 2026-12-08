@@ -107,3 +107,8 @@ Before claiming a device-wide owner transfer, implement and test:
 **65C remains IN PROGRESS / BLOCKED at identity exchange and full snapshot acceptance.** The app's local transfer has meaningful preservation mechanisms and synthetic coverage, but neither the backend exchange nor the global consistency proof is complete. Keep `firebase_auth`, `firebase_core`, temporary explicit legacy options, pending markers, owner namespaces, source stores and journals intact. Do not implement a speculative exchange route or run any live migration.
 
 Backend Phase12A and this app phase remain linked. Phase12B/12C production migration and cutover remain gated by separate backup/restore, row comparison and owner approval.
+
+
+## 11. Canonical Android package build confirmation (2026-12-08)
+
+GitHub Actions [Android CI #374](https://github.com/m5ham3ds/RAVEN23/actions/runs/47865621850) completed successfully on `main` at `aa145b081f32f9d0bb92f37282e99c2462a0aedc`. All 27 job steps passed. The final APK audit read `com.m5ham3ds.raven23` from the APK manifest via AAPT; the artifact contains `arm64-v8a` only and is 44.99 MiB. This validates the package-ID correction and canonical APK build only; it does not validate the owner-transfer barrier introduced in the subsequent 65C commit. The 65C slice must pass its own formatter, analysis, focused tests and Android CI before acceptance. Physical-device update/signing and data-preservation acceptance remain open.

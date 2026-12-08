@@ -192,6 +192,19 @@ files=(
   test/data/sync_runner_test.dart
   test/data/device_identity_test.dart
   test/core/auth_injector_test.dart
+  lib/core/storage/owner_transfer_gate.dart
+  lib/core/storage/kv_store.dart
+  lib/data/sync/local_library.dart
+  lib/controllers/bookmark_database_controller.dart
+  lib/controllers/wellness_database_controller.dart
+  lib/data/playlists/playlist_store.dart
+  lib/data/sync/bookmark_sync_engine.dart
+  lib/data/sync/recent_sync_engine.dart
+  lib/data/sync/wellness_sync_engine.dart
+  lib/data/sync/playlist_sync_engine.dart
+  lib/data/repositories/bookmark_repository.dart
+  lib/data/sync/laravel_sync_coordinator.dart
+  test/core/owner_transfer_gate_test.dart
 )
 
 for file in "${files[@]}"; do

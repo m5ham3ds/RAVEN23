@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../playlists/playlist_store.dart';
 import '../repositories/playlist_repository.dart';
 import 'sync_transport.dart';
+import '../../core/storage/owner_transfer_gate.dart';
 
 /// Sends the waiting playlist edits and brings the confirmed copy up to date.
 ///
@@ -19,44 +20,45 @@ class PlaylistSyncEngine {
   /// Returns whether edits are still waiting, as when more were queued than
   /// one request takes.
   Future<bool> sync(String owner, PlaylistStore store,
-      {bool Function()? isCurrent}) async {
-    bool current() => isCurrent == null || isCurrent();
-    final operations =
+      {bool Function()? isCurrent}) =>
+      OwnerTransferGate.write(() async {
+        bool current() => isCurrent == null || isCurrent();
+        final operations =
         await store.pending(limit: PlaylistRepository.maxOperations);
-    var since = await store.checkpoint();
-    if (!current()) return false;
+        var since = await store.checkpoint();
+        if (!current()) return false;
 
-    PlaylistSyncPage first;
-    try {
-      first = await repository.sync(
-          owner: owner, operations: operations, since: since);
-    } on DioException catch (error) {
-      if (!SyncTransport.revisionAhead(error)) rethrow;
-      // Laravel was restored from an older copy: start again from nothing.
-      since = null;
-      first = await repository.sync(owner: owner, operations: operations);
-    }
-    final lists = [...first.lists];
-    final items = [...first.items];
-    var cursor = first.nextCursor;
-    while (cursor != null) {
-      if (!current()) return false;
-      final page = await repository.sync(
-          owner: owner, since: since, until: first.revision, cursor: cursor);
-      items.addAll(page.items);
-      cursor = page.nextCursor;
-    }
-    if (!current()) return false;
+        PlaylistSyncPage first;
+        try {
+        first = await repository.sync(
+        owner: owner, operations: operations, since: since);
+        } on DioException catch (error) {
+        if (!SyncTransport.revisionAhead(error)) rethrow;
+        // Laravel was restored from an older copy: start again from nothing.
+        since = null;
+        first = await repository.sync(owner: owner, operations: operations);
+        }
+        final lists = [...first.lists];
+        final items = [...first.items];
+        var cursor = first.nextCursor;
+        while (cursor != null) {
+        if (!current()) return false;
+        final page = await repository.sync(
+        owner: owner, since: since, until: first.revision, cursor: cursor);
+        items.addAll(page.items);
+        cursor = page.nextCursor;
+        }
+        if (!current()) return false;
 
-    await store.apply(
-      full: first.full,
-      revision: first.revision,
-      lists: lists,
-      items: items,
-      answered: first.answered,
-      operationStatuses: first.operationStatuses,
-    );
-    return await store.pendingCount() > 0 &&
+        await store.apply(
+        full: first.full,
+        revision: first.revision,
+        lists: lists,
+        items: items,
+        answered: first.answered,
+        operationStatuses: first.operationStatuses,
+        );
+        return await store.pendingCount() > 0 &&
         operations.length >= PlaylistRepository.maxOperations;
-  }
+      });
 }

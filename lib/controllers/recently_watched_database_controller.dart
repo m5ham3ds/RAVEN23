@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import '../core/storage/owner_transfer_gate.dart';
 
 import '../models/recently_watched.dart';
 
@@ -102,7 +103,7 @@ class RecentlyWatchedMoviesController {
     return result;
   }
 
-  Future<int> insertMovie(RecentMovie rMovie) async {
+  Future<int> insertMovie(RecentMovie rMovie) => OwnerTransferGate.write(() async {
     Database db = await database;
     // Replace on conflict so re-watching a finished or dismissed title revives
     // the row (and clears its tombstone) instead of failing on the primary key.
@@ -112,9 +113,10 @@ class RecentlyWatchedMoviesController {
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
     return result;
-  }
+  
+  });
 
-  Future<int> updateMovie(RecentMovie rMovie, int id) async {
+  Future<int> updateMovie(RecentMovie rMovie, int id) => OwnerTransferGate.write(() async {
     var db = await database;
     var result = await db.update(
       tableName,
@@ -123,11 +125,12 @@ class RecentlyWatchedMoviesController {
       whereArgs: [id],
     );
     return result;
-  }
+  
+  });
 
   /// Marks a movie as removed and leaves the row behind so the removal reaches
   /// the other devices on the next sync.
-  Future<int> tombstoneMovie(int id) async {
+  Future<int> tombstoneMovie(int id) => OwnerTransferGate.write(() async {
     var db = await database;
     final now = LibraryScope.nowUtcMs();
     return db.update(
@@ -136,9 +139,10 @@ class RecentlyWatchedMoviesController {
       where: '$colId = ?',
       whereArgs: [id],
     );
-  }
+  
+  });
 
-  Future<int> deleteMovie(int id) async {
+  Future<int> deleteMovie(int id) => OwnerTransferGate.write(() async {
     var db = await database;
     int result = await db.delete(
       tableName,
@@ -146,7 +150,8 @@ class RecentlyWatchedMoviesController {
       whereArgs: [id],
     );
     return result;
-  }
+  
+  });
 
   Future<int> getCount() async {
     Database db = await database;
@@ -195,7 +200,7 @@ class RecentlyWatchedMoviesController {
 
   /// Writes rows that won a merge against the local copy. They are already in
   /// the cloud, so they are stored as synced.
-  Future<void> upsertFromCloud(Iterable<RecentMovie> movies) async {
+  Future<void> upsertFromCloud(Iterable<RecentMovie> movies) => OwnerTransferGate.write(() async {
     if (movies.isEmpty) return;
     Database db = await database;
     await db.transaction((txn) async {
@@ -208,9 +213,10 @@ class RecentlyWatchedMoviesController {
         );
       }
     });
-  }
+  
+  });
 
-  Future<void> markSynced(Iterable<int> ids) async {
+  Future<void> markSynced(Iterable<int> ids) => OwnerTransferGate.write(() async {
     final idList = ids.toList(growable: false);
     if (idList.isEmpty) return;
     Database db = await database;
@@ -221,10 +227,11 @@ class RecentlyWatchedMoviesController {
       where: '$colId IN ($placeholders)',
       whereArgs: idList,
     );
-  }
+  
+  });
 
   /// Drops tombstones that every device has had ample time to observe.
-  Future<List<int>> prunedTombstones(int olderThanUtcMillis) async {
+  Future<List<int>> prunedTombstones(int olderThanUtcMillis) => OwnerTransferGate.write(() async {
     Database db = await database;
     final rows = await db.query(
       tableName,
@@ -242,13 +249,15 @@ class RecentlyWatchedMoviesController {
       whereArgs: ids,
     );
     return ids;
-  }
+  
+  });
 
   /// Wipes the table, used when the signed-in account is deleted.
-  Future<void> clear() async {
+  Future<void> clear() => OwnerTransferGate.write(() async {
     Database db = await database;
     await db.delete(tableName);
-  }
+  
+  });
 }
 
 class RecentlyWatchedEpisodeController {
@@ -336,7 +345,7 @@ class RecentlyWatchedEpisodeController {
   }
 
   // this method will be used to insert tv in the database.
-  Future<int> insertTV(RecentEpisode rEpisode) async {
+  Future<int> insertTV(RecentEpisode rEpisode) => OwnerTransferGate.write(() async {
     Database db = await database;
     // See [RecentlyWatchedMoviesController.insertMovie] for why this replaces.
     var result = await db.insert(
@@ -345,7 +354,8 @@ class RecentlyWatchedEpisodeController {
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
     return result;
-  }
+  
+  });
 
   // this method will update a tv
   Future<int> updateTV(
@@ -353,7 +363,7 @@ class RecentlyWatchedEpisodeController {
     int id,
     int episodeNum,
     int seasonNum,
-  ) async {
+  ) => OwnerTransferGate.write(() async {
     var db = await database;
     var result = await db.update(
       tableName,
@@ -362,11 +372,12 @@ class RecentlyWatchedEpisodeController {
       whereArgs: [id, episodeNum, seasonNum],
     );
     return result;
-  }
+  
+  });
 
   /// Marks an episode as removed, leaving the row behind so other devices pick
   /// the removal up on their next sync.
-  Future<int> tombstoneTV(int id, int episodeNum, int seasonNum) async {
+  Future<int> tombstoneTV(int id, int episodeNum, int seasonNum) => OwnerTransferGate.write(() async {
     var db = await database;
     final now = LibraryScope.nowUtcMs();
     return db.update(
@@ -375,10 +386,11 @@ class RecentlyWatchedEpisodeController {
       where: '$colId = ? AND $colEpisodeNum = ? AND $colSeasonNum = ?',
       whereArgs: [id, episodeNum, seasonNum],
     );
-  }
+  
+  });
 
   // this method will delete a tv
-  Future<int> deleteTV(int id, int episodeNum, int seasonNum) async {
+  Future<int> deleteTV(int id, int episodeNum, int seasonNum) => OwnerTransferGate.write(() async {
     var db = await database;
     int result = await db.delete(
       tableName,
@@ -386,7 +398,8 @@ class RecentlyWatchedEpisodeController {
       whereArgs: [id, episodeNum, seasonNum],
     );
     return result;
-  }
+  
+  });
 
   // Get number of TV objects in database
   Future<int> getCount() async {
@@ -437,7 +450,7 @@ class RecentlyWatchedEpisodeController {
   }
 
   /// Writes rows that won a merge against the local copy.
-  Future<void> upsertFromCloud(Iterable<RecentEpisode> episodes) async {
+  Future<void> upsertFromCloud(Iterable<RecentEpisode> episodes) => OwnerTransferGate.write(() async {
     if (episodes.isEmpty) return;
     Database db = await database;
     await db.transaction((txn) async {
@@ -450,9 +463,10 @@ class RecentlyWatchedEpisodeController {
         );
       }
     });
-  }
+  
+  });
 
-  Future<void> markSynced(Iterable<int> ids) async {
+  Future<void> markSynced(Iterable<int> ids) => OwnerTransferGate.write(() async {
     final idList = ids.toList(growable: false);
     if (idList.isEmpty) return;
     Database db = await database;
@@ -463,10 +477,11 @@ class RecentlyWatchedEpisodeController {
       where: '$colId IN ($placeholders)',
       whereArgs: idList,
     );
-  }
+  
+  });
 
   /// Drops tombstones that every device has had ample time to observe.
-  Future<List<int>> prunedTombstones(int olderThanUtcMillis) async {
+  Future<List<int>> prunedTombstones(int olderThanUtcMillis) => OwnerTransferGate.write(() async {
     Database db = await database;
     final rows = await db.query(
       tableName,
@@ -484,11 +499,13 @@ class RecentlyWatchedEpisodeController {
       whereArgs: ids,
     );
     return ids;
-  }
+  
+  });
 
   /// Wipes the table, used when the signed-in account is deleted.
-  Future<void> clear() async {
+  Future<void> clear() => OwnerTransferGate.write(() async {
     Database db = await database;
     await db.delete(tableName);
-  }
+  
+  });
 }

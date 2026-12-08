@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 import '../sync/library_scope.dart';
 import 'playlist.dart';
 import 'playlist_replay.dart';
+import '../../core/storage/owner_transfer_gate.dart';
 
 /// One account's custom lists on this device, in their own database file
 /// beside the bookmark ones, so My List's tables are never touched.
@@ -257,28 +258,33 @@ class PlaylistStore {
 
   /// Saves [operation] before the screen shows it, so an edit survives the
   /// app closing before it reaches Laravel.
-  Future<void> enqueue(PlaylistOperation operation) => database.insert(
-        _queue,
-        <String, Object?>{
-          'operation_id': operation.id,
-          'body': operation.encode()
-        },
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+  Future<void> enqueue(PlaylistOperation operation) =>
+      OwnerTransferGate.write(() async {
+        await database.insert(
+          _queue,
+          <String, Object?>{
+            'operation_id': operation.id,
+            'body': operation.encode()
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      });
 
   /// Saves [operations] together, as one edit that made many.
   Future<void> enqueueAll(List<PlaylistOperation> operations) =>
-      database.transaction((txn) async {
-        for (final operation in operations) {
-          await txn.insert(
-            _queue,
-            <String, Object?>{
-              'operation_id': operation.id,
-              'body': operation.encode()
-            },
-            conflictAlgorithm: ConflictAlgorithm.ignore,
-          );
-        }
+      OwnerTransferGate.write(() async {
+        await database.transaction((txn) async {
+          for (final operation in operations) {
+            await txn.insert(
+              _queue,
+              <String, Object?>{
+                'operation_id': operation.id,
+                'body': operation.encode()
+              },
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+          }
+        });
       });
 
   /// Waiting edits, oldest first.
@@ -314,7 +320,7 @@ class PlaylistStore {
     required List<PlaylistEntryChange> items,
     required Iterable<String> answered,
     Map<String, String> operationStatuses = const <String, String>{},
-  }) async {
+  }) => OwnerTransferGate.write(() async {
     await database.transaction((txn) async {
       final localRows = <String, Map<String, Object?>>{};
       if (full) {
@@ -410,28 +416,34 @@ class PlaylistStore {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     });
-  }
+  
+  });
 
   /// Records what Laravel said about a list's sharing straight away, ahead
   /// of the sync that would bring it, so the link can be shown at once.
-  Future<void> saveRecord(PlaylistRecord record) => database.update(
-        _lists,
-        <String, Object?>{
-          'share_code': record.shareCode,
-          'share_url': record.shareUrl,
-        },
-        where: 'id = ?',
-        whereArgs: <Object?>[record.id],
-      );
+  Future<void> saveRecord(PlaylistRecord record) =>
+      OwnerTransferGate.write(() async {
+        await database.update(
+          _lists,
+          <String, Object?>{
+            'share_code': record.shareCode,
+            'share_url': record.shareUrl,
+          },
+          where: 'id = ?',
+          whereArgs: <Object?>[record.id],
+        );
+      });
 
   /// Forgets the checkpoint, so the next sync asks for everything.
-  Future<void> resetCheckpoint() => database
-      .delete(_meta, where: 'key = ?', whereArgs: <Object?>[_checkpointKey]);
+  Future<void> resetCheckpoint() => OwnerTransferGate.write(() async {
+        await database
+            .delete(_meta, where: 'key = ?', whereArgs: <Object?>[_checkpointKey]);
+      });
 
   /// Copies confirmed rows and queued operations without destroying the source.
   /// The result contains only aggregate identifiers and a content fingerprint;
   /// the caller persists it until the destination acknowledges every operation.
-  Future<Map<String, Object?>> moveInto(PlaylistStore account) async {
+  Future<Map<String, Object?>> moveInto(PlaylistStore account) => OwnerTransferGate.write(() async {
     if (identical(database, account.database)) {
       return <String, Object?>{
         'fingerprint': await _currentFingerprint(),
@@ -802,14 +814,15 @@ class PlaylistStore {
     });
 
     return snapshot;
-  }
+  
+  });
 
   /// Deletes the source only when it is unchanged, every transferred
   /// operation was acknowledged, and the destination shows the same lists.
   Future<bool> clearCopied(
     Map<String, Object?> snapshot,
     PlaylistStore account,
-  ) async {
+  ) => OwnerTransferGate.write(() async {
     final expectedFingerprint = snapshot['fingerprint'];
     if (expectedFingerprint is! String ||
         await _currentFingerprint() != expectedFingerprint) {
@@ -899,15 +912,17 @@ class PlaylistStore {
       whereArgs: <Object?>[_transferSnapshotPrefix + owner],
     );
     return true;
-  }
+  
+  });
 
-  Future<void> clear() async {
+  Future<void> clear() => OwnerTransferGate.write(() async {
     await database.transaction((txn) async {
       for (final table in <String>[_lists, _items, _queue, _meta]) {
         await txn.delete(table);
       }
     });
-  }
+  
+  });
 }
 
 class PlaylistTransferConflictException implements Exception {

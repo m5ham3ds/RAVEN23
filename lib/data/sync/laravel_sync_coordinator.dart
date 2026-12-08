@@ -14,6 +14,7 @@ import 'playlist_sync_engine.dart';
 import 'recent_sync_engine.dart';
 import 'sync_runner.dart';
 import 'wellness_sync_engine.dart';
+import '../../core/storage/owner_transfer_gate.dart';
 
 class LaravelSyncCoordinator {
   LaravelSyncCoordinator(
@@ -189,6 +190,71 @@ class LaravelSyncCoordinator {
     return true;
   }
 
+  /// Completes transfer sync without awaiting a SyncRunner that may be in
+  /// retry backoff outside the transfer zone. The domain engines are invoked
+  /// directly while the exclusive gate is held, then retain their normal API,
+  /// revision, ACK and cursor behavior.
+  Future<bool> _syncAllForOwnerTransfer(String owner) async {
+    bool current() =>
+        canSync && authenticatedOwner() == owner && LibraryScope.owner == owner;
+
+    Future<void> retryTransient(Future<void> Function() operation) async {
+      for (var attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await operation();
+          return;
+        } catch (error) {
+          if (attempt >= 3 || !SyncRunner.isTransientFailure(error)) rethrow;
+          await Future<void>.delayed(Duration(seconds: attempt));
+        }
+      }
+    }
+
+    if (!current()) return false;
+    final local = await _openLibrary(owner);
+
+    await retryTransient(() => BookmarkSyncEngine(bookmarkRepository)
+        .sync(owner, local.movies, local.tv, isCurrent: current));
+    if (!current()) return false;
+    await store.setInt('sync.$owner.bookmarks.last_synced', clock.nowUtcMs());
+
+    await retryTransient(() => RecentSyncEngine(recentRepository, clock).sync(
+          owner,
+          local.recentMovies,
+          local.recentEpisodes,
+          isCurrent: current,
+        ));
+    if (!current()) return false;
+
+    await retryTransient(() => WellnessSyncEngine(wellnessRepository, wellness, clock)
+        .sync(owner, isCurrent: current));
+    if (!current()) return false;
+
+    // A transfer is not acknowledged until destination playlists and all
+    // pending playlist operations have been accepted by Laravel. Missing
+    // playlist sync must never be treated as a successful owner move.
+    final playlistSync = playlistRepository;
+    if (playlistSync == null) return false;
+
+    final localPlaylists = await _openPlaylists(owner);
+    for (var batch = 0; batch < 100; batch++) {
+      var more = false;
+      await retryTransient(() async {
+        more = await PlaylistSyncEngine(playlistSync).sync(
+          owner,
+          localPlaylists,
+          isCurrent: current,
+        );
+      });
+      if (!current()) return false;
+      if (!more) {
+        await store.setInt('sync.$owner.playlists.last_synced', clock.nowUtcMs());
+        return true;
+      }
+    }
+    return false;
+  }
+
   Future<bool> syncAll() async {
     final owner = authenticatedOwner();
     final bookmarkSuccess = await bookmarks.sync();
@@ -206,11 +272,11 @@ class LaravelSyncCoordinator {
     return success;
   }
 
-  Future<void> mergeGuest(String owner) async {
+  Future<void> mergeGuest(String owner) => OwnerTransferGate.exclusive(() async {
     final claimed = store.getString('sync.guest.claimed_by');
     // Failed/offline merges remain assigned to the account that claimed them.
     if (claimed != null && claimed != owner) {
-      await syncAll();
+      await _syncAllForOwnerTransfer(owner);
       return;
     }
     await store.setString('sync.guest.claimed_by', owner);
@@ -228,14 +294,16 @@ class LaravelSyncCoordinator {
     final playlistSnapshot = await guestPlaylists.moveInto(accountPlaylists);
     await store.setJson('sync.guest.playlists.copied', playlistSnapshot);
     await wellness.moveOwner(fromOwnerId: 'guest', toOwnerId: owner);
-    await syncAll();
-  }
+    final mergeSynced = await _syncAllForOwnerTransfer(owner);
+        if (mergeSynced) await _clearGuestCopy(owner);
+  
+  });
 
   /// Re-keys a legacy Firebase owner's local stores after the Laravel session
   /// has been established. Data remains in the source until the destination
   /// finishes bookmark, recent, and wellness synchronization. A durable
   /// marker lets the Firebase bridge retry this operation after process death.
-  Future<bool> rekeyLocalOwner(String fromOwner, String toOwner) async {
+  Future<bool> rekeyLocalOwner(String fromOwner, String toOwner) => OwnerTransferGate.exclusive(() async {
     if (fromOwner == toOwner) return true;
     if (!fromOwner.startsWith('user:') || !toOwner.startsWith('user:')) {
       throw ArgumentError('Owner re-key requires two user-scoped owners.');
@@ -275,7 +343,7 @@ class LaravelSyncCoordinator {
       toOwnerId: toOwner,
     );
 
-    final success = await syncAll();
+    final success = await _syncAllForOwnerTransfer(toOwner);
     if (!success ||
         authenticatedOwner() != toOwner ||
         LibraryScope.owner != toOwner) {
@@ -293,9 +361,10 @@ class LaravelSyncCoordinator {
     if (!bookmarksCleared) return false;
     await store.remove(markerKey);
     return true;
-  }
+  
+  });
 
-  Future<bool> _clearGuestCopy(String owner) async {
+  Future<bool> _clearGuestCopy(String owner) => OwnerTransferGate.exclusive(() async {
     if (store.getString('sync.guest.claimed_by') != owner) return false;
 
     final raw = store.getJson('sync.guest.copied');
@@ -331,20 +400,22 @@ class LaravelSyncCoordinator {
     await store.remove('sync.guest.playlists.copied');
     await store.remove('sync.guest.claimed_by');
     return true;
-  }
+  
+  });
 
-  Future<void> deleteLocal(String owner) async {
-    // Invalidate an old request before wiping its captured database handles.
-    LibraryScope.generation++;
-    await (await _openLibrary(owner)).clear();
-    await (await _openPlaylists(owner)).clear();
-    await wellness.permanentlyDeleteOwner(owner);
-    await store.removePrefix('sync.$owner.');
-    if (store.getString('sync.guest.claimed_by') == owner) {
-      await _clearGuestCopy(owner);
-      await store.remove('sync.guest.claimed_by');
-    }
-  }
+  Future<void> deleteLocal(String owner) =>
+      OwnerTransferGate.exclusive(() async {
+        // Invalidate an old request before wiping its captured database handles.
+        LibraryScope.generation++;
+        await (await _openLibrary(owner)).clear();
+        await (await _openPlaylists(owner)).clear();
+        await wellness.permanentlyDeleteOwner(owner);
+        await store.removePrefix('sync.$owner.');
+        if (store.getString('sync.guest.claimed_by') == owner) {
+        await _clearGuestCopy(owner);
+        await store.remove('sync.guest.claimed_by');
+        }
+      });
 
   void dispose() {
     bookmarks.dispose();

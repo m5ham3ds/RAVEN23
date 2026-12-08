@@ -3,12 +3,13 @@ import '../../models/movie.dart';
 import '../../models/tv.dart';
 import '../repositories/bookmark_repository.dart';
 import 'library_scope.dart';
+import '../../core/storage/owner_transfer_gate.dart';
 
 class BookmarkSyncEngine {
   BookmarkSyncEngine(this.repository);
   final BookmarkRepository repository;
   Future<void> sync(String owner, Database movies, Database tv,
-      {bool Function()? isCurrent}) async {
+      {bool Function()? isCurrent}) => OwnerTransferGate.write(() async {
     const movieTable = 'movie_bookmark_table';
     const tvTable = 'tv_bookmark_table';
     final localMovies =
@@ -25,7 +26,8 @@ class BookmarkSyncEngine {
         remote.movies.map((m) => m.toMap()).toList());
     await _apply(tv, tvTable, localTv.map((t) => t.id).toSet(),
         remote.tvShows.map((t) => t.toMap()).toList());
-  }
+  
+  });
 
   Future<void> _apply(Database db, String table, Set<int?> original,
       List<Map<String, dynamic>> remote) async {

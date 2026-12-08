@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:raven23/singleton/sharedpreferences_singleton.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'owner_transfer_gate.dart';
+
 /// Migration preferences use a separate namespace from legacy Firebase state.
 class KvStore {
   // Preserve the on-device namespace used by the existing migration store.
@@ -24,17 +26,17 @@ class KvStore {
       _preferences.getStringList('$namespace$key');
 
   Future<void> setString(String key, String value) =>
-      _check(_preferences.setString('$namespace$key', value));
+      _check(() => _preferences.setString('$namespace$key', value));
   Future<void> setInt(String key, int value) =>
-      _check(_preferences.setInt('$namespace$key', value));
+      _check(() => _preferences.setInt('$namespace$key', value));
   Future<void> setDouble(String key, double value) =>
-      _check(_preferences.setDouble('$namespace$key', value));
+      _check(() => _preferences.setDouble('$namespace$key', value));
   Future<void> setBool(String key, bool value) =>
-      _check(_preferences.setBool('$namespace$key', value));
+      _check(() => _preferences.setBool('$namespace$key', value));
   Future<void> setStringList(String key, List<String> value) =>
-      _check(_preferences.setStringList('$namespace$key', value));
+      _check(() => _preferences.setStringList('$namespace$key', value));
   Future<void> remove(String key) =>
-      _check(_preferences.remove('$namespace$key'));
+      _check(() => _preferences.remove('$namespace$key'));
 
   Object? getJson(String key) {
     final raw = getString(key);
@@ -49,19 +51,23 @@ class KvStore {
   Future<void> setJson(String key, Object? value) =>
       setString(key, jsonEncode(value));
 
-  Future<void> removePrefix(String prefix) async {
-    final keys = _preferences
-        .getKeys()
-        .where(
-          (key) => key.startsWith('$namespace$prefix'),
-        )
-        .toList();
-    for (final key in keys) {
-      await _check(_preferences.remove(key));
-    }
-  }
+  Future<void> removePrefix(String prefix) =>
+      OwnerTransferGate.write(() async {
+        final keys = _preferences
+            .getKeys()
+            .where(
+              (key) => key.startsWith('$namespace$prefix'),
+            )
+            .toList();
+        for (final key in keys) {
+          await _check(() => _preferences.remove(key));
+        }
+      });
 
-  Future<void> _check(Future<bool> operation) async {
-    if (!await operation) throw StateError('Could not persist preferences.');
-  }
+  Future<void> _check(Future<bool> Function() operation) =>
+      OwnerTransferGate.write(() async {
+        if (!await operation()) {
+          throw StateError('Could not persist preferences.');
+        }
+      });
 }

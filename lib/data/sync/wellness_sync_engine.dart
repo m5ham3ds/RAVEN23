@@ -4,6 +4,7 @@ import '../../core/time/server_clock.dart';
 import '../../models/wellness.dart';
 import '../repositories/wellness_repository.dart';
 import 'daily_write_plan.dart';
+import '../../core/storage/owner_transfer_gate.dart';
 
 class WellnessSyncEngine {
   WellnessSyncEngine(this.repository, this.database, this.clock);
@@ -11,7 +12,7 @@ class WellnessSyncEngine {
   final WellnessDatabaseController database;
   final ServerClock clock;
 
-  Future<void> sync(String owner, {bool Function()? isCurrent}) async {
+  Future<void> sync(String owner, {bool Function()? isCurrent}) => OwnerTransferGate.write(() async {
     final pending = await database.pendingSessions(owner);
     final summaries = {
       for (final row in await database.dailySummaries(owner))
@@ -110,5 +111,6 @@ class WellnessSyncEngine {
     // Daily summaries shown in the app are derived from the merged sessions.
     await database.rebuildDailySummaries(owner);
     await result.save();
-  }
+  
+  });
 }

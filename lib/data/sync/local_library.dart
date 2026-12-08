@@ -1,4 +1,5 @@
 import 'package:sqflite/sqflite.dart';
+import '../../core/storage/owner_transfer_gate.dart';
 import '../../controllers/bookmark_database_controller.dart';
 import '../../controllers/recently_watched_database_controller.dart';
 
@@ -17,16 +18,17 @@ class LocalLibrary {
         (recentMovies, 'recently_watched_movies_table'),
         (recentEpisodes, 'recently_watched_tv_shows_table')
       ];
-  Future<void> clear() async {
+  Future<void> clear() => OwnerTransferGate.write(() async {
     for (final target in tables) {
       await target.$1.delete(target.$2);
     }
-  }
+  
+  });
 
   /// Returns the copied snapshot. Guest rows are removed only after successful
   /// synchronization, and only if they have not changed since they were copied.
   Future<List<List<Map<String, dynamic>>>> copyInto(
-      LocalLibrary account) async {
+      LocalLibrary account) => OwnerTransferGate.write(() async {
     final snapshots = <List<Map<String, dynamic>>>[];
     for (var i = 0; i < tables.length; i++) {
       final source = tables[i];
@@ -53,12 +55,13 @@ class LocalLibrary {
       });
     }
     return snapshots;
-  }
+  
+  });
 
   /// Clears only rows that still match the copied snapshot. Rows edited
   /// after the snapshot and rows added since then remain in the source. Missing
   /// rows are treated as already cleared by an earlier successful retry.
-  Future<bool> clearCopied(List<List<Map<String, dynamic>>> snapshots) async {
+  Future<bool> clearCopied(List<List<Map<String, dynamic>>> snapshots) => OwnerTransferGate.write(() async {
     if (snapshots.length != tables.length) return false;
     var unchanged = true;
     for (var i = 0; i < tables.length; i++) {
@@ -88,5 +91,6 @@ class LocalLibrary {
       });
     }
     return unchanged;
-  }
+  
+  });
 }
