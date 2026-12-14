@@ -1,4 +1,8 @@
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'library_scope.dart';
 import '../../core/storage/owner_transfer_gate.dart';
 import '../../controllers/bookmark_database_controller.dart';
 import '../../controllers/recently_watched_database_controller.dart';
@@ -7,6 +11,23 @@ class LocalLibrary {
   const LocalLibrary(
       this.movies, this.tv, this.recentMovies, this.recentEpisodes);
   final Database movies, tv, recentMovies, recentEpisodes;
+  /// Checks source DB files before openDatabase can create empty replacements.
+  static Future<List<String>> missingDatabaseNames(String owner) async {
+    final directory = await getApplicationDocumentsDirectory();
+    final definitions = <(String, String)>[
+      ('movie_bookmarks', '\${directory.path}movies.db'),
+      ('tv_bookmarks', '\${directory.path}tv.db'),
+      ('recent_movies', '\${directory.path}recent_movies.db'),
+      ('recent_episodes', '\${directory.path}recent_episodes_v2.db'),
+    ];
+    final missing = <String>[];
+    for (final entry in definitions) {
+      final path = LibraryScope.filename(entry.$2, owner);
+      if (!await File(path).exists()) missing.add(entry.$1);
+    }
+    return missing;
+  }
+
   static Future<LocalLibrary> open(String owner) async => LocalLibrary(
       await MovieDatabaseController().databaseForOwner(owner),
       await TVDatabaseController().databaseForOwner(owner),

@@ -38,6 +38,14 @@ class PlaylistStore {
   static const _transferSnapshotPrefix = 'transfer.snapshot:';
   static const _transferNamespace = '72f03e2a-4c86-5db1-9b42-12d391e8a670';
 
+  /// Checks whether the owner-scoped playlist database already exists.
+  static Future<bool> databaseFileExists(String owner) async {
+    final directory = await getApplicationDocumentsDirectory();
+    final path =
+        LibraryScope.filename('\${directory.path}playlists.db', owner);
+    return File(path).exists();
+  }
+
   /// The store for [owner], opened once per run.
   static Future<PlaylistStore> forOwner(String owner) {
     final key = LibraryScope.enabled ? owner : 'legacy';
@@ -50,10 +58,10 @@ class PlaylistStore {
         ? await getApplicationDocumentsDirectory()
         : Directory(directoryPath);
     final path = LibraryScope.filename('${directory.path}playlists.db', owner);
-    return PlaylistStore(
-      await openDatabase(path, version: 2, onCreate: _create, onUpgrade: _upgrade),
-      owner: owner,
+    final database = await OwnerTransferGate.write(
+      () => openDatabase(path, version: 2, onCreate: _create, onUpgrade: _upgrade),
     );
+    return PlaylistStore(database, owner: owner);
   }
 
   /// Version 2 keeps each list's share link. Lists confirmed before it have

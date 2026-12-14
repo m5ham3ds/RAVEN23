@@ -12,6 +12,9 @@ class OwnerTransferGate {
   static final Object _writeZoneKey = Object();
   static final Object _exclusiveZoneKey = Object();
 
+  static bool get isExclusiveInCurrentZone =>
+      Zone.current[_exclusiveZoneKey] == true;
+
   static bool _exclusive = false;
   static int _activeWrites = 0;
   static Completer<void>? _exclusiveReleased;

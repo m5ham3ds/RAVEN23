@@ -1,5 +1,6 @@
 import '../data/sync/library_scope.dart';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
@@ -23,9 +24,15 @@ class WellnessDatabaseController {
     return _database = await (_opening ??= initializeDatabase());
   }
 
+  static Future<bool> databaseFileExists() async {
+    if (instance._database != null) return true;
+    final path = join(await getDatabasesPath(), 'raven23_wellness_v1.db');
+    return File(path).exists();
+  }
+
   Future<Database> initializeDatabase({String? databasePath}) async {
     final path = databasePath ?? join(await getDatabasesPath(), 'raven23_wellness_v1.db');
-    return openDatabase(
+    return OwnerTransferGate.write(() => openDatabase(
       path,
       // Columns added since version 1 are nullable and added in [onOpen]
       // rather than by a version bump, so a build that predates them can
@@ -92,7 +99,7 @@ class WellnessDatabaseController {
           )
         ''');
       },
-    );
+    ));
   }
 
   static Future<void> _addMissingColumns(Database db) async {
