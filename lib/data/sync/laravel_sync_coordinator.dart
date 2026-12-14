@@ -491,6 +491,7 @@ class LaravelSyncCoordinator {
     if (!bookmarksCleared) return false;
     await _invalidateSyncState(fromOwner, resetRunnerState: false);
     await store.remove(markerKey);
+    await destinationPlaylists.finalizeTransferReceipt(fromOwner);
     return true;
   
   });
@@ -541,6 +542,7 @@ class LaravelSyncCoordinator {
     await store.remove('sync.guest.copied');
     await store.remove('sync.guest.snapshot_manifest');
     await store.remove('sync.guest.claimed_by');
+    await accountPlaylists.finalizeTransferReceipt('guest');
     return true;
   
   });

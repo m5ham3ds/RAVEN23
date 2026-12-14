@@ -93,6 +93,7 @@ class DeviceSnapshotManifest {
     String buildVersion = _buildVersion,
     DateTime? nowUtc,
   }) {
+    final runId = _newRunId();
     final warnings = <String>[
       if (missingSourceStores.isNotEmpty) 'source_store_missing',
       if (sourceSha == 'unknown') 'application_source_sha_unavailable',
@@ -104,8 +105,8 @@ class DeviceSnapshotManifest {
       'application_build_version': buildVersion,
       'created_at_utc':
           (nowUtc ?? DateTime.now().toUtc()).toUtc().toIso8601String(),
-      'snapshot_run_id': _newRunId(),
-      'snapshot_epoch': 'exclusive_write_barrier',
+      'snapshot_run_id': runId,
+      'snapshot_epoch': runId,
       'write_barrier_held': OwnerTransferGate.isExclusiveInCurrentZone,
       'delta_strategy': 'repeat_full_snapshot_under_write_barrier',
       'destination_newly_initialized_store_count': destinationNewStoreCount,
@@ -141,6 +142,7 @@ class DeviceSnapshotManifest {
 
     final capturedAt = (nowUtc ?? DateTime.now().toUtc()).toUtc();
     final nowMs = capturedAt.millisecondsSinceEpoch;
+    final runId = _newRunId();
     final warnings = <String>[];
     var ready = true;
 
@@ -295,8 +297,8 @@ class DeviceSnapshotManifest {
       'application_source_sha': sourceSha,
       'application_build_version': buildVersion,
       'created_at_utc': capturedAt.toIso8601String(),
-      'snapshot_run_id': _newRunId(),
-      'snapshot_epoch': 'exclusive_write_barrier',
+      'snapshot_run_id': runId,
+      'snapshot_epoch': runId,
       'write_barrier_held': OwnerTransferGate.isExclusiveInCurrentZone,
       'delta_strategy': 'repeat_full_snapshot_under_write_barrier',
       'destination_newly_initialized_store_count': destinationNewStoreCount,

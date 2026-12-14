@@ -195,6 +195,8 @@ files=(
   lib/core/storage/owner_transfer_gate.dart
   lib/core/storage/kv_store.dart
   lib/data/sync/local_library.dart
+  lib/data/sync/device_snapshot_manifest.dart
+  test/data/laravel_sync_coordinator_test.dart
   lib/controllers/bookmark_database_controller.dart
   lib/controllers/wellness_database_controller.dart
   lib/data/playlists/playlist_store.dart

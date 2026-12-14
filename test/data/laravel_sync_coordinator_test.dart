@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
@@ -18,9 +19,11 @@ import 'package:raven23/data/repositories/bookmark_repository.dart';
 import 'package:raven23/data/repositories/recently_watched_repository.dart';
 import 'package:raven23/data/repositories/wellness_repository.dart';
 import 'package:raven23/data/sources/laravel_api.dart';
+import 'package:raven23/data/sync/device_snapshot_manifest.dart';
 import 'package:raven23/data/sync/laravel_sync_coordinator.dart';
 import 'package:raven23/data/sync/library_scope.dart';
 import 'package:raven23/data/sync/local_library.dart';
+import 'package:raven23/core/storage/owner_transfer_gate.dart';
 import 'package:raven23/models/movie.dart';
 import 'package:raven23/models/wellness.dart';
 import 'package:raven23/presentation/session/session_view_model.dart';
@@ -126,6 +129,209 @@ void main() {
     LibraryScope.clock = null;
     LibraryScope.activate(null);
   });
+
+  Future<DeviceSnapshotManifest> captureDeviceManifest({
+    String sourceOwner = 'guest',
+    String destinationOwner = 'user:7',
+  }) async {
+    final source = await library(sourceOwner);
+    final destination = await library(destinationOwner);
+    final sourcePlaylists = await openPlaylists(sourceOwner);
+    final destinationPlaylists = await openPlaylists(destinationOwner);
+    final wellnessDatabase = await wellness.database;
+    return OwnerTransferGate.exclusive(
+      () => DeviceSnapshotManifest.capture(
+        sourceOwner: sourceOwner,
+        destinationOwner: destinationOwner,
+        sourceLibrary: source,
+        destinationLibrary: destination,
+        sourcePlaylists: sourcePlaylists,
+        destinationPlaylists: destinationPlaylists,
+        wellnessDatabase: wellnessDatabase,
+        preferences: store,
+        sourceSha: 'synthetic-source-sha',
+        buildVersion: '4.4.0+12',
+      ),
+    );
+  }
+
+  test('D5 manifest captures six stores under one barrier and exposes aggregates only', () async {
+    final source = await library('guest');
+    final sourcePlaylists = await openPlaylists('guest');
+    await OwnerTransferGate.exclusive(() async {
+      await source.movies.insert(
+        'movie_bookmark_table',
+        Movie(id: 903, title: 'private manifest movie title').toMap(),
+      );
+      const playlistId = '66666666-6666-4666-8666-666666666666';
+      await sourcePlaylists.database.insert('playlists', <String, Object?>{
+        'id': playlistId,
+        'name': 'private manifest playlist name',
+        'description': null,
+        'version': 1,
+        'source_provider': 'private-provider',
+        'source_id': 'private-source-id',
+        'created_at': '2026-12-14T00:00:00.000000Z',
+        'share_code': 'private-share-code',
+        'share_url': 'https://private.example/share',
+      });
+      await sourcePlaylists.database.insert('playlist_items', <String, Object?>{
+        'playlist_id': playlistId,
+        'media_type': 'movie',
+        'media_id': 903,
+        'position': 0,
+        'title': 'private manifest item title',
+        'added_at': '2026-12-14T00:00:00.000000Z',
+      });
+      await wellness.upsertSession(WellnessViewingSession.fromMap({
+        ...session('private-wellness-session', 100),
+        'owner_id': 'guest',
+        'title': 'private wellness title',
+      }));
+      await store.setJson('sync.guest.bookmarks.known', ['movie:903']);
+      await store.setJson('sync.guest.bookmarks.deleted', ['tv:904']);
+    });
+
+    final manifest = await captureDeviceManifest();
+    final value = manifest.toJson();
+    final stores = value['logical_stores'] as Map;
+    expect(manifest.isReady, isTrue);
+    expect(stores.keys.toSet(), {
+      'movie_bookmarks',
+      'tv_bookmarks',
+      'recent_movies',
+      'recent_episodes',
+      'playlists',
+      'wellness',
+    });
+    expect(value['write_barrier_held'], isTrue);
+    expect(value['snapshot_epoch'], value['snapshot_run_id']);
+    expect(value['delta_strategy'],
+        'repeat_full_snapshot_under_write_barrier');
+    expect(DeviceSnapshotManifest.isAggregateOnly(value), isTrue);
+    final encoded = jsonEncode(value);
+    for (final privateValue in [
+      'user:7',
+      'private manifest movie title',
+      'private manifest playlist name',
+      'private manifest item title',
+      'private-share-code',
+      'https://private.example/share',
+      'private wellness title',
+      'private-wellness-session',
+    ]) {
+      expect(encoded, isNot(contains(privateValue)));
+    }
+    final movieStore = stores['movie_bookmarks'] as Map;
+    final sourceCounts = (movieStore['source'] as Map)['counts'] as Map;
+    expect(sourceCounts['row_count'], 1);
+    expect(await wellness.validateDailySummaries('guest'), isTrue);
+  });
+
+  test('D5 manifest refuses capture outside the global write barrier', () async {
+    final source = await library('guest');
+    final destination = await library('user:7');
+    final sourcePlaylists = await openPlaylists('guest');
+    final destinationPlaylists = await openPlaylists('user:7');
+    final wellnessDatabase = await wellness.database;
+    await expectLater(
+      DeviceSnapshotManifest.capture(
+        sourceOwner: 'guest',
+        destinationOwner: 'user:7',
+        sourceLibrary: source,
+        destinationLibrary: destination,
+        sourcePlaylists: sourcePlaylists,
+        destinationPlaylists: destinationPlaylists,
+        wellnessDatabase: wellnessDatabase,
+        preferences: store,
+        sourceSha: 'synthetic-source-sha',
+        buildVersion: '4.4.0+12',
+      ),
+      throwsStateError,
+    );
+  });
+
+  test('D5 manifest marks an incomplete local store NOT_READY', () async {
+    final source = await library('guest');
+    await source.recentMovies.execute(
+      'DROP TABLE recently_watched_movies_table',
+    );
+    final manifest = await captureDeviceManifest();
+    expect(manifest.isReady, isFalse);
+    expect(manifest.toJson()['readiness_warnings'],
+        contains('local_store_schema_or_integrity_not_ready'));
+  });
+
+  test('D5 manifest rejects malformed owner preference journals', () async {
+    await store.setString('sync.guest.bookmarks.known', '{not-json');
+    final manifest = await captureDeviceManifest();
+    expect(manifest.isReady, isFalse);
+    expect(manifest.toJson()['readiness_warnings'],
+        contains('preference_journal_invalid'));
+  });
+
+  test('playlist source-clear receipt survives a process-death retry', () async {
+    final source = await openPlaylists('guest');
+    final destination = await openPlaylists('user:7');
+    const listId = '77777777-7777-4777-8777-777777777777';
+    await OwnerTransferGate.exclusive(() async {
+      await source.database.insert('playlists', <String, Object?>{
+        'id': listId,
+        'name': 'Retry receipt',
+        'description': null,
+        'version': 1,
+        'source_provider': null,
+        'source_id': null,
+        'created_at': '2026-12-14T00:00:00.000000Z',
+        'share_code': null,
+        'share_url': null,
+      });
+    });
+    final snapshot = await OwnerTransferGate.exclusive(
+      () => source.moveInto(destination),
+    );
+    final transferIds =
+        (snapshot['transfer_operation_ids'] as List).cast<String>();
+    await OwnerTransferGate.exclusive(() async {
+      for (final id in transferIds) {
+        await destination.database.delete(
+          'playlist_operations',
+          where: 'operation_id = ?',
+          whereArgs: <Object?>[id],
+        );
+        await destination.database.delete(
+          'playlist_meta',
+          where: 'key = ?',
+          whereArgs: <Object?>['transfer.pending:$id'],
+        );
+      }
+      await destination.database.insert('playlist_meta', <String, Object?>{
+        'key': 'checkpoint',
+        'value': '2',
+      });
+    });
+
+    expect(await source.clearCopied(snapshot, destination), isTrue);
+    // Simulate a process stop after the source transaction committed but
+    // before the coordinator removed its durable transfer markers.
+    expect(await source.clearCopied(snapshot, destination), isTrue);
+    final receipt = await destination.database.query(
+      'playlist_meta',
+      where: 'key = ?',
+      whereArgs: <Object?>['transfer.snapshot:guest'],
+    );
+    expect(receipt, hasLength(1));
+    await destination.finalizeTransferReceipt('guest');
+    expect(
+      await destination.database.query(
+        'playlist_meta',
+        where: 'key = ?',
+        whereArgs: <Object?>['transfer.snapshot:guest'],
+      ),
+      isEmpty,
+    );
+  });
+
   test(
       'login remaps and syncs guest rows, clears the copied guest data, and isolates deletion from another account',
       () async {

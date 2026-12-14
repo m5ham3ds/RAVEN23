@@ -887,11 +887,34 @@ class PlaylistStore {
       if (recorded is! Map || recorded['fingerprint'] != expectedFingerprint) {
         return false;
       }
-      await account.database.delete(
-        _meta,
-        where: 'key = ?',
-        whereArgs: <Object?>[_transferSnapshotPrefix + owner],
-      );
+      final transferIds = (snapshot['transfer_operation_ids'] as List? ??
+              const <Object>[])
+          .whereType<String>();
+      for (final id in transferIds) {
+        final pending = await account.database.query(
+          _meta,
+          where: 'key = ?',
+          whereArgs: <Object?>[_transferPendingPrefix + id],
+          limit: 1,
+        );
+        final rejected = await account.database.query(
+          _meta,
+          where: 'key = ?',
+          whereArgs: <Object?>[_transferRejectedPrefix + id],
+          limit: 1,
+        );
+        final queued = await account.database.query(
+          _queue,
+          where: 'operation_id = ?',
+          whereArgs: <Object?>[id],
+          limit: 1,
+        );
+        if (pending.isNotEmpty || rejected.isNotEmpty || queued.isNotEmpty) {
+          return false;
+        }
+      }
+      // Keep the receipt until the coordinator has cleared all other source
+      // stores and can durably remove the preference-level transfer marker.
       return true;
     }
 
@@ -972,14 +995,19 @@ class PlaylistStore {
       return true;
     });
     if (!cleared) return false;
-    await account.database.delete(
-      _meta,
-      where: 'key = ?',
-      whereArgs: <Object?>[_transferSnapshotPrefix + owner],
-    );
+    // Keep the receipt until every source store and journal has completed.
     return true;
   
   });
+
+  Future<void> finalizeTransferReceipt(String sourceOwner) =>
+      OwnerTransferGate.write(() async {
+        await database.delete(
+          _meta,
+          where: 'key = ?',
+          whereArgs: <Object?>[_transferSnapshotPrefix + sourceOwner],
+        );
+      });
 
   Future<void> clear() => OwnerTransferGate.write(() async {
     await database.transaction((txn) async {
