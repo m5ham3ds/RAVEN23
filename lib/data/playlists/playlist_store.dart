@@ -42,7 +42,7 @@ class PlaylistStore {
   static Future<bool> databaseFileExists(String owner) async {
     final directory = await getApplicationDocumentsDirectory();
     final path =
-        LibraryScope.filename('\${directory.path}playlists.db', owner);
+        LibraryScope.filename('${directory.path}playlists.db', owner);
     return File(path).exists();
   }
 
@@ -859,9 +859,40 @@ class PlaylistStore {
     PlaylistStore account,
   ) => OwnerTransferGate.write(() async {
     final expectedFingerprint = snapshot['fingerprint'];
-    if (expectedFingerprint is! String ||
-        await _currentFingerprint() != expectedFingerprint) {
-      return false;
+    if (expectedFingerprint is! String) return false;
+    final currentFingerprint = await _currentFingerprint();
+    if (currentFingerprint != expectedFingerprint) {
+      final rowCounts = await database.rawQuery(
+        'SELECT '
+        '(SELECT COUNT(*) FROM $_lists) AS lists, '
+        '(SELECT COUNT(*) FROM $_items) AS items, '
+        '(SELECT COUNT(*) FROM $_queue) AS operations, '
+        '(SELECT COUNT(*) FROM $_meta) AS metadata',
+      );
+      final sourceEmpty = rowCounts.isNotEmpty &&
+          rowCounts.single.values.every((value) => (value as num).toInt() == 0);
+      if (!sourceEmpty) return false;
+
+      // The source transaction may have committed immediately before process
+      // death. The destination retains the exact transfer snapshot as a durable
+      // completion receipt until this retry acknowledges final cleanup.
+      final receipt = await account.database.query(
+        _meta,
+        where: 'key = ?',
+        whereArgs: <Object?>[_transferSnapshotPrefix + owner],
+        limit: 1,
+      );
+      if (receipt.isEmpty) return false;
+      final recorded = jsonDecode(receipt.single['value'] as String);
+      if (recorded is! Map || recorded['fingerprint'] != expectedFingerprint) {
+        return false;
+      }
+      await account.database.delete(
+        _meta,
+        where: 'key = ?',
+        whereArgs: <Object?>[_transferSnapshotPrefix + owner],
+      );
+      return true;
     }
 
     final transferIds = (snapshot['transfer_operation_ids'] as List? ??

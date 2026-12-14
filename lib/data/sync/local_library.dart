@@ -15,10 +15,10 @@ class LocalLibrary {
   static Future<List<String>> missingDatabaseNames(String owner) async {
     final directory = await getApplicationDocumentsDirectory();
     final definitions = <(String, String)>[
-      ('movie_bookmarks', '\${directory.path}movies.db'),
-      ('tv_bookmarks', '\${directory.path}tv.db'),
-      ('recent_movies', '\${directory.path}recent_movies.db'),
-      ('recent_episodes', '\${directory.path}recent_episodes_v2.db'),
+      ('movie_bookmarks', '${directory.path}movies.db'),
+      ('tv_bookmarks', '${directory.path}tv.db'),
+      ('recent_movies', '${directory.path}recent_movies.db'),
+      ('recent_episodes', '${directory.path}recent_episodes_v2.db'),
     ];
     final missing = <String>[];
     for (final entry in definitions) {

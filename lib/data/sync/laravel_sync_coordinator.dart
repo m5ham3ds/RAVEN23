@@ -1,4 +1,5 @@
 import 'sync_cursor.dart';
+import 'device_snapshot_manifest.dart';
 import '../../controllers/wellness_database_controller.dart';
 import '../../core/storage/kv_store.dart';
 import '../../core/time/server_clock.dart';
@@ -30,7 +31,8 @@ class LaravelSyncCoordinator {
       Future<PlaylistStore> Function(String)? openPlaylists})
       : wellness = wellness ?? WellnessDatabaseController.instance,
         _openLibrary = openLibrary ?? LocalLibrary.open,
-        _openPlaylists = openPlaylists ?? PlaylistStore.forOwner {
+        _openPlaylists = openPlaylists ?? PlaylistStore.forOwner,
+        _usesDefaultStoragePaths = openLibrary == null && openPlaylists == null {
     bookmarks = SyncRunner(
         canSync: () => canSync,
         autoInterval: const Duration(minutes: 10),
@@ -91,6 +93,7 @@ class LaravelSyncCoordinator {
   final WellnessDatabaseController wellness;
   final Future<LocalLibrary> Function(String) _openLibrary;
   final Future<PlaylistStore> Function(String) _openPlaylists;
+  final bool _usesDefaultStoragePaths;
   late final SyncRunner bookmarks, recents, wellnessSync, playlists;
 
   /// [owner]'s custom lists on this device.
@@ -121,6 +124,74 @@ class LaravelSyncCoordinator {
           SyncCursor.load(store, owner, 'recent').lastSyncAt;
       wellnessSync.lastSynced.value =
           SyncCursor.load(store, owner, 'wellness').lastSyncAt;
+    }
+  }
+
+  Future<DeviceSnapshotManifest> _captureDeviceSnapshot(
+    String sourceOwner,
+    String destinationOwner,
+  ) async {
+    if (!OwnerTransferGate.isExclusiveInCurrentZone) {
+      throw StateError('Snapshot preflight requires the exclusive write barrier.');
+    }
+
+    var destinationNewStoreCount = 0;
+    if (_usesDefaultStoragePaths) {
+      final missing = await LocalLibrary.missingDatabaseNames(sourceOwner);
+      if (!await PlaylistStore.databaseFileExists(sourceOwner)) {
+        missing.add('playlists');
+      }
+      if (!await WellnessDatabaseController.databaseFileExists()) {
+        missing.add('wellness');
+      }
+
+      destinationNewStoreCount +=
+          (await LocalLibrary.missingDatabaseNames(destinationOwner)).length;
+      if (!await PlaylistStore.databaseFileExists(destinationOwner)) {
+        destinationNewStoreCount++;
+      }
+
+      if (missing.isNotEmpty) {
+        return DeviceSnapshotManifest.unavailable(
+          missingSourceStores: missing,
+          destinationNewStoreCount: destinationNewStoreCount,
+        );
+      }
+    }
+
+    final sourceLibrary = await _openLibrary(sourceOwner);
+    final destinationLibrary = await _openLibrary(destinationOwner);
+    final sourcePlaylists = await _openPlaylists(sourceOwner);
+    final destinationPlaylists = await _openPlaylists(destinationOwner);
+    return DeviceSnapshotManifest.capture(
+      sourceOwner: sourceOwner,
+      destinationOwner: destinationOwner,
+      sourceLibrary: sourceLibrary,
+      destinationLibrary: destinationLibrary,
+      sourcePlaylists: sourcePlaylists,
+      destinationPlaylists: destinationPlaylists,
+      wellnessDatabase: await wellness.database,
+      preferences: store,
+      destinationNewStoreCount: destinationNewStoreCount,
+    );
+  }
+
+  /// Invalidates owner-bound cursors before the first full reconciliation
+  /// after a merge/re-key. The source namespace is invalidated after cleanup.
+  Future<void> _invalidateSyncState(
+    String owner, {
+    bool resetRunnerState = true,
+  }) async {
+    await store.remove('sync.$owner.recent.cursor');
+    await store.remove('sync.$owner.wellness.cursor');
+    await store.remove('sync.$owner.bookmarks.last_synced');
+    await store.remove('sync.$owner.playlists.last_synced');
+    await (await _openPlaylists(owner)).resetCheckpoint();
+    if (resetRunnerState && LibraryScope.owner == owner) {
+      bookmarks.lastSynced.value = null;
+      recents.lastSynced.value = null;
+      wellnessSync.lastSynced.value = null;
+      playlists.lastSynced.value = null;
     }
   }
 
@@ -179,8 +250,17 @@ class LaravelSyncCoordinator {
     String owner,
     Map<String, Object?> snapshot,
   ) async {
-    final known = _bookmarkJournal('sync.$owner.bookmarks.known');
-    final deleted = _bookmarkJournal('sync.$owner.bookmarks.deleted');
+    final knownKey = 'sync.$owner.bookmarks.known';
+    final deletedKey = 'sync.$owner.bookmarks.deleted';
+    // Both absent means an earlier cleanup attempt completed these two
+    // preference mutations before process death. The transfer marker remains
+    // until every store has completed, so this is a safe idempotent retry.
+    if (store.getString(knownKey) == null &&
+        store.getString(deletedKey) == null) {
+      return true;
+    }
+    final known = _bookmarkJournal(knownKey);
+    final deleted = _bookmarkJournal(deletedKey);
     if (!_sameJournal(known, snapshot['known']) ||
         !_sameJournal(deleted, snapshot['deleted'])) {
       return false;
@@ -293,6 +373,10 @@ class LaravelSyncCoordinator {
       await _syncAllForOwnerTransferSafely(owner);
       return;
     }
+    final manifest = await _captureDeviceSnapshot('guest', owner);
+    await store.setJson('sync.guest.snapshot_manifest', manifest.toJson());
+    if (!manifest.isReady) return;
+
     await store.setString('sync.guest.claimed_by', owner);
     final guest = await _openLibrary('guest');
     final account = await _openLibrary(owner);
@@ -308,6 +392,16 @@ class LaravelSyncCoordinator {
     final playlistSnapshot = await guestPlaylists.moveInto(accountPlaylists);
     await store.setJson('sync.guest.playlists.copied', playlistSnapshot);
     await wellness.moveOwner(fromOwnerId: 'guest', toOwnerId: owner);
+    final validatedManifest = manifest.withWellnessValidation(
+      passed: await wellness.validateDailySummaries(owner),
+    );
+    await store.setJson(
+      'sync.guest.snapshot_manifest',
+      validatedManifest.toJson(),
+    );
+    if (!validatedManifest.isReady) return;
+
+    await _invalidateSyncState(owner);
     final mergeSynced = await _syncAllForOwnerTransferSafely(owner);
         if (mergeSynced) await _clearGuestCopy(owner);
   
@@ -335,6 +429,14 @@ class LaravelSyncCoordinator {
       throw StateError('A different owner re-key is already pending.');
     }
 
+    final manifest = await _captureDeviceSnapshot(fromOwner, toOwner);
+    await store.setJson(markerKey, <String, Object?>{
+      'from': fromOwner,
+      'stage': 'preflight',
+      'manifest': manifest.toJson(),
+    });
+    if (!manifest.isReady) return false;
+
     final source = await _openLibrary(fromOwner);
     final destination = await _openLibrary(toOwner);
     final snapshots = await source.copyInto(destination);
@@ -348,6 +450,8 @@ class LaravelSyncCoordinator {
         await _mergeBookmarkJournals(fromOwner, toOwner);
     await store.setJson(markerKey, <String, Object?>{
       'from': fromOwner,
+      'stage': 'copied',
+      'manifest': manifest.toJson(),
       'playlists': playlistSnapshot,
       'bookmarks': bookmarkSnapshot,
     });
@@ -356,7 +460,19 @@ class LaravelSyncCoordinator {
       fromOwnerId: fromOwner,
       toOwnerId: toOwner,
     );
+    final validatedManifest = manifest.withWellnessValidation(
+      passed: await wellness.validateDailySummaries(toOwner),
+    );
+    await store.setJson(markerKey, <String, Object?>{
+      'from': fromOwner,
+      'stage': 'wellness_validated',
+      'manifest': validatedManifest.toJson(),
+      'playlists': playlistSnapshot,
+      'bookmarks': bookmarkSnapshot,
+    });
+    if (!validatedManifest.isReady) return false;
 
+    await _invalidateSyncState(toOwner);
     final success = await _syncAllForOwnerTransferSafely(toOwner);
     if (!success ||
         authenticatedOwner() != toOwner ||
@@ -373,6 +489,7 @@ class LaravelSyncCoordinator {
     final bookmarksCleared =
         await _clearBookmarkJournals(fromOwner, bookmarkSnapshot);
     if (!bookmarksCleared) return false;
+    await _invalidateSyncState(fromOwner, resetRunnerState: false);
     await store.remove(markerKey);
     return true;
   
@@ -380,6 +497,13 @@ class LaravelSyncCoordinator {
 
   Future<bool> _clearGuestCopy(String owner) => OwnerTransferGate.exclusive(() async {
     if (store.getString('sync.guest.claimed_by') != owner) return false;
+    final manifestRaw = store.getJson('sync.guest.snapshot_manifest');
+    if (manifestRaw is! Map ||
+        manifestRaw['status'] != 'READY' ||
+        manifestRaw['wellness_rebuild_validation'] != 'passed' ||
+        !DeviceSnapshotManifest.isAggregateOnly(manifestRaw)) {
+      return false;
+    }
 
     final raw = store.getJson('sync.guest.copied');
     if (raw is! List || raw.length != 4) return false;
@@ -388,19 +512,6 @@ class LaravelSyncCoordinator {
             .map((row) => Map<String, dynamic>.from(row))
             .toList())
         .toList();
-    final libraryCleared =
-        await (await _openLibrary('guest')).clearCopied(snapshots);
-    if (!libraryCleared) return false;
-    final bookmarkRaw = store.getJson('sync.guest.bookmarks.copied');
-    if (bookmarkRaw is! Map) return false;
-    final bookmarksCleared = await _clearBookmarkJournals(
-      'guest',
-      Map<String, Object?>.from(bookmarkRaw),
-    );
-    if (!bookmarksCleared) return false;
-    await store.remove('sync.guest.bookmarks.copied');
-    await store.remove('sync.guest.copied');
-
     final playlistRaw = store.getJson('sync.guest.playlists.copied');
     if (playlistRaw is! Map) return false;
     final guestPlaylists = await _openPlaylists('guest');
@@ -411,7 +522,24 @@ class LaravelSyncCoordinator {
     );
     if (!playlistsCleared) return false;
 
+    final libraryCleared =
+        await (await _openLibrary('guest')).clearCopied(snapshots);
+    if (!libraryCleared) return false;
+    final bookmarkRaw = store.getJson('sync.guest.bookmarks.copied');
+    if (bookmarkRaw is! Map) return false;
+    final bookmarksCleared = await _clearBookmarkJournals(
+      'guest',
+      Map<String, Object?>.from(bookmarkRaw),
+    );
+    if (!bookmarksCleared) return false;
+
+    // Keep all markers until every source store and journal has passed. Each
+    // clear operation is retry-safe if the process dies between stores.
+    await _invalidateSyncState('guest', resetRunnerState: false);
     await store.remove('sync.guest.playlists.copied');
+    await store.remove('sync.guest.bookmarks.copied');
+    await store.remove('sync.guest.copied');
+    await store.remove('sync.guest.snapshot_manifest');
     await store.remove('sync.guest.claimed_by');
     return true;
   
