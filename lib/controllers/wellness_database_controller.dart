@@ -322,10 +322,13 @@ class WellnessDatabaseController {
         switch (session.mediaType) {
           case WellnessMediaType.movie:
             summary.movieMs += allocation.value;
+            break;
           case WellnessMediaType.episode:
             summary.episodeMs += allocation.value;
+            break;
           case WellnessMediaType.live:
             summary.liveMs += allocation.value;
+            break;
         }
       }
       if (session.completed) {
