@@ -95,7 +95,9 @@ void main() {
         authenticatedOwner: () => vm.token == null ? null : vm.ownerId.value,
         wellness: wellness,
         openLibrary: library,
-        openPlaylists: openPlaylists);
+        openPlaylists: openPlaylists,
+        snapshotSourceSha: 'synthetic-test-source-sha',
+        snapshotBuildVersion: '4.4.0+12');
     cache = HttpCache(MemCacheStore());
     vm = SessionViewModel(
         repository: AuthRepository(LaravelApi(dio)),

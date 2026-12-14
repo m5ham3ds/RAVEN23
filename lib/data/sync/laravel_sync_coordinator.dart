@@ -30,11 +30,21 @@ class LaravelSyncCoordinator {
       this.playlistRepository,
       WellnessDatabaseController? wellness,
       Future<LocalLibrary> Function(String)? openLibrary,
-      Future<PlaylistStore> Function(String)? openPlaylists})
+      Future<PlaylistStore> Function(String)? openPlaylists,
+      String snapshotSourceSha = const String.fromEnvironment(
+        'RAVEN23_SOURCE_SHA',
+        defaultValue: 'unknown',
+      ),
+      String snapshotBuildVersion = const String.fromEnvironment(
+        'RAVEN23_BUILD_VERSION',
+        defaultValue: 'unknown',
+      )})
       : wellness = wellness ?? WellnessDatabaseController.instance,
         _openLibrary = openLibrary ?? LocalLibrary.open,
         _openPlaylists = openPlaylists ?? PlaylistStore.forOwner,
-        _usesDefaultStoragePaths = openLibrary == null && openPlaylists == null {
+        _usesDefaultStoragePaths = openLibrary == null && openPlaylists == null,
+        _snapshotSourceSha = snapshotSourceSha,
+        _snapshotBuildVersion = snapshotBuildVersion {
     bookmarks = SyncRunner(
         canSync: () => canSync,
         autoInterval: const Duration(minutes: 10),
@@ -96,6 +106,8 @@ class LaravelSyncCoordinator {
   final Future<LocalLibrary> Function(String) _openLibrary;
   final Future<PlaylistStore> Function(String) _openPlaylists;
   final bool _usesDefaultStoragePaths;
+  final String _snapshotSourceSha;
+  final String _snapshotBuildVersion;
   late final SyncRunner bookmarks, recents, wellnessSync, playlists;
 
   /// [owner]'s custom lists on this device.
@@ -175,6 +187,8 @@ class LaravelSyncCoordinator {
       wellnessDatabase: await wellness.database,
       preferences: store,
       destinationNewStoreCount: destinationNewStoreCount,
+      sourceSha: _snapshotSourceSha,
+      buildVersion: _snapshotBuildVersion,
     );
   }
 
