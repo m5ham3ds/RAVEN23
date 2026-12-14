@@ -300,6 +300,33 @@ class PlaylistStore {
           await database.rawQuery('SELECT COUNT(*) FROM $_queue')) ??
       0;
 
+  /// True when this store contains data that requires an acknowledged
+  /// playlist transfer. A missing API adapter must never permit source cleanup
+  /// while lists, items, queued operations, or unresolved transfer conflicts
+  /// remain.
+  Future<bool> hasUnacceptedTransferData() async {
+    final counts = await database.rawQuery('''
+      SELECT
+        (SELECT COUNT(*) FROM $_lists) AS lists,
+        (SELECT COUNT(*) FROM $_items) AS items,
+        (SELECT COUNT(*) FROM $_queue) AS operations,
+        (SELECT COUNT(*) FROM $_meta WHERE key LIKE ?) AS conflicts,
+        (SELECT COUNT(*) FROM $_meta WHERE key LIKE ?) AS pending_transfers
+    ''', <Object?>[
+      '$_transferConflictPrefix%',
+      '$_transferPendingPrefix%',
+    ]);
+    if (counts.isEmpty) return true;
+    final row = counts.single;
+    return <String>[
+      'lists',
+      'items',
+      'operations',
+      'conflicts',
+      'pending_transfers',
+    ].any((key) => (row[key] as num? ?? 0) > 0);
+  }
+
   /// The revision the confirmed copy is at; null before the first sync.
   Future<int?> checkpoint() async {
     final rows = await database.query(_meta,

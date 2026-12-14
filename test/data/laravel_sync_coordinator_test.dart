@@ -249,6 +249,27 @@ void main() {
     );
   });
 
+  test('playlist data blocks transfer completion when the playlist API is unavailable', () async {
+    final guestPlaylists = await openPlaylists('guest');
+    await guestPlaylists.database.insert('playlists', <String, Object?>{
+      'id': '66666666-6666-4666-8666-666666666666',
+      'name': 'Guest list',
+      'description': null,
+      'version': 1,
+      'source_provider': null,
+      'source_id': null,
+      'created_at': '2026-12-01T00:00:00.000000Z',
+      'share_code': null,
+      'share_url': null,
+    });
+
+    final accountPlaylists = await openPlaylists('user:7');
+    expect(await accountPlaylists.hasUnacceptedTransferData(), isFalse);
+    await guestPlaylists.moveInto(accountPlaylists);
+    expect(await accountPlaylists.hasUnacceptedTransferData(), isTrue);
+    expect(await guestPlaylists.read(), hasLength(1));
+  });
+
   test(
       'offline first login stays authenticated with durable pending rows and a retry clears the guest copy',
       () async {

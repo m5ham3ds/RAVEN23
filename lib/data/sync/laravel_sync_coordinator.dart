@@ -231,12 +231,14 @@ class LaravelSyncCoordinator {
     if (!current()) return false;
 
     // A transfer is not acknowledged until destination playlists and all
-    // pending playlist operations have been accepted by Laravel. Missing
-    // playlist sync must never be treated as a successful owner move.
-    final playlistSync = playlistRepository;
-    if (playlistSync == null) return false;
-
+    // pending playlist operations have been accepted by Laravel. When playlist
+    // sync is not configured, it is safe to proceed only if this account has no
+    // playlist rows, items, queued operations, or unresolved transfer conflicts.
     final localPlaylists = await _openPlaylists(owner);
+    final playlistSync = playlistRepository;
+    if (playlistSync == null) {
+      return !(await localPlaylists.hasUnacceptedTransferData());
+    }
     for (var batch = 0; batch < 100; batch++) {
       var more = false;
       await retryTransient(() async {
@@ -253,6 +255,18 @@ class LaravelSyncCoordinator {
       }
     }
     return false;
+  }
+
+  /// A transient remote failure leaves the durable copy markers and source
+  /// stores untouched. It must not turn a successful login into a cache error;
+  /// the next resume/login can retry the same owner transfer.
+  Future<bool> _syncAllForOwnerTransferSafely(String owner) async {
+    try {
+      return await _syncAllForOwnerTransfer(owner);
+    } catch (error) {
+      if (SyncRunner.isTransientFailure(error)) return false;
+      rethrow;
+    }
   }
 
   Future<bool> syncAll() async {
@@ -276,7 +290,7 @@ class LaravelSyncCoordinator {
     final claimed = store.getString('sync.guest.claimed_by');
     // Failed/offline merges remain assigned to the account that claimed them.
     if (claimed != null && claimed != owner) {
-      await _syncAllForOwnerTransfer(owner);
+      await _syncAllForOwnerTransferSafely(owner);
       return;
     }
     await store.setString('sync.guest.claimed_by', owner);
@@ -294,7 +308,7 @@ class LaravelSyncCoordinator {
     final playlistSnapshot = await guestPlaylists.moveInto(accountPlaylists);
     await store.setJson('sync.guest.playlists.copied', playlistSnapshot);
     await wellness.moveOwner(fromOwnerId: 'guest', toOwnerId: owner);
-    final mergeSynced = await _syncAllForOwnerTransfer(owner);
+    final mergeSynced = await _syncAllForOwnerTransferSafely(owner);
         if (mergeSynced) await _clearGuestCopy(owner);
   
   });
@@ -343,7 +357,7 @@ class LaravelSyncCoordinator {
       toOwnerId: toOwner,
     );
 
-    final success = await _syncAllForOwnerTransfer(toOwner);
+    final success = await _syncAllForOwnerTransferSafely(toOwner);
     if (!success ||
         authenticatedOwner() != toOwner ||
         LibraryScope.owner != toOwner) {
