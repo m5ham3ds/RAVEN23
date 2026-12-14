@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'sync_cursor.dart';
 import 'device_snapshot_manifest.dart';
 import '../../controllers/wellness_database_controller.dart';
@@ -252,23 +254,33 @@ class LaravelSyncCoordinator {
   ) async {
     final knownKey = 'sync.$owner.bookmarks.known';
     final deletedKey = 'sync.$owner.bookmarks.deleted';
-    // Both absent means an earlier cleanup attempt completed these two
-    // preference mutations before process death. The transfer marker remains
-    // until every store has completed, so this is a safe idempotent retry.
-    if (store.getString(knownKey) == null &&
-        store.getString(deletedKey) == null) {
-      return true;
-    }
-    final known = _bookmarkJournal(knownKey);
-    final deleted = _bookmarkJournal(deletedKey);
-    if (!_sameJournal(known, snapshot['known']) ||
-        !_sameJournal(deleted, snapshot['deleted'])) {
+    final knownExists = store.getString(knownKey) != null;
+    final deletedExists = store.getString(deletedKey) != null;
+
+    // Preference removals are individually durable. If the process died after
+    // removing the first key, accept it as already cleared while still checking
+    // the remaining key against the original copied snapshot.
+    if (knownExists &&
+        !_sameJournal(_bookmarkJournal(knownKey), snapshot['known'])) {
       return false;
     }
-    await store.remove('sync.$owner.bookmarks.known');
-    await store.remove('sync.$owner.bookmarks.deleted');
+    if (deletedExists &&
+        !_sameJournal(_bookmarkJournal(deletedKey), snapshot['deleted'])) {
+      return false;
+    }
+    if (knownExists) await store.remove(knownKey);
+    if (deletedExists) await store.remove(deletedKey);
     return true;
   }
+
+  @visibleForTesting
+  Future<bool> clearBookmarkJournalsForTesting(
+    String owner,
+    Map<String, Object?> snapshot,
+  ) =>
+      OwnerTransferGate.exclusive(
+        () => _clearBookmarkJournals(owner, snapshot),
+      );
 
   /// Completes transfer sync without awaiting a SyncRunner that may be in
   /// retry backoff outside the transfer zone. The domain engines are invoked

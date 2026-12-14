@@ -155,8 +155,12 @@ class DeviceSnapshotManifest {
       ready = false;
       warnings.add('destination_owner_scope_unresolved');
     }
-    if (sourceSha == 'unknown') warnings.add('application_source_sha_unavailable');
+    if (sourceSha == 'unknown') {
+      ready = false;
+      warnings.add('application_source_sha_unavailable');
+    }
     if (buildVersion == 'unknown') {
+      ready = false;
       warnings.add('application_build_version_unavailable');
     }
 

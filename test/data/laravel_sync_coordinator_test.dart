@@ -133,6 +133,8 @@ void main() {
   Future<DeviceSnapshotManifest> captureDeviceManifest({
     String sourceOwner = 'guest',
     String destinationOwner = 'user:7',
+    String sourceSha = 'synthetic-source-sha',
+    String buildVersion = '4.4.0+12',
   }) async {
     final source = await library(sourceOwner);
     final destination = await library(destinationOwner);
@@ -149,8 +151,8 @@ void main() {
         destinationPlaylists: destinationPlaylists,
         wellnessDatabase: wellnessDatabase,
         preferences: store,
-        sourceSha: 'synthetic-source-sha',
-        buildVersion: '4.4.0+12',
+        sourceSha: sourceSha,
+        buildVersion: buildVersion,
       ),
     );
   }
@@ -226,6 +228,59 @@ void main() {
     final sourceCounts = (movieStore['source'] as Map)['counts'] as Map;
     expect(sourceCounts['row_count'], 1);
     expect(await wellness.validateDailySummaries('guest'), isTrue);
+  });
+
+  test('D5 manifest requires source SHA and application build version', () async {
+    final missingSourceSha = await captureDeviceManifest(sourceSha: 'unknown');
+    expect(missingSourceSha.isReady, isFalse);
+    expect(missingSourceSha.toJson()['readiness_warnings'],
+        contains('application_source_sha_unavailable'));
+
+    final missingBuildVersion =
+        await captureDeviceManifest(buildVersion: 'unknown');
+    expect(missingBuildVersion.isReady, isFalse);
+    expect(missingBuildVersion.toJson()['readiness_warnings'],
+        contains('application_build_version_unavailable'));
+  });
+
+  test('bookmark journal cleanup resumes after one key was already removed', () async {
+    const owner = 'user:7';
+    final knownKey = 'sync.$owner.bookmarks.known';
+    final deletedKey = 'sync.$owner.bookmarks.deleted';
+    await store.setJson(knownKey, ['movie:903']);
+    await store.setJson(deletedKey, ['tv:904']);
+    final snapshot = <String, Object?>{
+      'known': ['movie:903'],
+      'deleted': ['tv:904'],
+    };
+
+    await store.remove(knownKey);
+    expect(
+      await coordinator.clearBookmarkJournalsForTesting(owner, snapshot),
+      isTrue,
+    );
+    expect(store.getString(knownKey), isNull);
+    expect(store.getString(deletedKey), isNull);
+  });
+
+  test('bookmark journal cleanup refuses to remove a changed remaining journal', () async {
+    const owner = 'user:7';
+    final knownKey = 'sync.$owner.bookmarks.known';
+    final deletedKey = 'sync.$owner.bookmarks.deleted';
+    await store.setJson(knownKey, ['movie:903']);
+    await store.setJson(deletedKey, ['tv:904']);
+    final snapshot = <String, Object?>{
+      'known': ['movie:903'],
+      'deleted': ['tv:904'],
+    };
+
+    await store.remove(knownKey);
+    await store.setJson(deletedKey, ['tv:904', 'tv:905']);
+    expect(
+      await coordinator.clearBookmarkJournalsForTesting(owner, snapshot),
+      isFalse,
+    );
+    expect(store.getJson(deletedKey), ['tv:904', 'tv:905']);
   });
 
   test('D5 manifest refuses capture outside the global write barrier', () async {
