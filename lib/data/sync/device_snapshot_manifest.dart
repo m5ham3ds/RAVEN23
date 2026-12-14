@@ -577,10 +577,14 @@ class DeviceSnapshotManifest {
       };
     }
 
+    final known = journalCount('known');
+    final deleted = journalCount('deleted');
+    final recentCursor = cursor('recent');
+    final wellnessCursor = cursor('wellness');
     return <String, Object?>{
       'valid': valid,
-      'known_bookmark_count': journalCount('known'),
-      'pending_bookmark_deletion_count': journalCount('deleted'),
+      'known_bookmark_count': known,
+      'pending_bookmark_deletion_count': deleted,
       'bookmark_last_success_age_bucket': _ageBucket(
         preferences.getInt('sync.$owner.bookmarks.last_synced'),
         nowMs,
@@ -589,8 +593,8 @@ class DeviceSnapshotManifest {
         preferences.getInt('sync.$owner.playlists.last_synced'),
         nowMs,
       ),
-      'recent_cursor': cursor('recent'),
-      'wellness_cursor': cursor('wellness'),
+      'recent_cursor': recentCursor,
+      'wellness_cursor': wellnessCursor,
       'owner_rekey_marker_present':
           preferences.getString('sync.$owner.owner_rekey') != null,
     };

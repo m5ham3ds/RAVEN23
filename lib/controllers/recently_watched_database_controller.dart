@@ -65,15 +65,17 @@ class RecentlyWatchedMoviesController {
       '${directory.path}recent_movies.db',
       capturedOwner,
     );
-    var recentMoviesDatabase = await openDatabase(
-      path,
-      version: 2,
-      onCreate: _createDb,
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
-          await _addSyncColumns(db, table: tableName, dateColumn: dateTimeCol);
-        }
-      },
+    var recentMoviesDatabase = await OwnerTransferGate.write(
+      () => openDatabase(
+        path,
+        version: 2,
+        onCreate: _createDb,
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await _addSyncColumns(db, table: tableName, dateColumn: dateTimeCol);
+          }
+        },
+      ),
     );
     return recentMoviesDatabase;
   }
@@ -295,25 +297,27 @@ class RecentlyWatchedEpisodeController {
       '${directory.path}recent_episodes_v2.db',
       capturedOwner,
     );
-    var episodesDatabase = await openDatabase(
-      path,
-      version: 4,
-      onCreate: _createDb,
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
-          await db.execute(
-            'ALTER TABLE $tableName ADD COLUMN $colBackdropPath TEXT',
-          );
-        }
-        if (oldVersion < 3) {
-          await _addSyncColumns(db, table: tableName, dateColumn: colDateAdded);
-        }
-        if (oldVersion < 4) {
-          await db.execute(
-            'ALTER TABLE $tableName ADD COLUMN $colIsAnime INTEGER',
-          );
-        }
-      },
+    var episodesDatabase = await OwnerTransferGate.write(
+      () => openDatabase(
+        path,
+        version: 4,
+        onCreate: _createDb,
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute(
+              'ALTER TABLE $tableName ADD COLUMN $colBackdropPath TEXT',
+            );
+          }
+          if (oldVersion < 3) {
+            await _addSyncColumns(db, table: tableName, dateColumn: colDateAdded);
+          }
+          if (oldVersion < 4) {
+            await db.execute(
+              'ALTER TABLE $tableName ADD COLUMN $colIsAnime INTEGER',
+            );
+          }
+        },
+      ),
     );
     return episodesDatabase;
   }

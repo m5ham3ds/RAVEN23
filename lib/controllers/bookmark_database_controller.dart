@@ -38,12 +38,13 @@ class MovieDatabaseController {
     Directory directory = directoryPath == null
         ? await getApplicationDocumentsDirectory() : Directory(directoryPath);
     String path = LibraryScope.filename('${directory.path}movies.db', capturedOwner);
-    var bookmarkDatabase =
-        await openDatabase(
-      path,
-      version: 2,
-      onCreate: _createDb,
-      onUpgrade: _upgradeDb,
+    var bookmarkDatabase = await OwnerTransferGate.write(
+      () => openDatabase(
+        path,
+        version: 2,
+        onCreate: _createDb,
+        onUpgrade: _upgradeDb,
+      ),
     );
     return bookmarkDatabase;
   }
@@ -191,12 +192,13 @@ class TVDatabaseController {
     Directory directory = directoryPath == null
         ? await getApplicationDocumentsDirectory() : Directory(directoryPath);
     String path = LibraryScope.filename('${directory.path}tv.db', capturedOwner);
-    var notesDatabase =
-        await openDatabase(
-      path,
-      version: 2,
-      onCreate: _createDb,
-      onUpgrade: _upgradeDb,
+    var notesDatabase = await OwnerTransferGate.write(
+      () => openDatabase(
+        path,
+        version: 2,
+        onCreate: _createDb,
+        onUpgrade: _upgradeDb,
+      ),
     );
     return notesDatabase;
   }

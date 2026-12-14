@@ -292,6 +292,82 @@ class WellnessDatabaseController {
     );
   }
 
+  /// Verifies the derived daily-summary aggregates for one owner after a re-key.
+  /// Only aggregate values are compared; no row-level data leaves the database.
+  Future<bool> validateDailySummaries(String ownerId) async {
+    final sessions = (await sessionsForOwner(ownerId))
+        .where((session) =>
+            session.watchedMs >= const Duration(seconds: 30).inMilliseconds)
+        .toList();
+    final expected = <String, _MutableDailySummary>{};
+    for (final session in sessions) {
+      final localStart = session.startedAtUtc.add(
+        Duration(minutes: session.timezoneOffsetMinutes),
+      );
+      final start = expected.putIfAbsent(
+        _dayKey(localStart),
+        () => _MutableDailySummary(
+          timezoneOffsetMinutes: session.timezoneOffsetMinutes,
+        ),
+      );
+      start.sessionCount++;
+      for (final allocation in _dailyAllocations(session).entries) {
+        final summary = expected.putIfAbsent(
+          allocation.key,
+          () => _MutableDailySummary(
+            timezoneOffsetMinutes: session.timezoneOffsetMinutes,
+          ),
+        );
+        summary.watchedMs += allocation.value;
+        switch (session.mediaType) {
+          case WellnessMediaType.movie:
+            summary.movieMs += allocation.value;
+          case WellnessMediaType.episode:
+            summary.episodeMs += allocation.value;
+          case WellnessMediaType.live:
+            summary.liveMs += allocation.value;
+        }
+      }
+      if (session.completed) {
+        final localEnd = session.endedAtUtc.add(
+          Duration(minutes: session.timezoneOffsetMinutes),
+        );
+        final completion = expected.putIfAbsent(
+          _dayKey(localEnd),
+          () => _MutableDailySummary(
+            timezoneOffsetMinutes: session.timezoneOffsetMinutes,
+          ),
+        );
+        if (session.mediaType == WellnessMediaType.movie) {
+          completion.completedMovies++;
+        } else if (session.mediaType == WellnessMediaType.episode) {
+          completion.completedEpisodes++;
+        }
+      }
+    }
+
+    final actualRows = await dailySummaries(ownerId);
+    if (actualRows.length != expected.length) return false;
+    final actual = <String, Map<String, dynamic>>{
+      for (final row in actualRows) row['local_day'] as String: row,
+    };
+    for (final entry in expected.entries) {
+      final row = actual[entry.key];
+      if (row == null) return false;
+      final summary = entry.value;
+      if ((row['watched_ms'] as num).toInt() != summary.watchedMs ||
+          (row['movie_ms'] as num).toInt() != summary.movieMs ||
+          (row['episode_ms'] as num).toInt() != summary.episodeMs ||
+          (row['live_ms'] as num).toInt() != summary.liveMs ||
+          (row['completed_movies'] as num).toInt() != summary.completedMovies ||
+          (row['completed_episodes'] as num).toInt() != summary.completedEpisodes ||
+          (row['session_count'] as num).toInt() != summary.sessionCount) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   Future<void> rebuildDailySummaries(String ownerId) => OwnerTransferGate.write(() async {
     final db = await database;
     final rows = await db.query(
