@@ -112,7 +112,7 @@ void main() {
     await result.saveCursor();
 
     expect(adapter.requests, hasLength(3));
-    expect(adapter.requests[2].path, endsWith('/sync/recently-watched/ack'));
+    expect(adapter.requests[2].path, endsWith('sync/recently-watched/ack'));
     expect(adapter.requests[2].data, {
       'sync_contract_version': 2,
       'snapshot_revision': 7,
@@ -289,7 +289,7 @@ void main() {
     ).sync('user:1', movies, episodes);
 
     final syncRequests = adapter.requests
-        .where((request) => request.path.endsWith('/sync/recently-watched'))
+        .where((request) => request.path.endsWith('sync/recently-watched'))
         .toList();
     expect(syncRequests, hasLength(3));
     expect(syncRequests[0].data['movies'], isEmpty);
