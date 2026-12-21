@@ -33,7 +33,6 @@ jobs:
           --health-retries 20
     env:
       APP_ENV: testing
-      APP_KEY: base64:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=
       APP_DEBUG: 'false'
       APP_URL: http://127.0.0.1:8000
       LOG_CHANNEL: stderr
@@ -61,9 +60,13 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: ctype, curl, dom, fileinfo, mbstring, openssl, pdo, pdo_pgsql, pgsql, tokenizer, xml, zip
+          extensions: ctype, curl, dom, fileinfo, mbstring, pdo_pgsql, pgsql, tokenizer, xml, zip
           tools: composer:v2
           coverage: none
+
+      - name: Create a per-run Laravel encryption key
+        shell: bash
+        run: echo "APP_KEY=base64:$(php -r 'echo base64_encode(random_bytes(32));')" >> "$GITHUB_ENV"
 
       - name: Check out the current public Backend main
         shell: bash
@@ -81,7 +84,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$APP_ENV" != "testing" ] || [ "$DB_DATABASE" != "raven23_http_e2e" ] || [ "$DB_HOST" != "127.0.0.1" ]; then
+          if [ "$APP_ENV" != "testing" ] || [ "$DB_DATABASE" != "raven23_http_e2e" ] || [ "$DB_HOST" != "127.0.0.1" ] || [ "$DB_USERNAME" != "postgres" ] || [ "$DB_URL" != "" ] || [ "$DB_MIGRATION_URL" != "" ]; then
             echo "Refusing to migrate anything except the named local CI PostgreSQL database." >&2
             exit 1
           fi
