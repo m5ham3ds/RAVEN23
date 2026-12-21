@@ -148,8 +148,8 @@ def main() -> int:
 
     print(f"Android application ID: {contract['application_id']}")
     print(f"{label}: {actual}")
-    print("Google OAuth SHA-1 registration: matched")
-    print("Google Web server client ID: matched")
+    print("Repository Google OAuth metadata consistency: matched")
+    print("Remote Google Cloud OAuth client registration: not checked by this workflow")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as summary:
