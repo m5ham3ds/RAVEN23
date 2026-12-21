@@ -16,8 +16,9 @@ All `phases` rules remain applicable. No unrelated player, offline/download, sub
 - App before Phase66 fixes: `69129e97862af2bc1b6255d960acd300926079c3`.
 - App source after fixes and test import correction: `2639d79dc21345cf6b9ec2d1f75b0d00d61182f5`.
 - App CI #384 passed completely on the pre-fix baseline, including ARM64 APK build and artifact/ABI audit.
-- App CI #385 was cancelled by GitHub after the next main push; it is not a test failure.
-- App CI #386 passed formatter, Flutter analyze and focused Flutter tests (including new regression tests); it was running the focused Android ABI/offline tests at this report refresh. The docs-only commit does not retrigger Android CI; no app source files changed after 2639d79.
+- App CI #385 was cancelled by the next source push; not a test failure.
+- App CI #386 was cancelled when docs commit `5442a2f` was pushed. Before cancellation it passed formatter, Flutter analyze, focused Flutter tests (including new regression tests) and Gradle Wrapper; Android ABI/offline tests had not completed.
+- App CI #387 was cancelled by docs commit `feceee0`. App CI #388 is the latest run on `feceee0`; at last poll it passed formatter, analysis, focused Flutter tests and was at Gradle Wrapper generation. Docs pushes do trigger Android CI, even without source changes. No app source code has changed after `2639d79`.
 - Backend API manifest SHA `9a71792808e21634f4c4cb115ce9fbda1c1e09d6` contains 42 route/method/auth records. Backend Phase16 includes the source audit and reports.
 - Backend head `5fe45c8afa60a67ca9fca4b5ac34bfcbb688fd8a`: Docker #880, Security #626, Auth #502 and Pint #624 all SUCCESS. Later backend docs head and its current runs are tracked in Backend STATUS.
 
@@ -66,5 +67,5 @@ No external mail/Push/payment/hosting provider is selected or enabled. No secret
 ## 7. Change log and acceptance
 
 - 21 Dec: app source commits `221a9a8` and `2639d79` applied.
-- 21 Dec: pre-fix CI #384 succeeded; #386 is the current validation for Phase66 code and the docs update does not retrigger the Android workflow.
+- 21 Dec: CI #384 succeeded on the pre-fix baseline. #385, #386 and #387 were cancelled by newer main pushes (#386/#387 due docs-only commits); they are not test failures. #388 is the latest validation on docs head `feceee0`, covering app source `2639d79`. Docs pushes trigger this workflow.
 - A subphase is accepted only after its own relevant CI and, where required, disposable staging/device evidence. Phase66 remains IN_PROGRESS; no production-readiness claim.
