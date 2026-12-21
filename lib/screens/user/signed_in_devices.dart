@@ -12,14 +12,25 @@ import '../../presentation/session/session_view_model.dart';
 import '../../widgets/signed_in_device_labels.dart';
 
 class SignedInDevicesScreen extends StatefulWidget {
-  const SignedInDevicesScreen({super.key});
+  const SignedInDevicesScreen({
+    super.key,
+    this.repository,
+    this.owner,
+    this.onSignOut,
+  });
+
+  /// Optional dependencies keep the UI independently testable; production
+  /// uses the authenticated session installed by AuthRuntime.
+  final DeviceRepository? repository;
+  final String? owner;
+  final Future<void> Function()? onSignOut;
 
   @override
   State<SignedInDevicesScreen> createState() => _SignedInDevicesScreenState();
 }
 
 class _SignedInDevicesScreenState extends State<SignedInDevicesScreen> {
-  late final SessionViewModel _session;
+  late final SessionViewModel? _session;
   late final DeviceRepository _repository;
   String? _owner;
   List<SignedInDevice> _devices = const [];
@@ -30,9 +41,10 @@ class _SignedInDevicesScreenState extends State<SignedInDevicesScreen> {
   @override
   void initState() {
     super.initState();
-    _session = AuthRuntime.session;
-    _repository = DeviceRepository(_session.repository.api.dio);
-    _owner = _session.ownerId.value;
+    _session = AuthRuntime.maybeSession;
+    _repository = widget.repository ??
+        DeviceRepository(AuthRuntime.session.repository.api.dio);
+    _owner = widget.owner ?? _session?.ownerId.value;
     _load();
   }
 
@@ -115,7 +127,11 @@ class _SignedInDevicesScreenState extends State<SignedInDevicesScreen> {
     await result.when(
       ok: (_) async {
         if (clearCurrentSession) {
-          await _session.signOut();
+          if (widget.onSignOut != null) {
+            await widget.onSignOut!();
+          } else {
+            await _session?.signOut();
+          }
         } else {
           await _load();
         }
