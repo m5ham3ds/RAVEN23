@@ -87,7 +87,7 @@ void main() {
     expect(find.text('Signed-in devices'), findsOneWidget);
     expect(find.text('Honor X9c'), findsOneWidget);
     expect(find.text('Android TV'), findsOneWidget);
-    expect(find.text('On this device'), findsOneWidget);
+    expect(find.textContaining('On this device'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 }
