@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:raven23/core/cache/http_cache.dart';
@@ -7,7 +5,6 @@ import 'package:raven23/core/config/app_environment.dart';
 import 'package:raven23/core/error/result.dart';
 import 'package:raven23/core/network/dio_factory.dart';
 import 'package:raven23/core/network/interceptors/auth_interceptor.dart';
-import 'package:raven23/core/storage/kv_store.dart';
 import 'package:raven23/core/storage/secure_token_store.dart';
 import 'package:raven23/core/time/server_clock.dart';
 import 'package:raven23/data/models/app_user.dart';
@@ -18,7 +15,7 @@ import 'package:raven23/data/repositories/recently_watched_repository.dart';
 import 'package:raven23/data/sources/google_identity_client.dart';
 import 'package:raven23/data/sources/laravel_api.dart';
 import 'package:raven23/presentation/session/session_view_model.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../support/fakes.dart';
 
 class _MemoryTokenStore extends SecureTokenStore {
   String? value;
@@ -42,21 +39,17 @@ class _NoopGoogleIdentity implements GoogleIdentityClient {
 }
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   test(
     'real Flutter HTTP client completes Laravel register, login, profile, device and Recently Watched v2 ACK',
     () async {
-      await HttpOverrides.runZoned(() async {
-        const configuredUrl = String.fromEnvironment('LARAVEL_API_URL');
+      const configuredUrl = String.fromEnvironment('LARAVEL_API_URL');
       expect(
         configuredUrl,
         isNotEmpty,
         reason: 'The CI workflow must provide its local Laravel HTTP URL.',
       );
 
-      SharedPreferences.setMockInitialValues({});
-      final preferences = KvStore(await SharedPreferences.getInstance());
+      final preferences = FakeKvStore();
       final environment = AppEnvironment.resolve(
         defineUrl: configuredUrl,
         isDebug: false,
@@ -171,7 +164,6 @@ void main() {
       expect(tokenStore.value, isNull);
       final signedOutProfile = await repository.profile();
       expect(signedOutProfile, isA<Err<AppUser>>());
-      }, createHttpClient: (_) => HttpClient());
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
