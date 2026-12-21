@@ -1,0 +1,148 @@
+name: RAVEN23 Laravel HTTP Integration
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: raven23-laravel-http-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flutter-laravel-http-e2e:
+    name: Flutter client to Laravel HTTP E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: raven23_http_e2e
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: raven23_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d raven23_http_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      APP_ENV: testing
+      APP_KEY: base64:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=
+      APP_DEBUG: 'false'
+      APP_URL: http://127.0.0.1:8000
+      LOG_CHANNEL: stderr
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_DATABASE: raven23_http_e2e
+      DB_USERNAME: postgres
+      DB_PASSWORD: raven23_ci_only
+      DB_URL: ''
+      DB_MIGRATION_URL: ''
+      DB_SSLMODE: prefer
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      RAVEN23_AUTH_MAIL_ENABLED: 'false'
+      RAVEN23_AUTH_ACTION_URL: ''
+
+    steps:
+      - name: Check out RAVEN23 app
+        uses: actions/checkout@v7
+
+      - name: Set up PHP 8.4 and PostgreSQL extensions
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ctype, curl, dom, fileinfo, mbstring, openssl, pdo, pdo_pgsql, pgsql, tokenizer, xml, zip
+          tools: composer:v2
+          coverage: none
+
+      - name: Check out the current public Backend main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/m5ham3ds/RAVEN23-BACKEND.git backend
+          echo "Backend commit tested: $(git -C backend rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Backend dependencies
+        working-directory: backend
+        run: composer install --no-interaction --prefer-dist --no-progress --optimize-autoloader
+
+      - name: Guard and migrate the CI-only PostgreSQL database
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$APP_ENV" != "testing" ] || [ "$DB_DATABASE" != "raven23_http_e2e" ] || [ "$DB_HOST" != "127.0.0.1" ]; then
+            echo "Refusing to migrate anything except the named local CI PostgreSQL database." >&2
+            exit 1
+          fi
+          php artisan config:clear
+          php artisan migrate --force --no-interaction
+
+      - name: Start Laravel HTTP server and verify readiness
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          nohup php artisan serve --host=127.0.0.1 --port=8000 > "$RUNNER_TEMP/raven23-laravel-http.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/raven23-laravel-http.pid"
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --silent --show-error --fail http://127.0.0.1:8000/up >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            cat "$RUNNER_TEMP/raven23-laravel-http.log"
+            echo "Laravel HTTP server did not become ready." >&2
+            exit 1
+          fi
+          curl --silent --show-error --fail http://127.0.0.1:8000/api/v1/health
+
+      - name: Set up Flutter 3.35.7
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.35.7'
+          cache: true
+          pub-cache: true
+
+      - name: Resolve Flutter dependencies
+        run: |
+          cp .env.example .env
+          flutter pub get
+
+      - name: Run real Flutter to Laravel HTTP contract
+        run: >-
+          flutter test
+          --reporter expanded
+          --timeout 150s
+          --dart-define=LARAVEL_API_URL=http://127.0.0.1:8000
+          test/integration/laravel_backend_http_e2e_test.dart
+
+      - name: Show Laravel server diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          if [ -s "$RUNNER_TEMP/raven23-laravel-http.log" ]; then
+            tail -n 200 "$RUNNER_TEMP/raven23-laravel-http.log"
+          fi
+
+      - name: Stop Laravel HTTP server
+        if: always()
+        shell: bash
+        run: |
+          if [ -s "$RUNNER_TEMP/raven23-laravel-http.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/raven23-laravel-http.pid")" 2>/dev/null || true
+          fi
