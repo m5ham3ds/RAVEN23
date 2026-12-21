@@ -265,6 +265,7 @@ void main() {
         options: Options(
           headers: <String, String>{
             'Authorization': 'Bearer $guestToken',
+            'Accept': 'application/json',
           },
           validateStatus: (status) => status != null && status < 500,
         ),
