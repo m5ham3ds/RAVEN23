@@ -5,9 +5,9 @@ class MigrationFlags {
   MigrationFlags.parse(String value)
       : _features = value.split(',').map((item) => item.trim()).toSet();
 
-  /// Runtime preset used while the Laravel account API is being brought online.
-  /// It keeps account/session endpoints active without enabling unrelated cloud
-  /// features (ads, sync, notifications) before their backend routes are ready.
+  /// Default Laravel runtime keeps authentication and the implemented sync
+  /// contracts enabled. Hosted ads, bootstrap config and push remain disabled
+  /// until their matching server contracts and rollout gates are accepted.
   factory MigrationFlags.fromRuntime({
     bool firebaseEnabled = AppRuntime.firebaseEnabled,
     bool localDevelopment = AppRuntime.localDevelopment,
@@ -18,8 +18,8 @@ class MigrationFlags {
   }) {
     if (localDevelopment || authOnly) return MigrationFlags.parse('auth');
     return MigrationFlags.parse(firebaseEnabled
-        ? 'auth,config,ads,sync,notifications'
-        : 'auth,ads,sync');
+        ? 'auth,config,sync,notifications'
+        : 'auth,sync');
   }
 
   final Set<String> _features;

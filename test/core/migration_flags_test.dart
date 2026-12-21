@@ -17,11 +17,11 @@ void main() {
     expect(AppRuntime.useLocalServices, isFalse);
   });
 
-  test('default non-Firebase build keeps Laravel service flags available', () {
+  test('default non-Firebase build keeps Laravel auth and supported sync enabled', () {
     final flags = MigrationFlags.fromRuntime();
     expect(flags.auth, isTrue);
     expect(flags.config, isFalse);
-    expect(flags.ads, isTrue);
+    expect(flags.ads, isFalse);
     expect(flags.sync, isTrue);
     expect(flags.notifications, isFalse);
   });
@@ -47,22 +47,22 @@ void main() {
     expect(flags.telemetry, isFalse);
   });
 
-  test('non-local Laravel mode retains sync and ads without Firebase', () {
+  test('non-local Laravel mode keeps auth and sync but disables unsupported ads', () {
     final flags = MigrationFlags.fromRuntime(
         firebaseEnabled: false, localDevelopment: false);
     expect(flags.auth, isTrue);
     expect(flags.config, isFalse);
-    expect(flags.ads, isTrue);
+    expect(flags.ads, isFalse);
     expect(flags.sync, isTrue);
     expect(flags.notifications, isFalse);
   });
 
-  test('Firebase services remain available as an explicit future opt-in', () {
+  test('Firebase opt-in does not enable unsupported hosted ads', () {
     final flags = MigrationFlags.fromRuntime(
         firebaseEnabled: true, localDevelopment: false);
     expect(flags.auth, isTrue);
     expect(flags.config, isTrue);
-    expect(flags.ads, isTrue);
+    expect(flags.ads, isFalse);
     expect(flags.sync, isTrue);
     expect(flags.notifications, isTrue);
   });
