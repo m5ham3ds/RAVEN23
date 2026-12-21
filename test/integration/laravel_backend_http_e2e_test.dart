@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:raven23/core/cache/http_cache.dart';
@@ -45,7 +47,8 @@ void main() {
   test(
     'real Flutter HTTP client completes Laravel register, login, profile, device and Recently Watched v2 ACK',
     () async {
-      const configuredUrl = String.fromEnvironment('LARAVEL_API_URL');
+      await HttpOverrides.runZoned(() async {
+        const configuredUrl = String.fromEnvironment('LARAVEL_API_URL');
       expect(
         configuredUrl,
         isNotEmpty,
@@ -168,6 +171,7 @@ void main() {
       expect(tokenStore.value, isNull);
       final signedOutProfile = await repository.profile();
       expect(signedOutProfile, isA<Err<AppUser>>());
+      }, createHttpClient: (_) => HttpClient());
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
