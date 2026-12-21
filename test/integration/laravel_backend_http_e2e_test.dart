@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:raven23/core/cache/http_cache.dart';
@@ -167,4 +168,113 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
+
+  test(
+    'real Flutter HTTP client upgrades the guest account and revokes its old token',
+    () async {
+      const configuredUrl = String.fromEnvironment('LARAVEL_API_URL');
+      expect(configuredUrl, isNotEmpty);
+
+      final preferences = FakeKvStore();
+      final environment = AppEnvironment.resolve(
+        defineUrl: configuredUrl,
+        isDebug: false,
+      );
+      final cache = HttpCache(MemCacheStore());
+      final dio = createLaravelDio(
+        environment,
+        httpCache: cache,
+        debugLogging: false,
+      );
+      final tokenStore = _MemoryTokenStore();
+      final deviceId = 'dfd9f4db-1d3e-4f7a-a0e0-7c9f6b8d6a42';
+      final repository = AuthRepository(
+        LaravelApi(dio),
+        deviceFields: () async => <String, Object>{
+          'device_id': deviceId,
+          'device_name': 'RAVEN23 Guest Upgrade CI',
+          'platform': 'android',
+        },
+      );
+      final session = SessionViewModel(
+        repository: repository,
+        tokens: tokenStore,
+        preferences: preferences,
+        cache: cache,
+        google: _NoopGoogleIdentity(),
+      );
+      dio.interceptors.insert(
+        0,
+        AuthInterceptor(
+          session,
+          environment.laravelApiUrl,
+          apiUrlProvider: () => dio.options.baseUrl,
+        ),
+      );
+      final staleTokenClient = Dio(
+        BaseOptions(baseUrl: environment.laravelApiUrl),
+      );
+
+      addTearDown(() async {
+        session.dispose();
+        dio.close(force: true);
+        staleTokenClient.close(force: true);
+        await cache.close();
+      });
+
+      await session.enterGuest();
+      await session.ensureGuestAccount();
+      final guestToken = tokenStore.value;
+      expect(guestToken, isNotEmpty);
+      final guestIdentity = session.accountId.value;
+      expect(guestIdentity, startsWith('guest:'));
+      final guestId = int.parse(guestIdentity!.substring('guest:'.length));
+
+      final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+      final username = 'gci_${suffix.substring(suffix.length - 12)}';
+      final upgradedResult = await session.signUp(
+        RegisterRequest(
+          name: 'RAVEN23 Guest Upgrade CI',
+          email: 'raven23-guest-ci-$suffix@example.test',
+          username: username,
+          password: 'Raven23-Guest-CI-Password-42!',
+        ),
+      );
+      final upgraded = upgradedResult.when(
+        ok: (value) => value,
+        err: (failure) => fail('Laravel guest upgrade failed: $failure'),
+      );
+
+      // Upgrading the guest must preserve its user ID but rotate its token.
+      expect(upgraded.user.id, guestId);
+      expect(session.ownerId.value, 'user:$guestId');
+      expect(session.accountId.value, 'user:$guestId');
+      expect(tokenStore.value, isNotEmpty);
+      expect(tokenStore.value, isNot(guestToken));
+
+      final profile = await repository.profile();
+      final currentUser = profile.when(
+        ok: (value) => value,
+        err: (failure) => fail('Upgraded account profile failed: $failure'),
+      );
+      expect(currentUser.id, guestId);
+      expect(currentUser.username, username);
+
+      final staleGuestResponse = await staleTokenClient.get<Object?>(
+        'user/profile',
+        options: Options(
+          headers: <String, String>{
+            Headers.authorizationHeader: 'Bearer $guestToken',
+          },
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      expect(staleGuestResponse.statusCode, 401);
+
+      await session.signOut();
+      expect(tokenStore.value, isNull);
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
 }
