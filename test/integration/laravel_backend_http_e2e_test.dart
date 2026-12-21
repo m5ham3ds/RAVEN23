@@ -264,7 +264,7 @@ void main() {
         'user/profile',
         options: Options(
           headers: <String, String>{
-            Headers.authorizationHeader: 'Bearer $guestToken',
+            'Authorization': 'Bearer $guestToken',
           },
           validateStatus: (status) => status != null && status < 500,
         ),
