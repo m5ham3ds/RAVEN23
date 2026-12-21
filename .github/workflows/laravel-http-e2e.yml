@@ -66,7 +66,11 @@ jobs:
 
       - name: Create a per-run Laravel encryption key
         shell: bash
-        run: echo "APP_KEY=base64:$(php -r 'echo base64_encode(random_bytes(32));')" >> "$GITHUB_ENV"
+        run: |
+          set -euo pipefail
+          app_key="base64:$(php -r 'echo base64_encode(random_bytes(32));')"
+          echo "::add-mask::$app_key"
+          echo "APP_KEY=$app_key" >> "$GITHUB_ENV"
 
       - name: Check out the current public Backend main
         shell: bash
