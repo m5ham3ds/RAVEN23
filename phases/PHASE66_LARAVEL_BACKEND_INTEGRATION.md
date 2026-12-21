@@ -1,0 +1,70 @@
+# PHASE66 — Laravel Backend client integration and account journeys
+
+**Status:** IN_PROGRESS  
+**Opened:** 21 December 2026  
+**Repositories:** m5ham3ds/RAVEN23 and m5ham3ds/RAVEN23-BACKEND  
+**Branch policy:** main only; no additional branches.
+
+## 1. Owner authorization and rules
+
+The owner explicitly authorized direct read, audit and modification of the primary RAVEN23 repository for integration with RAVEN23-BACKEND. Backend decision D-061 records the reopening and supersedes D-054 only within repository-access scope. Work is performed directly on `main` in both repositories.
+
+All `phases` rules remain applicable. No unrelated player, offline/download, subtitle, source-order, Manga, Home or navigation behavior is changed without a direct integration need and focused regression evidence. Laravel is authoritative for new account/session flows. Google Sign-In uses a Google ID token exchanged through `POST /api/v1/auth/google`; it is independent of Firebase Authentication. Legacy Firebase accounts remain gated by App Phase65C and Backend Phase12A; no email-only account match or local owner-data deletion is permitted.
+
+## 2. Baselines and CI
+
+- App before Phase66 fixes: `69129e97862af2bc1b6255d960acd300926079c3`.
+- App source after fixes and test import correction: `2639d79dc21345cf6b9ec2d1f75b0d00d61182f5`.
+- App CI #384 passed completely on the pre-fix baseline, including ARM64 APK build and artifact/ABI audit.
+- App CI #385 was cancelled by GitHub after the next main push; it is not a test failure.
+- App CI #386 passed formatter, Flutter analyze and focused Flutter tests (including new regression tests); it was running the focused Android ABI/offline tests at this report refresh. The current docs commit triggers a fresh full validation run on the latest main head.
+- Backend API manifest SHA `9a71792808e21634f4c4cb115ce9fbda1c1e09d6` contains 42 route/method/auth records. Backend Phase16 includes the source audit and reports.
+- Backend head `5fe45c8afa60a67ca9fca4b5ac34bfcbb688fd8a`: Docker #880, Security #626, Auth #502 and Pint #624 all SUCCESS. Later backend docs head and its current runs are tracked in Backend STATUS.
+
+## 3. Existing functionality verified by source audit
+
+The app already has Laravel API/repository/session paths for:
+- Create account using email/password.
+- Login using email/password.
+- Google Sign-In (Google ID token to Laravel).
+- Guest account and conversion/merge hooks.
+- Secure token storage, session restore, logout and expiration handling.
+- Profile retrieval/update, username check, change-email/password and account deletion.
+- Forgot-password request and selected supported sync operations.
+
+Backend has matching routes for the above, plus reset-password, email verification and Sanctum device-session list/revoke routes. Source-level route compatibility and mocked tests do not prove live server E2E.
+
+## 4. Phase66 code changes
+
+Direct app commits:
+- `221a9a8a556d9bea99184be2d48ab0b2e2a7d971`
+- `2639d79dc21345cf6b9ec2d1f75b0d00d61182f5`
+
+Files changed:
+1. `lib/core/config/migration_flags.dart` — clarified default Laravel mode and unsupported feature boundaries.
+2. `lib/services/hosted_ads_repository.dart` — added `disable()` to clear the Laravel ads client, fetcher and cache.
+3. `lib/main.dart` — configures Hosted Ads only when the ads feature is enabled; otherwise disables its loader. Does not alter unrelated network banners.
+4. `lib/screens/user/password_change.dart` — minimum new password length changed from 7 to 8, matching Laravel validation.
+5. `test/data/ads_repository_test.dart` — regression verifies disabled Hosted Ads return no campaigns, make no HTTP request and disable telemetry. Includes the BannerAd import.
+6. `test/presentation/auth_screens_test.dart` — regression verifies a seven-character new password is rejected before a request reaches Laravel.
+7. `.github/workflows/android-ci.yml` — adds the ads repository regression test to the focused Flutter suite.
+
+## 5. Confirmed gaps and ordered follow-up work
+
+- **66A — API route/payload reconciliation:** Backend manifest has 42 records. Continue comparing actual DTO, HTTP/auth mode, success/error envelope and cache behavior per Flutter consumer.
+- **66B — core account flows:** existing email/password, Google OAuth, guest, restore/logout, profile and delete methods have source and mocked-contract coverage. Complete the current full CI run and address any failures.
+- **66C — unsupported hosted ads:** implementation now disables the loader itself when the feature flag is false; regression test checks no HTTP call. Keep ad API off until Backend routes exist.
+- **66D — recovery and email verification:** Backend request/consume endpoints exist. Real mail is fail-closed and Flutter has no complete receive/deep-link/reset/verify flow. Define and test the app-link/action URL contract before implementing token navigation. Do not enable a mail provider.
+- **66E — account device sessions:** Backend lists and revokes Sanctum device tokens; Flutter lacks full device-management UI. Implement owner-scoped listing, revoke-one and revoke-all; revoke-all also invalidates the current token, so the app must clear its local session.
+- **66F — sync E2E:** verify actual bookmarks/recently-watched/playlists/preferences payloads against Backend contracts without weakening local owner/journal/ACK safeguards.
+- **66G — live Android E2E:** requires an approved disposable Backend staging URL and synthetic accounts. No physical-device live call can be claimed before that exists.
+
+## 6. Boundaries
+
+No external mail/Push/payment/hosting provider is selected or enabled. No secrets, OAuth/Firebase console changes, production accounts, production database, destructive migration, owner re-key, staging provisioning, deployment, DNS or cutover performed. The default Android emulator host `10.0.2.2` is not a physical-phone endpoint.
+
+## 7. Change log and acceptance
+
+- 21 Dec: app source commits `221a9a8` and `2639d79` applied.
+- 21 Dec: pre-fix CI #384 succeeded; #386 is the current validation for Phase66 code and this docs update starts a fresh run.
+- A subphase is accepted only after its own relevant CI and, where required, disposable staging/device evidence. Phase66 remains IN_PROGRESS; no production-readiness claim.
