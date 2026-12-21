@@ -1,18 +1,15 @@
 # CURRENT PROJECT STATUS — UPDATED 2026-12-21
 
 **Repository:** `m5ham3ds/RAVEN23`  
-**Current app main source:** `2639d79dc21345cf6b9ec2d1f75b0d00d61182f5`. Phase66 changes were committed directly to `main`; no new branch was created.
-**Previous complete build gate:** App CI #384 passed on `69129e97862af2bc1b6255d960acd300926079c3`, including Flutter format/analyze/tests, Android ABI/offline tests, ARM64 APK build, APK size/ABI audit and artifact upload. That SHA predates the Phase66 code fixes.
-**Current validation:** App CI #384 passed completely on the pre-fix SHA `69129e9`. CI #385 was cancelled after the next source commit. CI #386 was cancelled by the Phase66 docs push `5442a2f`; #387 was cancelled by the subsequent docs correction `feceee0`. These were workflow cancellations caused by newer pushes, not failed tests. Latest CI #388 on `feceee0` passed Flutter setup, formatting and analysis plus focused Flutter tests, and was at Gradle Wrapper generation at last poll. The app source remains `2639d79`; docs pushes also trigger Android CI, so no further docs push will be made during the next validation run.
-
-**Backend source:** `m5ham3ds/RAVEN23-BACKEND` last fully CI-verified code SHA `013448688e3816d3edc4dd3f7f0836942e4a99d7`; later docs heads and Phase16 CI are recorded in the Backend repository.
-**Current integration track:** PHASE66 — Laravel Backend client integration and account journeys. Existing app flows cover Laravel email/password registration/login, Google OAuth, guest accounts, session restore/logout, profile and account actions. Google OAuth is distinct from Firebase.
-**Confirmed Phase66 fixes:** Hosted Ads loader is now disabled unless the feature is explicitly enabled; change-password minimum is aligned to the Backend's 8-character rule.
-**Remaining integration gaps:** reset/verify deep-link UX and live email delivery; account-device session list/revoke UI; live Google/Android-to-Backend and physical-device E2E require an approved disposable staging URL. Mail delivery remains disabled.
-**Protected scopes left untouched:** player/offline/download/DCIM, source order, subtitles, Manga/Mihon, Home/navigation.
-**Branches:** `main` only in both repositories.
+**Current app main source:** `56cd9e73196258739a6b8a20d964e825e60adda1`. The latest Phase66 client/sync changes are committed directly to `main`; no extra branch exists.  
+**Latest complete Android build gate:** [CI #402 — SUCCESS](https://github.com/m5ham3ds/RAVEN23/actions/runs/50723690316); all 33 steps passed, including Flutter format/analyze, 76 focused Flutter test files (571 passed), Android ABI/offline contract tests (25 passed), ARM64 release-flavor APK, size/ABI audit and diagnostic uploads.  
+**APK evidence:** 45.04 MiB / 47,223,129 bytes; package `com.m5ham3ds.raven23`; `arm64-v8a` only; OAuth signer SHA-1 matched. Artifact ID `17405104699`.  
+**Current integration track:** PHASE66 — Laravel Backend client integration. 66D action links and 66E signed-in device sessions have automated acceptance; 66F Recently Watched v2 and sync-contract regression coverage passed #402. This proves automated code/contract/build gates, not live server use.  
+**Backend reference head:** `9d2465560ac861458f9ed3bebdb176559e2378a6`; current Backend code remains the previously verified source `013448688e3816d3edc4dd3f7f0836942e4a99d7`; later Backend main commits in this period are documentation-only.  
+**Remaining integration gaps:** 66G disposable Staging and physical-device E2E; live Google OAuth; external mail delivery (disabled); Firebase legacy exchange/identity policy; account-wide vs per-device language/timezone policy for the unused preferences route.  
+**Protected scopes left untouched:** player/offline/download/DCIM, source order, subtitles, quality policy, Manga/Mihon, Home/navigation.  
+**Branches:** `main` only in both repositories.  
 **Phase documents:** [PHASE66](PHASE66_LARAVEL_BACKEND_INTEGRATION.md) and [PHASE66 report](reports/PHASE66-REPORT-2026-12-21.md).
-
 ---
 
 ## New owner direction — PHASE65 (2026-12-06)

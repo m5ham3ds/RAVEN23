@@ -55,10 +55,10 @@ Files changed:
 - **66A — API route/payload reconciliation:** Backend manifest has 42 records. Continue comparing actual DTO, HTTP/auth mode, success/error envelope and cache behavior per Flutter consumer.
 - **66B — core account flows:** existing email/password, Google OAuth, guest, restore/logout, profile and delete methods have source and mocked-contract coverage. Complete the current full CI run and address any failures.
 - **66C — unsupported hosted ads:** implementation now disables the loader itself when the feature flag is false; regression test checks no HTTP call. Keep ad API off until Backend routes exist.
-- **66D — recovery and email verification:** Backend request/consume endpoints exist and the app can request a password-reset email, but the app still lacks complete `/auth/action` deep-link reception, token verification, reset completion and resend-verification UX. Implement and test these app flows next. Real mail remains fail-closed; do not enable a provider.
+- **66D — recovery and email verification:** ACCEPTED at automated client/build level by App CI #396. The strict HTTPS action-link parser, reset-password screen, email-verification consumer and authenticated resend wrapper are implemented. External mail remains fail-closed; mailbox delivery and real link delivery/opening are not accepted.
 - **66E — account device sessions:** ACCEPTED by App CI #394 on App main `a9e9a5a`. The account settings page lists active Sanctum sessions, supports confirmed revoke-one and revoke-all actions, maps Laravel `device_name`/`created_at`, and clears the local session when the current token or all tokens are revoked. Repository tests cover bearer auth, current-owner scoping and stale-owner rejection; widget tests cover rendering. Live phone-to-staging acceptance remains under 66G.
-- **66F — sync E2E:** verify actual bookmarks/recently-watched/playlists/preferences payloads against Backend contracts without weakening local owner/journal/ACK safeguards.
-- **66G — live Android E2E:** requires an approved disposable Backend staging URL and synthetic accounts. No physical-device live call can be claimed before that exists.
+- **66F — sync contract verification:** ACCEPTED at automated client/contract level by App CI #402. Recently Watched now uses the Backend v2 device-bound snapshot/page/ACK contract; the cursor advances only after server ACK, pending uploads follow full-snapshot acknowledgement, and tombstone timestamp ties follow server precedence. Bookmark/Playlist/Wellness and owner-transfer regression suites are included in the focused CI set. No live cross-device or Backend Staging E2E is claimed.
+- **66G — live Android E2E:** WAITING_EXTERNAL. Requires an approved disposable non-production Backend URL and synthetic accounts. No physical-device live call has been made.
 
 ## 6. Boundaries
 
@@ -90,3 +90,50 @@ The widget test required three corrections: initialize mock SharedPreferences be
 **Accepted scope:** account device-list UI, revoke-one, revoke-all, current-session clearing, Laravel response field mapping, no-store policy, owner-scoped request metadata, and stale-owner/bearer regression tests.
 
 **Still open:** complete recovery/verification action-link UX, real external email (disabled by design), live Google Android E2E, Firebase exchange decision, sync multi-device E2E and disposable staging/physical-phone verification. Phase66 remains IN_PROGRESS; do not call the app/backend production-ready.
+
+
+
+## 9. 66D / 66F automated acceptance addendum — 21 December 2026
+
+**Current app validation SHA:** `56cd9e73196258739a6b8a20d964e825e60adda1` on `main`.  
+**Android CI #402:** SUCCESS — all 33 steps completed successfully. [Workflow #402](https://github.com/m5ham3ds/RAVEN23/actions/runs/50723690316)
+
+### 66D — reset and email-verification action links
+
+- The app's strict `https://flix.quest/auth/action` parser, reset-password flow, email-verification consumption, resend wrapper and Android App Link registration are present at app commit `b001c8094581fa254af9046f10cf140aa6bd331c`.
+- Android CI #396 passed completely on that commit. This is code/build/contract acceptance only. Outbound email remains fail-closed in Backend (`RAVEN23_AUTH_MAIL_ENABLED=false`); no live delivery or delivery of links through a mailbox is accepted.
+
+### 66F — cross-repository sync contract verification
+
+**ACCEPTED — automated client/contract and Android build gates.** The app now uses the Backend's Recently Watched v2 contract instead of legacy v1 payloads:
+
+- Requests are device-bound through the existing persistent `DeviceIdentity` injected into Laravel authentication.
+- The client reads a stable, paginated v2 snapshot, validates snapshot ID/revision/server time across pages, and applies every page to both local stores before sending `POST /api/v1/sync/recently-watched/ack`.
+- The local cursor advances only after the server confirms the exact ACK revision. A first-device/full-recovery pull is read-only; pending local rows are replayed after the snapshot has been applied and acknowledged.
+- The client does not downgrade to v1 if the server reports `device_identity_required`. Unacknowledged local writes remain pending, and in-flight edits are not marked synced.
+- Local conflict merging compares effective timestamps (`max(updated_at_utc, deleted_at_utc)`) and lets the server win ties, matching Laravel tombstone precedence.
+- Guest-remap and legacy-owner-transfer fixtures now exercise v2 snapshot/ACK/replay semantics. Android CI explicitly includes Recently Watched, Bookmark Sync, Wellness repository/engine and owner-transfer suites.
+
+**CI evidence on `56cd9e73196258739a6b8a20d964e825e60adda1`:**
+
+- 76 focused Flutter test files; 571 tests passed.
+- Flutter formatting and analysis succeeded.
+- 25 Android JVM contract cases passed: 22 offline-download/Media3 and 3 Mihon ABI cases; zero failures, errors or skipped tests.
+- Release-flavor ARM64 APK built successfully. APK audit: 45.04 MiB (47,223,129 bytes), package `com.m5ham3ds.raven23`, native ABI `arm64-v8a` only. Google OAuth signing SHA-1 matched the configured metadata.
+- APK artifact ID: `17405104699`. This is a CI build artifact, not a physical-device or live-server acceptance result.
+
+### Explicitly not accepted by 66F
+
+- No live Android-to-Backend request, cross-device round trip, staging call or real user account was used. Those remain under 66G and require a disposable non-production Backend target plus synthetic accounts.
+- The Backend `sync/preferences` route has no current Flutter consumer. No account-wide language/timezone policy was inferred; this remains a product decision.
+- Bookmark, Playlist and Wellness sources were contract-reviewed; their existing tests are now in the focused CI set. This does not make all Phase16 work complete.
+
+### Failure diagnosis and repairs before #402
+
+- CI #400 stopped at Flutter Analyze because the new test awaited Dio's synchronous `close()`; the await expressions were removed in `ac5b64b`.
+- CI #401 then exposed four fixture/assertion failures: one cursor-page test incorrectly expected empty upload arrays instead of omitted keys, and three owner-transfer tests still supplied legacy Recently Watched v1 responses without v2 ACKs.
+- Those fixtures now provide device identity, read-only full snapshots, ACK responses and separate replay/upload acknowledgements; the cursor-page assertion checks that upload keys are absent. The resulting #402 run passed all steps.
+
+**Protected-scope impact:** no player, offline/download, subtitle, source-priority, quality, Manga/Mihon, Home or navigation behavior was intentionally changed. Changes were limited to Recently Watched sync transport/repository/engine, related sync and owner-transfer tests, and the Android CI focused-test inventory.
+
+**Disposition:** 66D and 66F are accepted at the automated client/build level. Phase66 remains `IN_PROGRESS`; 66G live staging/physical-device acceptance and external identity/mail decisions remain open. No Backend PHP, route, schema, migration, database, provider, secret, deployment or production data was changed.

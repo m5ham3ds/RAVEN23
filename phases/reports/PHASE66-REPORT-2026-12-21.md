@@ -1,9 +1,9 @@
 # PHASE66 Report — Laravel Backend client integration
 
 **Date:** 21 December 2026  
-**App current main at report creation:** `2639d79dc21345cf6b9ec2d1f75b0d00d61182f5`  
+**App main at original report creation:** `2639d79dc21345cf6b9ec2d1f75b0d00d61182f5`  
 **Backend API manifest:** `9a71792808e21634f4c4cb115ce9fbda1c1e09d6` (42 route/method/auth records)  
-**State:** implementation commits are in main; complete current-head CI and live E2E remain open.
+**State at original report creation:** implementation commits were in main; complete current-head CI and live E2E remained open. See the following addenda for later verified CI results.
 
 ## 1. Work performed
 
@@ -76,3 +76,32 @@ App main validation head: `a9e9a5ae68322ac066a6b0dae8bf2132d29d4afb`.
 Next: implement `/auth/action` routing plus reset-password completion, email-verification confirmation and resend UX against existing Backend contract. Keep external mail disabled. Then continue sync route-by-route E2E and obtain a disposable staging target for phone validation.
 
 Phase66 remains IN_PROGRESS, not production-ready.
+
+
+
+## Addendum — 66D / 66F app sync acceptance — 21 December 2026
+
+**Current app main:** `56cd9e73196258739a6b8a20d964e825e60adda1`.  
+**Full validation:** [Android CI #402 — SUCCESS](https://github.com/m5ham3ds/RAVEN23/actions/runs/50723690316), 33/33 workflow steps.
+
+### Implemented and verified
+
+- App 66D action-link integration: strict HTTPS action-link parsing, Android App Link registration, reset-password completion with confirmation, email-verification consumption and resend wrapper. CI #396 had already accepted this client slice; email delivery remains disabled/fail-closed in Backend.
+- App 66F Recently Watched v2: stable paginated snapshot validation, device-bound owner context, local application before ACK, server ACK before cursor advancement, read-only initial/full pull followed by pending-write replay, no v1 downgrade on identity errors, and retention-safe pending writes.
+- Conflict merging follows Backend effective-timestamp/tombstone precedence, including server-wins timestamp ties.
+- Owner-transfer fixtures now test v2 full snapshot + ACK + replay; Android CI explicitly runs Bookmark Sync, Wellness repository/engine and existing playlist/owner-transfer coverage.
+
+### #402 evidence
+
+- 76 focused Flutter test files / 571 tests passed; formatting and Flutter analysis passed.
+- Android JVM contract tests: 25 passed (22 Media3/offline-download, 3 Mihon ABI), 0 failed/errors/skipped.
+- ARM64 release-flavor APK built and audited: 45.04 MiB (47,223,129 bytes), application ID `com.m5ham3ds.raven23`, native ABI `arm64-v8a` only. Google OAuth signing SHA-1 matched its metadata.
+- APK artifact `RAVEN23-apk`, artifact ID `17405104699`; build report/diagnostics artifact ID `17406206058`.
+
+### Failed attempts and corrective evidence
+
+- CI #400: Analyze failed because the new test awaited the synchronous `Dio.close()` method. Corrected in app test commit `ac5b64b`.
+- CI #401: Analyze passed; four focused tests failed. One cursor-page assertion incorrectly expected absent upload arrays to be empty lists; three owner-transfer fixtures still supplied v1 responses and lacked v2 ACKs.
+- App commit `56cd9e7` corrected the fixtures/assertion, supplied persistent `DeviceIdentity` fields to the test auth harness, and added existing Bookmark/Wellness suites to focused Android CI. #402 passed on this commit.
+
+**Limitations:** these are automated client-contract and build results, not live server, real cross-device, Staging or physical-phone tests. No real email delivery, Google live OAuth, Firebase identity exchange, production database or production account was used. Preferences still has no Flutter consumer pending a clear per-device vs account-wide language/timezone decision. Phase66 remains IN_PROGRESS; 66G remains open.
