@@ -2448,5 +2448,14 @@
   "manga_reader_tap_zones": "Zonas táctiles",
   "manga_reader_tap_zones_hint": "Modo paginado: toca el borde izquierdo o derecho para cambiar de página. Webtoon: toca arriba o abajo para desplazarte y el centro para mostrar los controles.",
   "search_sources": "Buscar fuentes",
-  "cache_clearing_failed": "No se pudo borrar la caché. Inténtalo de nuevo."
+  "cache_clearing_failed": "No se pudo borrar la caché. Inténtalo de nuevo.",
+  "account_devices_title": "Dispositivos con sesión iniciada",
+  "account_devices_description": "Revisa los dispositivos con una sesión activa en tu cuenta.",
+  "account_devices_empty": "No hay sesiones activas en ningún dispositivo.",
+  "account_devices_sign_out_all": "Cerrar sesión en todos los dispositivos",
+  "account_devices_sign_out_all_description": "Esto finalizará todas las sesiones, incluida la de este dispositivo.",
+  "account_devices_revoke_title": "¿Cerrar sesión en este dispositivo?",
+  "account_devices_revoke_message": "Este dispositivo tendrá que iniciar sesión de nuevo para acceder a tu cuenta.",
+  "account_devices_revoke_all_title": "¿Cerrar sesión en todas partes?",
+  "account_devices_revoke_all_message": "Se cerrará la sesión en todos los dispositivos, incluido este."
 }

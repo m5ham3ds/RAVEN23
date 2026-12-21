@@ -2462,5 +2462,14 @@
   "offline_downloaded_episodes": "Episodes downloaded on this device",
   "offline_no_downloaded_episodes": "No completed downloads for this season",
   "delete_download": "Delete download",
-  "confirm_delete_download": "Are you sure you want to delete this downloaded video?"
+  "confirm_delete_download": "Are you sure you want to delete this downloaded video?",
+  "account_devices_title": "Signed-in devices",
+  "account_devices_description": "Review the devices with an active session on your account.",
+  "account_devices_empty": "No active device sessions.",
+  "account_devices_sign_out_all": "Sign out on all devices",
+  "account_devices_sign_out_all_description": "This will end every session, including this device.",
+  "account_devices_revoke_title": "Sign out this device?",
+  "account_devices_revoke_message": "This device will need to sign in again to access your account.",
+  "account_devices_revoke_all_title": "Sign out everywhere?",
+  "account_devices_revoke_all_message": "All signed-in devices, including this one, will be signed out."
 }

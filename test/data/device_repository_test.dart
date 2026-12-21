@@ -1,6 +1,7 @@
 import 'package:raven23/core/cache/cache_policy.dart';
 import 'package:raven23/core/error/result.dart';
 import 'package:raven23/data/models/auth_requests.dart';
+import 'package:raven23/data/models/signed_in_device.dart';
 import 'package:raven23/data/repositories/device_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../support/session_harness.dart';
@@ -31,6 +32,7 @@ void main() {
         {'fcm_token': 'fcm-token', 'platform': 'tv', 'app_version': '4.3.0'});
     expect(request.extra['cachePolicy'], CachePolicy.noStore);
   });
+
   test(
       'queued registration for a previous owner cannot use the current account',
       () async {
@@ -42,5 +44,98 @@ void main() {
             .register('token', 'android', '4.3.0', owner: 'user:7'),
         isA<Err<void>>());
     expect(h.adapter.requests.length, 1);
+  });
+
+  test('lists and maps Laravel-owned device sessions for the active owner',
+      () async {
+    h.adapter.enqueueJson(authFixture(id: 7));
+    await h.session.signIn(
+        const LoginRequest(email: 'a@example.com', password: 'password'));
+    h.adapter.enqueueJson({
+      'success': true,
+      'devices': [
+        {
+          'id': 21,
+          'device_id': 'phone-installation-id',
+          'device_name': 'Honor X9c',
+          'platform': 'android',
+          'created_at': '2026-12-20T10:00:00Z',
+          'last_used_at': '2026-12-21T01:30:00Z',
+          'expires_at': null,
+          'current': true,
+        }
+      ],
+    });
+
+    final result = await DeviceRepository(h.dio)
+        .listSignedInDevices(owner: 'user:7');
+
+    expect(result, isA<Ok<List<SignedInDevice>>>());
+    final devices = (result as Ok<List<SignedInDevice>>).value;
+    expect(devices, hasLength(1));
+    expect(devices.single.id, 21);
+    expect(devices.single.name, 'Honor X9c');
+    expect(devices.single.platform, 'android');
+    expect(devices.single.signedInAt, DateTime.parse('2026-12-20T10:00:00Z'));
+    expect(devices.single.lastUsedAt, DateTime.parse('2026-12-21T01:30:00Z'));
+    expect(devices.single.current, isTrue);
+
+    final request = h.adapter.requests.last;
+    expect(request.method, 'GET');
+    expect(request.uri.path, '/api/v1/user/devices');
+    expect(request.headers['Authorization'], 'Bearer 7|sanitized-test-token');
+    expect(request.extra['sessionOwner'], 'user:7');
+    expect(request.extra['cachePolicy'], CachePolicy.noStore);
+  });
+
+  test('revokes one session using the authenticated owner-scoped route',
+      () async {
+    h.adapter.enqueueJson(authFixture(id: 7));
+    await h.session.signIn(
+        const LoginRequest(email: 'a@example.com', password: 'password'));
+    h.adapter.enqueueJson({'success': true, 'message': 'Device session revoked.'});
+
+    expect(
+      await DeviceRepository(h.dio).revokeSession(21, owner: 'user:7'),
+      isA<Ok<void>>(),
+    );
+    final request = h.adapter.requests.last;
+    expect(request.method, 'DELETE');
+    expect(request.uri.path, '/api/v1/user/devices/21');
+    expect(request.headers['Authorization'], 'Bearer 7|sanitized-test-token');
+    expect(request.extra['sessionOwner'], 'user:7');
+    expect(request.extra['cachePolicy'], CachePolicy.noStore);
+  });
+
+  test('revokes all sessions through the account-owned endpoint', () async {
+    h.adapter.enqueueJson(authFixture(id: 7));
+    await h.session.signIn(
+        const LoginRequest(email: 'a@example.com', password: 'password'));
+    h.adapter.enqueueJson({
+      'success': true,
+      'revoked_count': 2,
+      'message': 'All device sessions have been revoked.',
+    });
+
+    expect(
+      await DeviceRepository(h.dio).revokeAllSessions(owner: 'user:7'),
+      isA<Ok<void>>(),
+    );
+    final request = h.adapter.requests.last;
+    expect(request.method, 'DELETE');
+    expect(request.uri.path, '/api/v1/user/devices');
+    expect(request.extra['sessionOwner'], 'user:7');
+    expect(request.extra['cachePolicy'], CachePolicy.noStore);
+  });
+
+  test('malformed device list is returned as a typed failure', () async {
+    h.adapter.enqueueJson(authFixture(id: 7));
+    await h.session.signIn(
+        const LoginRequest(email: 'a@example.com', password: 'password'));
+    h.adapter.enqueueJson({'success': true, 'devices': 'not-a-list'});
+
+    final result = await DeviceRepository(h.dio)
+        .listSignedInDevices(owner: 'user:7');
+    expect(result, isA<Err<List<SignedInDevice>>>());
   });
 }

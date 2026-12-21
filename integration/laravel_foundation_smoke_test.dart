@@ -10,7 +10,7 @@ import '../test/support/fakes.dart';
 
 /// Explicit invocation only; the ordinary test suite never depends on a server.
 void main() {
-  test('F0 clients read live Laravel contracts and revalidate bootstrap',
+  test('live Laravel health, catalog and authenticated profile contracts',
       () async {
     const url = String.fromEnvironment('LARAVEL_SMOKE_URL');
     if (url.isEmpty) {
@@ -24,44 +24,45 @@ void main() {
     );
     addTearDown(injector.dispose);
     final client = injector.laravelDio;
-    final bootstrap =
-        await client.get<Map<String, dynamic>>('config/bootstrap');
-    expect(bootstrap.data!['success'], isTrue);
-    final data = bootstrap.data!['data'] as Map<String, dynamic>;
-    expect(
-        data.keys,
-        containsAll([
-          'features',
-          'branding',
-          'updates',
-          'network',
-          'ads',
-          'banners',
-          'occasional_theme'
-        ]));
-    final etag = bootstrap.headers.value('etag');
-    expect(etag, isNotNull);
-    final conditional = await client.get<Object>(
-      'config/bootstrap',
+
+    final health = await client.get<Map<String, dynamic>>(
+      'health',
       options: Options(
-        headers: {'If-None-Match': etag},
-        extra: {'cachePolicy': CachePolicy.noStore},
-        validateStatus: (status) => status == 304,
+        extra: {
+          'authRequired': false,
+          'cachePolicy': CachePolicy.noStore,
+        },
       ),
     );
-    expect(conditional.statusCode, 304);
-    final cachedBootstrap = await client.get<Map<String, dynamic>>('config/bootstrap');
-    expect(cachedBootstrap.statusCode, 200);
-    expect(cachedBootstrap.data, bootstrap.data);
-    expect(cachedBootstrap.extra['cache'], 'revalidated');
-    final ads = await client.get<Map<String, dynamic>>('ads');
-    expect(ads.data!['success'], isTrue);
-    expect(ads.data!['ads'], isA<List>());
-    final messages = await client.get<Map<String, dynamic>>('messages/active');
-    expect(messages.data!['success'], isTrue);
-    expect(messages.data!['messages'], isA<List>());
+    expect(health.data?['success'], isTrue);
+    expect(health.data?['service'], 'raven23-api');
+    expect(health.data?['version'], '1');
+    expect(health.data?['database'], 'connected');
+    expect(health.data?['schema'], 'ready');
+
+    final catalog = await client.get<Map<String, dynamic>>(
+      'billing/plans',
+      options: Options(
+        extra: {
+          'authRequired': false,
+          'cachePolicy': CachePolicy.noStore,
+        },
+      ),
+    );
+    expect(catalog.data?['success'], isTrue);
+    expect(catalog.data?['purchases_enabled'], isFalse);
+    expect(catalog.data?['plans'], isEmpty);
+
     try {
-      await client.get<Object>('user/profile');
+      await client.get<Object>(
+        'user/profile',
+        options: Options(
+          extra: {
+            'authRequired': true,
+            'cachePolicy': CachePolicy.noStore,
+          },
+        ),
+      );
       fail('Profile must require authentication.');
     } on DioException catch (error) {
       expect(error.response?.statusCode, 401);

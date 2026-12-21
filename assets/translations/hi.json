@@ -2448,5 +2448,14 @@
   "manga_reader_tap_zones": "टच ज़ोन",
   "manga_reader_tap_zones_hint": "पेज मोड: पेज बदलने के लिए बाएँ या दाएँ किनारे पर टैप करें। Webtoon मोड: स्क्रॉल करने के लिए ऊपर या नीचे टैप करें और नियंत्रण दिखाने के लिए बीच में टैप करें।",
   "search_sources": "स्रोत खोजें",
-  "cache_clearing_failed": "कैश साफ़ नहीं हो सका। कृपया पुनः प्रयास करें।"
+  "cache_clearing_failed": "कैश साफ़ नहीं हो सका। कृपया पुनः प्रयास करें।",
+  "account_devices_title": "साइन-इन किए गए डिवाइस",
+  "account_devices_description": "अपने खाते पर सक्रिय सत्र वाले डिवाइस देखें।",
+  "account_devices_empty": "किसी भी डिवाइस पर कोई सक्रिय सत्र नहीं है।",
+  "account_devices_sign_out_all": "सभी डिवाइस से साइन आउट करें",
+  "account_devices_sign_out_all_description": "इस डिवाइस सहित सभी सत्र समाप्त हो जाएंगे।",
+  "account_devices_revoke_title": "इस डिवाइस से साइन आउट करें?",
+  "account_devices_revoke_message": "आपके खाते तक पहुँचने के लिए इस डिवाइस पर फिर से साइन इन करना होगा।",
+  "account_devices_revoke_all_title": "हर जगह से साइन आउट करें?",
+  "account_devices_revoke_all_message": "इस डिवाइस सहित सभी डिवाइस से साइन आउट हो जाएगा।"
 }

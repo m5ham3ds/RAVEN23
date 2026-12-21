@@ -2533,5 +2533,14 @@
   "offline_downloaded_episodes": "الحلقات التي تم تنزيلها على هذا الجهاز",
   "offline_no_downloaded_episodes": "لا توجد حلقات مكتملة التنزيل لهذا الموسم",
   "delete_download": "حذف التنزيل",
-  "confirm_delete_download": "هل أنت متأكد من حذف هذا الفيديو الذي تم تنزيله؟"
+  "confirm_delete_download": "هل أنت متأكد من حذف هذا الفيديو الذي تم تنزيله؟",
+  "account_devices_title": "الأجهزة المسجّل دخولها",
+  "account_devices_description": "راجع الأجهزة التي لديها جلسة نشطة على حسابك.",
+  "account_devices_empty": "لا توجد جلسات نشطة على أي جهاز.",
+  "account_devices_sign_out_all": "تسجيل الخروج من جميع الأجهزة",
+  "account_devices_sign_out_all_description": "سيتم إنهاء جميع الجلسات، بما في ذلك هذا الجهاز.",
+  "account_devices_revoke_title": "تسجيل الخروج من هذا الجهاز؟",
+  "account_devices_revoke_message": "سيحتاج هذا الجهاز إلى تسجيل الدخول مجددًا لاستخدام حسابك.",
+  "account_devices_revoke_all_title": "تسجيل الخروج من كل الأجهزة؟",
+  "account_devices_revoke_all_message": "سيتم تسجيل الخروج من جميع الأجهزة، بما فيها هذا الجهاز."
 }

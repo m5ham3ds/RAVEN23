@@ -15,6 +15,15 @@ class CodegenLoader extends AssetLoader {
   }
 
   static const Map<String, dynamic> _en = {
+    "account_devices_title": "Signed-in devices",
+    "account_devices_description": "Review the devices with an active session on your account.",
+    "account_devices_empty": "No active device sessions.",
+    "account_devices_sign_out_all": "Sign out on all devices",
+    "account_devices_sign_out_all_description": "This will end every session, including this device.",
+    "account_devices_revoke_title": "Sign out this device?",
+    "account_devices_revoke_message": "This device will need to sign in again to access your account.",
+    "account_devices_revoke_all_title": "Sign out everywhere?",
+    "account_devices_revoke_all_message": "All signed-in devices, including this one, will be signed out.",
     "popularity_descending": "Popularity descending",
     "popularity_ascending": "Popularity ascending",
     "average_vote_descending": "Average rating descending",
@@ -2564,6 +2573,15 @@ class CodegenLoader extends AssetLoader {
   };
 
   static const Map<String, dynamic> _hi = {
+    "account_devices_title": "साइन-इन किए गए डिवाइस",
+    "account_devices_description": "अपने खाते पर सक्रिय सत्र वाले डिवाइस देखें।",
+    "account_devices_empty": "किसी भी डिवाइस पर कोई सक्रिय सत्र नहीं है।",
+    "account_devices_sign_out_all": "सभी डिवाइस से साइन आउट करें",
+    "account_devices_sign_out_all_description": "इस डिवाइस सहित सभी सत्र समाप्त हो जाएंगे।",
+    "account_devices_revoke_title": "इस डिवाइस से साइन आउट करें?",
+    "account_devices_revoke_message": "आपके खाते तक पहुँचने के लिए इस डिवाइस पर फिर से साइन इन करना होगा।",
+    "account_devices_revoke_all_title": "हर जगह से साइन आउट करें?",
+    "account_devices_revoke_all_message": "इस डिवाइस सहित सभी डिवाइस से साइन आउट हो जाएगा।",
     "popularity_descending": "लोकप्रियता घटती",
     "popularity_ascending": "लोकप्रियता बढ़ती",
     "average_vote_descending": "औसत रेटिंग घटती",
@@ -5102,6 +5120,15 @@ class CodegenLoader extends AssetLoader {
   };
 
   static const Map<String, dynamic> _es = {
+    "account_devices_title": "Dispositivos con sesión iniciada",
+    "account_devices_description": "Revisa los dispositivos con una sesión activa en tu cuenta.",
+    "account_devices_empty": "No hay sesiones activas en ningún dispositivo.",
+    "account_devices_sign_out_all": "Cerrar sesión en todos los dispositivos",
+    "account_devices_sign_out_all_description": "Esto finalizará todas las sesiones, incluida la de este dispositivo.",
+    "account_devices_revoke_title": "¿Cerrar sesión en este dispositivo?",
+    "account_devices_revoke_message": "Este dispositivo tendrá que iniciar sesión de nuevo para acceder a tu cuenta.",
+    "account_devices_revoke_all_title": "¿Cerrar sesión en todas partes?",
+    "account_devices_revoke_all_message": "Se cerrará la sesión en todos los dispositivos, incluido este.",
     "popularity_descending": "Popularidad descendiente",
     "popularity_ascending": "Popularidad ascendente",
     "average_vote_descending": "Puntuación media descendente",
@@ -7714,6 +7741,15 @@ class CodegenLoader extends AssetLoader {
   };
 
   static const Map<String, dynamic> _ar = {
+    "account_devices_title": "الأجهزة المسجّل دخولها",
+    "account_devices_description": "راجع الأجهزة التي لديها جلسة نشطة على حسابك.",
+    "account_devices_empty": "لا توجد جلسات نشطة على أي جهاز.",
+    "account_devices_sign_out_all": "تسجيل الخروج من جميع الأجهزة",
+    "account_devices_sign_out_all_description": "سيتم إنهاء جميع الجلسات، بما في ذلك هذا الجهاز.",
+    "account_devices_revoke_title": "تسجيل الخروج من هذا الجهاز؟",
+    "account_devices_revoke_message": "سيحتاج هذا الجهاز إلى تسجيل الدخول مجددًا لاستخدام حسابك.",
+    "account_devices_revoke_all_title": "تسجيل الخروج من كل الأجهزة؟",
+    "account_devices_revoke_all_message": "سيتم تسجيل الخروج من جميع الأجهزة، بما فيها هذا الجهاز.",
     "popularity_descending": "ترتيب تنازلي حسب الشعبية",
     "popularity_ascending": "ترتيب تصاعدي حسب الشعبية",
     "average_vote_descending": "ترتيب تنازلي حسب متوسط ​​التقييم",

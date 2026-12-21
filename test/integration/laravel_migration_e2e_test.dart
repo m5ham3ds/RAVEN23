@@ -154,20 +154,15 @@ void main() {
             .sync(owner);
     expect(tvWellness.sessions.length, 451);
 
-    final bootstrap = await anonymous.get<dynamic>('config/bootstrap');
-    expect(bootstrap.data['success'], isTrue);
-    expect(bootstrap.headers.value('etag'), isNotEmpty);
-    final unchanged = await anonymous.get<dynamic>('config/bootstrap',
-        options: Options(
-            headers: {'If-None-Match': bootstrap.headers.value('etag')},
-            validateStatus: (status) => status == 304));
-    expect(unchanged.statusCode, 304);
-    final ads = await anonymous.get<dynamic>('ads');
-    final sameAds = await anonymous.get<dynamic>('ads',
-        options: Options(
-            headers: {'If-None-Match': ads.headers.value('etag')},
-            validateStatus: (status) => status == 304));
-    expect(sameAds.statusCode, 304);
+    final health = await anonymous.get<Map<String, dynamic>>('health');
+    expect(health.data?['success'], isTrue);
+    expect(health.data?['service'], 'raven23-api');
+    expect(health.data?['database'], 'connected');
+    expect(health.data?['schema'], 'ready');
+    final plans = await anonymous.get<Map<String, dynamic>>('billing/plans');
+    expect(plans.data?['success'], isTrue);
+    expect(plans.data?['purchases_enabled'], isFalse);
+    expect(plans.data?['plans'], isEmpty);
 
     final device = DeviceRepository(phone);
     expect(

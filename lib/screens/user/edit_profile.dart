@@ -7,6 +7,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '/screens/user/delete_account.dart';
 import '/screens/user/email_change.dart';
 import '/screens/user/password_change.dart';
+import '/screens/user/signed_in_devices.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -288,6 +289,15 @@ class _ProfileEditState extends State<LaravelProfileEdit> {
         ),
         const SizedBox(height: AppSpace.xxl),
         Divider(color: palette.hairline, height: 1),
+        ListRow(
+          flush: true,
+          icon: PhosphorIcons.devices(),
+          label: tr('account_devices_title'),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const SignedInDevicesScreen()),
+          ),
+        ),
         ListRow(
           flush: true,
           icon: PhosphorIcons.lockKey(),
