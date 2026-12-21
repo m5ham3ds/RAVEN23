@@ -161,6 +161,89 @@ void main() {
       expect((cursor as Map<String, dynamic>)['revision'],
           snapshot.data['snapshot_revision']);
 
+      // A second installation receives its own Sanctum token. The primary
+      // session must be able to revoke only that secondary device.
+      const secondaryDeviceId = '9a2d5c7e-3b41-4d6f-8a20-6c5e4f3b2a10';
+      final secondaryRepository = AuthRepository(
+        LaravelApi(dio),
+        deviceFields: () async => const <String, Object>{
+          'device_id': secondaryDeviceId,
+          'device_name': 'RAVEN23 Secondary E2E',
+          'platform': 'android',
+        },
+      );
+      final secondaryLogin = await secondaryRepository.signIn(
+        LoginRequest(email: email, password: password),
+      );
+      final secondary = secondaryLogin.when(
+        ok: (value) => value,
+        err: (failure) => fail('Secondary device login failed: $failure'),
+      );
+      expect(secondary.user.id, registered.user.id);
+
+      final sessions = await DeviceRepository(dio).listSignedInDevices(
+        owner: owner,
+      );
+      final listedSessions = sessions.when(
+        ok: (value) => value,
+        err: (failure) => fail('Multi-device list failed: $failure'),
+      );
+      final secondaryDevices = listedSessions
+          .where((device) =>
+              device.name == 'RAVEN23 Secondary E2E' && !device.current)
+          .toList();
+      expect(secondaryDevices, hasLength(1));
+      final secondaryDevice = secondaryDevices.single;
+
+      final revokedSecondary = await DeviceRepository(dio).revokeSession(
+        secondaryDevice.id,
+        owner: owner,
+      );
+      expect(revokedSecondary, isA<Ok<void>>());
+
+      final rawTokenClient = Dio(
+        BaseOptions(baseUrl: environment.laravelApiUrl),
+      );
+      addTearDown(() => rawTokenClient.close(force: true));
+      final revokedSecondaryProfile = await rawTokenClient.get<Object?>(
+        'user/profile',
+        options: Options(
+          headers: <String, String>{
+            'Authorization': 'Bearer ${secondary.token}',
+            'Accept': 'application/json',
+          },
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      expect(revokedSecondaryProfile.statusCode, 401);
+
+      // Revoking another device must not revoke the primary account session.
+      final primaryStillAuthenticated = await repository.profile();
+      final stillCurrentUser = primaryStillAuthenticated.when(
+        ok: (value) => value,
+        err: (failure) => fail('Primary session was unexpectedly revoked: $failure'),
+      );
+      expect(stillCurrentUser.id, registered.user.id);
+
+      // Revoke-all removes every token. Confirm the previously active primary
+      // token is rejected by Laravel, then clear the local app session.
+      final primaryToken = tokenStore.value!;
+      final revokedAll = await DeviceRepository(dio).revokeAllSessions(
+        owner: owner,
+      );
+      expect(revokedAll, isA<Ok<void>>());
+      final revokedPrimaryProfile = await rawTokenClient.get<Object?>(
+        'user/profile',
+        options: Options(
+          headers: <String, String>{
+            'Authorization': 'Bearer $primaryToken',
+            'Accept': 'application/json',
+          },
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      expect(revokedPrimaryProfile.statusCode, 401);
+
       await session.signOut();
       expect(tokenStore.value, isNull);
       final signedOutProfile = await repository.profile();
