@@ -49,6 +49,28 @@ class SyncTransport {
     }
   }
 
+  /// ACK is a control-plane request: unlike a sync read/write response, its
+  /// contract has no server_revision or server_time_utc fields.
+  Future<Map<String, dynamic>> postAcknowledgement(
+    String path,
+    Map<String, dynamic> payload, {
+    String? owner,
+  }) async {
+    final response = await dio.post<dynamic>(
+      path,
+      data: jsonDecode(jsonEncode(payload)),
+      options: Options(extra: {
+        'cachePolicy': CachePolicy.noStore,
+        if (owner != null) 'syncOwner': owner,
+      }),
+    );
+    final data = response.data;
+    if (data is! Map<String, dynamic> || data['success'] is! bool) {
+      throw const FormatException('Invalid sync acknowledgement response');
+    }
+    return data;
+  }
+
   void _correctFutureRows(Map<String, dynamic> payload, int delta) {
     if (delta >= 0) return;
     for (final field in ['movies', 'episodes', 'sessions', 'daily']) {
