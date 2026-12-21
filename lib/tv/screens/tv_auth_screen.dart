@@ -1,4 +1,5 @@
 import 'package:raven23/data/models/auth_session.dart';
+import 'package:raven23/data/validation/username_validation.dart';
 import '../../core/config/app_runtime.dart';
 import 'package:raven23/services/raven23_auth_service.dart';
 
@@ -18,10 +19,6 @@ import '../widgets/tv_form_keyboard.dart';
 import '../widgets/tv_pill_button.dart';
 
 enum TvAuthMode { signIn, createAccount }
-
-/// Matches Laravel's username validation bounds (min:5, max:30).
-bool isRaven23TvUsernameLengthValid(String value) =>
-    value.length >= 5 && value.length <= 30;
 
 enum _Field { name, email, username, password }
 
@@ -135,7 +132,7 @@ class _TvAuthScreenState extends State<LaravelTvAuthScreen> {
       _Field.email =>
         !value.contains('@') ? tr('tv_enter_a_valid_email_address') : null,
       _Field.username =>
-        !isRaven23TvUsernameLengthValid(value)
+        !isValidRaven23Username(value)
             ? tr('tv_username_must_be_5_to_30_characters')
             : null,
       _Field.password => value.length < (_isSignIn ? 7 : 8)

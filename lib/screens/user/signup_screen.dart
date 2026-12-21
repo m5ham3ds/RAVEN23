@@ -14,6 +14,7 @@ import '../../services/auth_navigation_service.dart';
 import '../../design/app_palette.dart';
 import '../../design/app_tokens.dart';
 import '../../mobile/widgets/account_form.dart';
+import '../../data/validation/username_validation.dart';
 
 class LaravelSignupScreen extends StatefulWidget {
   const LaravelSignupScreen({super.key});
@@ -228,7 +229,7 @@ class _SignupScreenState extends State<LaravelSignupScreen> {
               const AccountFieldGap(),
               TextFormField(
                 inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp('^[a-zA-Z0-9_]*')),
+                  FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_]')),
                 ],
                 key: const ValueKey('username'),
                 validator: (value) {
@@ -236,7 +237,7 @@ class _SignupScreenState extends State<LaravelSignupScreen> {
                     return tr('username_empty');
                   } else if (value.length < 5 || value.length > 30) {
                     return tr('username_short_long');
-                  } else if (!value.contains(RegExp('^[a-zA-Z0-9_]*'))) {
+                  } else if (!isValidRaven23Username(value)) {
                     return tr('invalid_username');
                   }
                   return null;

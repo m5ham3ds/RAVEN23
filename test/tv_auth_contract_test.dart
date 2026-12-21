@@ -1,17 +1,26 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:raven23/tv/screens/tv_auth_screen.dart';
+import 'package:raven23/data/validation/username_validation.dart';
 
 void main() {
-  group('TV registration username contract', () {
-    test('accepts the Laravel minimum and maximum lengths', () {
-      expect(isRaven23TvUsernameLengthValid('abcde'), isTrue);
-      expect(isRaven23TvUsernameLengthValid('a' * 30), isTrue);
+  group('RAVEN23 username validation matches Laravel', () {
+    test('accepts the minimum and maximum valid username lengths', () {
+      expect(isValidRaven23Username('abcde'), isTrue);
+      expect(isValidRaven23Username('a' * 30), isTrue);
+      expect(isValidRaven23Username('raven_23'), isTrue);
+      expect(isValidRaven23Username('user2026'), isTrue);
     });
 
-    test('rejects usernames shorter than 5 or longer than 30 characters', () {
-      expect(isRaven23TvUsernameLengthValid('abc'), isFalse);
-      expect(isRaven23TvUsernameLengthValid('abcd'), isFalse);
-      expect(isRaven23TvUsernameLengthValid('a' * 31), isFalse);
+    test('rejects usernames outside the 5–30 character bounds', () {
+      expect(isValidRaven23Username(''), isFalse);
+      expect(isValidRaven23Username('abc'), isFalse);
+      expect(isValidRaven23Username('abcd'), isFalse);
+      expect(isValidRaven23Username('a' * 31), isFalse);
+    });
+
+    test('rejects punctuation, whitespace and non-ASCII letters', () {
+      expect(isValidRaven23Username('raven-23'), isFalse);
+      expect(isValidRaven23Username('raven 23'), isFalse);
+      expect(isValidRaven23Username('رڤن23'), isFalse);
     });
   });
 }
