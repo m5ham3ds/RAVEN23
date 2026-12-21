@@ -72,7 +72,8 @@ class RecentSyncEngine {
         );
 
         // This sends ACK only after every page has been applied to both local
-        // stores. The durable local cursor is saved after the server confirms it.
+        // stores. Recheck the account owner before confirming that snapshot.
+        if (isCurrent != null && !isCurrent()) return;
         await result.saveCursor();
 
         final acknowledged = _acknowledgedCount(sentMovies, acknowledgedMovies) +
