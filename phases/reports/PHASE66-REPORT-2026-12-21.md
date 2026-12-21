@@ -32,7 +32,7 @@ Exact files modified:
 
 - App CI #384: SUCCESS on pre-fix source `69129e9`; full Flutter pre-build tests, Gradle Wrapper, focused Android ABI/offline tests, ARM64 APK build, size/ABI audit and artifact upload passed.
 - App CI #385: cancelled automatically after a newer main commit; not counted as failure.
-- App CI #386: formatter SUCCESS, Flutter analyze SUCCESS, focused Flutter tests SUCCESS (including Phase66 regression tests); it was running focused Android ABI/offline tests at report refresh. This docs commit triggers a fresh full run on current main.
+- App CI #386: formatter SUCCESS, Flutter analyze SUCCESS, focused Flutter tests SUCCESS (including Phase66 regression tests); it was running focused Android ABI/offline tests at report refresh. This docs-only commit did not trigger another Android run; #386 remains the current validation on app source SHA 2639d79.
 - Backend CI on `5fe45c8`: Docker #880, Security #626, Auth #502 and Pint #624 all SUCCESS.
 - Backend docs head `a481b52`: Auth #503 and Pint #625 SUCCESS; Docker #881 and Security #627 were still running at this report refresh.
 
@@ -50,7 +50,7 @@ No real account writes, external mail, Push/payment provider setup, Firebase con
 
 ## 6. Next acceptance work
 
-1. Complete a full latest-main app CI run after this docs commit, including Android tests, ARM64 APK, ABI/size audit and artifacts.
+1. Complete a full latest-main app CI run on app source SHA 2639d79, including Android tests, ARM64 APK, ABI/size audit and artifacts.
 2. Build owner-scoped account-device list/revoke UI, ensuring revoke-all clears the current local session.
 3. Design reset/verify deep-link contract and UI; keep external email disabled until a provider decision.
 4. Create or approve a disposable staging environment before real Android E2E.
