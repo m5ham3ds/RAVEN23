@@ -280,6 +280,7 @@ jobs:
             test/data/auth_repository_test.dart
             test/data/ads_repository_test.dart
             test/presentation/auth_screens_test.dart
+            test/tv_auth_contract_test.dart
             test/presentation/session_view_model_test.dart
             test/data/sync_runner_test.dart
             test/data/device_identity_test.dart
