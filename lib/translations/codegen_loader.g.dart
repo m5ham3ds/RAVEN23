@@ -388,7 +388,7 @@ class CodegenLoader extends AssetLoader {
     "lame_password":
         "*In Chandler's voice* Could your password be any lamer? \ni.e your password is too weak",
     "weak_password":
-        "The password entered is too weak, try another one. with atleast 7 characters",
+        "The password entered is too weak; try another one with at least 8 characters.",
     "requires_recent_login":
         "You have been signed with this account for too long, re-authenticate to change your password. Logout and Signin to change your password or email.",
     "delete_account": "Delete account",
@@ -1482,6 +1482,7 @@ class CodegenLoader extends AssetLoader {
     "tv_sign_in_to_raven23": "Sign in to RAVEN23",
     "tv_create_your_account": "Create your account",
     "tv_enter_your_full_name": "Enter your full name.",
+    "tv_username_must_be_5_to_30_characters": "Username must be 5–30 letters or numbers.",
     "tv_use_at_least_3_letters_or_numbers":
         "Use at least 3 letters or numbers.",
     "tv_use_at_least_7_characters": "Use at least 7 characters.",
@@ -2966,7 +2967,7 @@ class CodegenLoader extends AssetLoader {
     "lame_password":
         "*चैंडलर की आवाज़ में* क्या आपका पासवर्ड इससे भी कमजोर हो सकता है? \ni.e आपका पासवर्ड बहुत कमजोर है",
     "weak_password":
-        "दिया गया पासवर्ड बहुत कमजोर है, दूसरा प्रयास करें। कम से कम 7 वर्णों के साथ",
+        "पासवर्ड बहुत कमजोर है। कम से कम 8 वर्णों वाला दूसरा पासवर्ड आज़माएँ।",
     "requires_recent_login":
         "आप इस खाते के साथ बहुत लंबे समय से साइन इन हैं, अपना पासवर्ड बदलने के लिए पुनः प्रमाणित करें। अपना पासवर्ड या ईमेल बदलने के लिए लॉगआउट करें और साइनइन करें।",
     "delete_account": "खाता हटाएं",
@@ -4049,6 +4050,7 @@ class CodegenLoader extends AssetLoader {
     "tv_sign_in_to_raven23": "RAVEN23 में साइन इन करें",
     "tv_create_your_account": "अपना खाता बनाएं",
     "tv_enter_your_full_name": "अपना पूरा नाम दर्ज करें।",
+    "tv_username_must_be_5_to_30_characters": "उपयोगकर्ता नाम 5 से 30 अक्षरों या अंकों का होना चाहिए।",
     "tv_use_at_least_3_letters_or_numbers": "कम से कम 3 अक्षर या अंक रखें।",
     "tv_use_at_least_7_characters": "कम से कम 7 अक्षर रखें।",
     "tv_confirm_password": "पासवर्ड की पुष्टि करें",
@@ -5547,7 +5549,7 @@ class CodegenLoader extends AssetLoader {
     "lame_password":
         "*En la voz de Chandler* ¿Tu contraseña podría ser más patética? \ni.e tu contraseña es demasiado débil",
     "weak_password":
-        "La contraseña ingresada es demasiado débil, prueba con otra. con al menos 7 caracteres",
+        "La contraseña es demasiado débil; prueba otra con al menos 8 caracteres.",
     "requires_recent_login":
         "Has estado iniciado sesión con esta cuenta durante demasiado tiempo, vuelve a autenticarte para cambiar tu contraseña. Cierra sesión y vuelve a iniciarla para cambiar tu contraseña o correo electrónico.",
     "delete_account": "Eliminar cuenta",
@@ -6668,6 +6670,7 @@ class CodegenLoader extends AssetLoader {
     "tv_sign_in_to_raven23": "Inicia sesión en RAVEN23",
     "tv_create_your_account": "Crea tu cuenta",
     "tv_enter_your_full_name": "Introduce tu nombre completo.",
+    "tv_username_must_be_5_to_30_characters": "El nombre de usuario debe tener entre 5 y 30 letras o números.",
     "tv_use_at_least_3_letters_or_numbers": "Usa al menos 3 letras o números.",
     "tv_use_at_least_7_characters": "Usa al menos 7 caracteres.",
     "tv_confirm_password": "Confirmar contraseña",
@@ -8175,7 +8178,7 @@ class CodegenLoader extends AssetLoader {
     "lame_password":
         "*بصوت تشاندلر* هل يمكن أن تكون كلمة مرورك أكثر ضعفًا؟ \ni.e كلمة مرورك ضعيفة جدًا",
     "weak_password":
-        "كلمة المرور التي تم إدخالها ضعيفة جدًا، جرب كلمة أخرى. مع 7 أحرف على الأقل",
+        "كلمة المرور ضعيفة جدًا. جرّب كلمة أخرى تتكون من 8 أحرف على الأقل.",
     "requires_recent_login":
         "لقد قمت بتسجيل الدخول بهذا الحساب لفترة طويلة جدًا، قم بإعادة المصادقة لتغيير كلمة المرور الخاصة بك. قم بتسجيل الخروج وتسجيل الدخول لتغيير كلمة المرور أو البريد الإلكتروني الخاص بك.",
     "delete_account": "حذف الحساب",
@@ -9297,6 +9300,7 @@ class CodegenLoader extends AssetLoader {
     "tv_sign_in_to_raven23": "سجل الدخول إلى RAVEN23",
     "tv_create_your_account": "أنشئ حسابك",
     "tv_enter_your_full_name": "أدخل اسمك الكامل.",
+    "tv_username_must_be_5_to_30_characters": "يجب أن يتراوح اسم المستخدم بين 5 و30 حرفًا أو رقمًا.",
     "tv_use_at_least_3_letters_or_numbers": "استخدم 3 أحرف أو أرقام على الأقل.",
     "tv_use_at_least_7_characters": "استخدم 7 أحرف على الأقل.",
     "tv_use_at_least_8_characters": "استخدم 8 أحرف على الأقل.",

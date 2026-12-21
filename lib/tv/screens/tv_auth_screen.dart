@@ -19,6 +19,10 @@ import '../widgets/tv_pill_button.dart';
 
 enum TvAuthMode { signIn, createAccount }
 
+/// Matches Laravel's username validation bounds (min:5, max:30).
+bool isRaven23TvUsernameLengthValid(String value) =>
+    value.length >= 5 && value.length <= 30;
+
 enum _Field { name, email, username, password }
 
 /// Sign-in and sign-up on the TV, typed with RAVEN23's own keyboard
@@ -63,6 +67,7 @@ class _TvAuthScreenState extends State<LaravelTvAuthScreen> {
   int _profileId = 0;
 
   static const _maxLength = 128;
+  static const _maxUsernameLength = 30;
   static final _usernameCharacter = RegExp(r'[a-zA-Z0-9_]');
 
   bool get _isSignIn => widget.mode == TvAuthMode.signIn;
@@ -117,7 +122,7 @@ class _TvAuthScreenState extends State<LaravelTvAuthScreen> {
 
   /// What the field needs, shown above the keyboard while it is typed into.
   String? _hint(_Field field) => switch (field) {
-        _Field.username => tr('tv_use_at_least_3_letters_or_numbers'),
+        _Field.username => tr('tv_username_must_be_5_to_30_characters'),
         _Field.password => tr(_isSignIn ? 'tv_use_at_least_7_characters' : 'tv_use_at_least_8_characters'),
         _ => null,
       };
@@ -130,7 +135,9 @@ class _TvAuthScreenState extends State<LaravelTvAuthScreen> {
       _Field.email =>
         !value.contains('@') ? tr('tv_enter_a_valid_email_address') : null,
       _Field.username =>
-        value.length < 3 ? tr('tv_use_at_least_3_letters_or_numbers') : null,
+        !isRaven23TvUsernameLengthValid(value)
+            ? tr('tv_username_must_be_5_to_30_characters')
+            : null,
       _Field.password => value.length < (_isSignIn ? 7 : 8)
           ? tr(_isSignIn ? 'tv_use_at_least_7_characters' : 'tv_use_at_least_8_characters')
           : null,
@@ -148,7 +155,10 @@ class _TvAuthScreenState extends State<LaravelTvAuthScreen> {
     final typed =
         text.split('').where((character) => _accepts(_active, character));
     final value = _values[_active]! + typed.join();
-    if (typed.isEmpty || value.length > _maxLength) return;
+    final maxLength = _active == _Field.username
+        ? _maxUsernameLength
+        : _maxLength;
+    if (typed.isEmpty || value.length > maxLength) return;
     setState(() => _values[_active] = value);
   }
 
@@ -267,7 +277,11 @@ class _TvAuthScreenState extends State<LaravelTvAuthScreen> {
       'user-disabled' => tr('tv_this_account_has_been_disabled'),
       'email-already-in-use' => tr('tv_that_email_is_already_registered'),
       'username-already-in-use' => tr('tv_that_username_is_already_in_use'),
-      'weak-password' => tr('tv_use_a_password_with_at_least_7_characters'),
+      'weak-password' => tr(
+          _isSignIn
+              ? 'tv_use_at_least_7_characters'
+              : 'tv_use_at_least_8_characters',
+        ),
       'network-request-failed' =>
         tr('tv_check_your_internet_connection_and_retry'),
       _ => error.message,
