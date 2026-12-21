@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:raven23/data/repositories/ads_repository.dart';
+import 'package:raven23/data/ads/ads_policy.dart';
 import '../support/fake_dio.dart';
 
 void main() {
@@ -142,5 +143,29 @@ void main() {
     expect(ads.single.width, isNull);
     expect(ads.single.height, isNull);
     dio.close();
+  });
+
+  test('disabled hosted ads never request the unsupported Laravel catalog',
+      () async {
+    AdsPolicy.update(adFree: false);
+    final adapter = FakeDioAdapter();
+    final dio = Dio(BaseOptions(baseUrl: 'https://backend.test/api/v1/'))
+      ..httpClientAdapter = adapter;
+    addTearDown(() {
+      HostedAdsRepository.instance
+          .useFetcherForTesting((_) async => const <BannerAd>[]);
+      AdsPolicy.update(adFree: false);
+      dio.close();
+    });
+
+    HostedAdsRepository.instance.configure(AdsRepository(dio));
+    HostedAdsRepository.instance.disable();
+
+    expect(
+      await HostedAdsRepository.instance.load('https://scraper.test'),
+      isEmpty,
+    );
+    expect(adapter.requests, isEmpty);
+    expect(HostedAdsRepository.instance.telemetryEnabled, isFalse);
   });
 }

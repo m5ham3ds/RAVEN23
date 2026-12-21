@@ -207,7 +207,13 @@ void main() async {
         )
       : null;
   if (backendConfig != null) unawaited(backendConfig.start());
-  HostedAdsRepository.instance.configure(injector.adsRepository);
+  if (injector.migrationFlags.ads) {
+    HostedAdsRepository.instance.configure(injector.adsRepository);
+  } else {
+    // Backend has no hosted ads catalog/impression/click routes yet. Disable
+    // the loader itself so no unsupported /ads request can escape by accident.
+    HostedAdsRepository.instance.disable();
+  }
   if (injector.migrationFlags.ads) {
     // Observe each rendered frame so brief visibility interruptions reset dwell.
     VisibilityDetectorController.instance.updateInterval = Duration.zero;

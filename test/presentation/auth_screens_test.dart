@@ -242,6 +242,32 @@ void main() {
     expect(tester.takeException(), null);
   });
   authTest(
+      'seven-character new password is rejected before calling Laravel',
+      (tester) async {
+    h.adapter.enqueueJson(authFixture());
+    await pumpPage(tester, const LoginScreen(), gate: true);
+    await loginFields(tester);
+    await submit(tester);
+    final requestCount = h.adapter.requests.length;
+    InAppMessagingService.navigatorKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const PasswordChangeScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final field in {
+      'currentPassword': 'secret123',
+      'newPassword': 'newpass',
+      'verifyPassword': 'newpass',
+    }.entries) {
+      await tester.enterText(find.byKey(ValueKey(field.key)), field.value);
+    }
+    await submit(tester);
+    expect(h.adapter.requests, hasLength(requestCount));
+    expect(tester.takeException(), null);
+  });
+
+  authTest(
       'successful password change expires the revoked token and routes to landing',
       (tester) async {
     h.adapter.enqueueJson(authFixture());

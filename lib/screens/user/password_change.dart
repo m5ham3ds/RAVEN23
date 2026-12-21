@@ -105,7 +105,7 @@ class PasswordChangeScreenState extends State<LaravelPasswordChangeScreen> {
               TextFormField(
                 key: const ValueKey('newPassword'),
                 validator: (value) {
-                  if (value!.isEmpty || value.length < 7) {
+                  if (value!.isEmpty || value.length < 8) {
                     return tr('weak_password');
                   }
                   if (value == '123456' ||

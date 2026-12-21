@@ -5,9 +5,10 @@ class MigrationFlags {
   MigrationFlags.parse(String value)
       : _features = value.split(',').map((item) => item.trim()).toSet();
 
-  /// Default Laravel runtime keeps authentication and the implemented sync
-  /// contracts enabled. Hosted ads, bootstrap config and push remain disabled
-  /// until their matching server contracts and rollout gates are accepted.
+  /// The normal non-Firebase runtime enables Laravel authentication and the
+  /// sync contracts implemented by the Backend. Hosted ads stay off because
+  /// their catalog/events API is absent. Config and push adapters are legacy
+  /// opt-ins only and are not part of the default account/session path.
   factory MigrationFlags.fromRuntime({
     bool firebaseEnabled = AppRuntime.firebaseEnabled,
     bool localDevelopment = AppRuntime.localDevelopment,

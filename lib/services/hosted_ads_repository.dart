@@ -29,6 +29,14 @@ class HostedAdsRepository {
     clear();
   }
 
+  /// Removes the Laravel catalog and event client while the Backend contract
+  /// is unavailable. Loads then resolve locally without any HTTP request.
+  void disable() {
+    _laravel = null;
+    _fetch = (_) async => const <BannerAd>[];
+    clear();
+  }
+
   Future<void> reportImpression(String id) async {
     if (!AdsPolicy.adFree) await _laravel?.reportImpression(id);
   }
