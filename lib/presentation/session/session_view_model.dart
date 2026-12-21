@@ -383,6 +383,23 @@ class SessionViewModel extends ChangeNotifier {
     return result;
   }
 
+  Future<Result<AppUser>> verifyEmail({
+    required int userId,
+    required String token,
+  }) async {
+    final revision = _revision;
+    final result = await repository.verifyEmail(userId: userId, token: token);
+    await result.when(
+      ok: (verifiedUser) async {
+        if (revision == _revision && user?.id == userId) {
+          await _serialize(() => _persistUser(verifiedUser, revision));
+        }
+      },
+      err: (_) async {},
+    );
+    return result;
+  }
+
   Future<Result<AppUser>> changeEmail(ChangeEmailRequest request) async {
     final revision = _revision;
     final result = await repository.changeEmail(request);

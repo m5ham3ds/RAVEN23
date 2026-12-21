@@ -53,6 +53,7 @@ class _ProfileEditState extends State<LaravelProfileEdit> {
   late final List<Profile> _profileList = profileImages.profile();
   final _formKey = GlobalKey<FormState>();
   bool _isLoading = false;
+  bool _sendingVerification = false;
   final GlobalMethods _globalMethods = GlobalMethods();
   AppUser? userProfile;
   final ScrollController _profileScrollController = ScrollController();
@@ -126,6 +127,28 @@ class _ProfileEditState extends State<LaravelProfileEdit> {
       if (mounted) _globalMethods.authErrorHandle(error.message, context);
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _sendEmailVerification() async {
+    if (_sendingVerification || isVerified != false) return;
+    setState(() => _sendingVerification = true);
+    try {
+      await _auth.sendEmailVerification();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr('email_verification_sent'))),
+        );
+      }
+    } on AuthActionException catch (error) {
+      if (mounted) {
+        final message = error.code == 'request-failed'
+            ? tr('email_verification_unavailable')
+            : error.message;
+        _globalMethods.authErrorHandle(message, context);
+      }
+    } finally {
+      if (mounted) setState(() => _sendingVerification = false);
     }
   }
 
@@ -289,6 +312,15 @@ class _ProfileEditState extends State<LaravelProfileEdit> {
         ),
         const SizedBox(height: AppSpace.xxl),
         Divider(color: palette.hairline, height: 1),
+        if (isVerified == false)
+          ListRow(
+            flush: true,
+            icon: PhosphorIcons.at(),
+            label: tr('resend_email_verification'),
+            subtitle: tr('email_verification_required'),
+            value: _sendingVerification ? tr('sending') : null,
+            onTap: _sendingVerification ? null : _sendEmailVerification,
+          ),
         ListRow(
           flush: true,
           icon: PhosphorIcons.devices(),

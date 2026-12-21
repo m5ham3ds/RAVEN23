@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../data/models/auth_action_link.dart';
+import '../screens/user/auth_action_screen.dart';
 import '../mobile/screens/playlist_import_screen.dart';
 import '../mobile/screens/shared_playlist_screen.dart';
 import '../provider/app_dependency_provider.dart';
@@ -68,6 +70,19 @@ class MediaLinkNavigationService {
   /// Visible for the sake of tests and of anywhere in the app that has a link in hand — pasted, say —
   /// and wants it treated exactly as one arriving from outside.
   static void handle(String value) {
+    final authAction = AuthActionLink.parse(value);
+    if (authAction != null) {
+      DeepLinkDispatcher.submit(
+        key: authAction.dispatchKey,
+        open: (navigator) => navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => AuthActionScreen(action: authAction),
+          ),
+        ),
+      );
+      return;
+    }
+
     final target = MediaLink.parse(value);
     if (target == null) {
       _reportUnreadable(value);

@@ -61,6 +61,8 @@ class Raven23AuthService {
       _value(await session.deleteAccount(
           acknowledgeWalletCredit: acknowledgeWalletCredit));
   Future<void> forgotPassword(String email) async => _value(await session.repository.forgotPassword(email));
+  Future<void> sendEmailVerification() async =>
+      _value(await session.repository.sendEmailVerification());
   Future<bool> usernameAvailable(String username) async => _value(await session.repository.usernameAvailable(username));
   Future<void> signOut() => session.signOut();
   static Future<void> signOutGoogle() async {

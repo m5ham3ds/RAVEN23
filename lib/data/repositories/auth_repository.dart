@@ -154,20 +154,58 @@ class AuthRepository {
             authenticated: false,
             data: {'email': email.trim().toLowerCase()});
       });
-  Future<Result<void>> resetPassword(
-          {required String email,
-          required String token,
-          required String password}) =>
+  Future<Result<void>> resetPassword({
+    required String email,
+    required String token,
+    required String password,
+    required String passwordConfirmation,
+  }) =>
       _result(() async {
-        await api.request('auth/reset-password',
-            method: 'POST',
-            authenticated: false,
-            data: {
-              'email': email.trim().toLowerCase(),
-              'token': token,
-              'password': password,
-              'password_confirmation': password
-            });
+        final body = await api.request(
+          'auth/reset-password',
+          method: 'POST',
+          authenticated: false,
+          data: {
+            'email': email.trim().toLowerCase(),
+            'token': token,
+            'password': password,
+            'password_confirmation': passwordConfirmation,
+          },
+        );
+        if (body['success'] != true) {
+          throw const FormatException('Invalid password reset response');
+        }
+      });
+
+  Future<Result<AppUser>> verifyEmail({
+    required int userId,
+    required String token,
+  }) =>
+      _result(() async {
+        final body = await api.request(
+          'auth/verify-email',
+          method: 'POST',
+          authenticated: false,
+          data: {'user_id': userId, 'token': token},
+        );
+        if (body['success'] != true ||
+            body['verified'] != true ||
+            body['user'] is! Map) {
+          throw const FormatException('Invalid email verification response');
+        }
+        return AppUser.fromJson(
+          Map<String, dynamic>.from(body['user'] as Map),
+        );
+      });
+
+  Future<Result<void>> sendEmailVerification() => _result(() async {
+        final body = await api.request(
+          'auth/email/verification-notification',
+          method: 'POST',
+        );
+        if (body['success'] != true) {
+          throw const FormatException('Invalid email verification response');
+        }
       });
   Future<Result<bool>> usernameAvailable(String username) => _result(() async {
         final body = await api.request('users/check-username',

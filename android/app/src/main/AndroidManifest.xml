@@ -113,6 +113,7 @@
                 <data android:pathPrefix="/l/" />
                 <data android:pathPrefix="/c/" />
                 <data android:pathPrefix="/list/" />
+                <data android:pathPrefix="/auth/action" />
             </intent-filter>
 
             <!-- Addresses on TMDB. Deliberately unverified: claiming a domain means publishing a

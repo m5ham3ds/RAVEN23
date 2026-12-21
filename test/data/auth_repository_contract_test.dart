@@ -81,7 +81,25 @@ void main() {
       'auth/reset-password',
       false,
       (r) => r.resetPassword(
-          email: ' EXAMPLE@email.test ', token: 'reset', password: ' new ')
+          email: ' EXAMPLE@email.test ',
+          token: 'reset',
+          password: ' new ',
+          passwordConfirmation: ' confirmation ')
+    ),
+    (
+      'POST',
+      'auth/verify-email',
+      false,
+      (r) => r.verifyEmail(
+        userId: 7,
+        token: List.filled(64, 'V').join(),
+      )
+    ),
+    (
+      'POST',
+      'auth/email/verification-notification',
+      true,
+      (r) => r.sendEmailVerification()
     ),
     (
       'GET',
@@ -94,8 +112,11 @@ void main() {
     test(
         '${endpoint.$1} ${endpoint.$2} follows backend envelope and bypasses cache',
         () async {
-      adapter.enqueueJson({...authFixture(), 'available': true},
-          statusCode: endpoint.$2 == 'auth/register' ? 201 : 200);
+      adapter.enqueueJson({
+        ...authFixture(),
+        'available': true,
+        if (endpoint.$2 == 'auth/verify-email') 'verified': true,
+      }, statusCode: endpoint.$2 == 'auth/register' ? 201 : 200);
       expect(await endpoint.$4(repo), isA<Ok>());
       final request = adapter.requests.single;
       expect(request.method, endpoint.$1);
@@ -127,8 +148,15 @@ void main() {
             'email': 'example@email.test',
             'token': 'reset',
             'password': ' new ',
-            'password_confirmation': ' new '
+            'password_confirmation': ' confirmation '
           });
+        case 'auth/verify-email':
+          expect(request.data, {
+            'user_id': 7,
+            'token': List.filled(64, 'V').join(),
+          });
+        case 'auth/email/verification-notification':
+          expect(request.data, isNull);
         case 'users/check-username':
           expect(request.queryParameters, {'username': 'example'});
         default:
