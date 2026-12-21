@@ -14,8 +14,10 @@ void main() {
   late SessionHarness harness;
 
   setUp(() async {
-    await EasyLocalization.ensureInitialized();
+    // SessionHarness installs the SharedPreferences test channel first.
+    // EasyLocalization.ensureInitialized reads SharedPreferences during init.
     harness = await SessionHarness.create();
+    await EasyLocalization.ensureInitialized();
     AuthRuntime.configure(harness.session);
     AuthSessionController.instance.initialize();
     await harness.session.restore();
