@@ -236,6 +236,64 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  test('server tombstone wins when effective timestamps are equal', () async {
+    final dir = await Directory.systemTemp.createTemp('f5-recent-tie-');
+    final movies = await RecentlyWatchedMoviesController()
+        .initializeDatabase(directoryPath: '${dir.path}/');
+    final episodes = await RecentlyWatchedEpisodeController()
+        .initializeDatabase(directoryPath: '${dir.path}/');
+    final store = FakeKvStore();
+    final clock = ServerClock(
+      store,
+      now: () => DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
+    );
+    final adapter = FakeDioAdapter()
+      ..enqueueJson(_page(
+        revision: 5,
+        full: true,
+        requiresFullSync: true,
+        movies: [_movie(9, 10, deletedAt: 10)],
+      ))
+      ..enqueueJson(_ack(5))
+      ..enqueueJson(_page(
+        revision: 5,
+        movies: [_movie(9, 10, deletedAt: 10)],
+        uploadedMovies: [_movie(9, 10)],
+      ))
+      ..enqueueJson(_ack(5));
+    final dio = Dio(
+      BaseOptions(baseUrl: 'https://backend.test/api/v1/'),
+    )..httpClientAdapter = adapter;
+    await movies.insert('recently_watched_movies_table', {
+      'id': 9,
+      'updated_at_utc': 10,
+      'deleted_at_utc': null,
+      'elapsed': 5,
+      'synced': 0,
+    });
+
+    await RecentSyncEngine(
+      RecentlyWatchedRepository(dio, store, clock),
+      clock,
+    ).sync('user:1', movies, episodes);
+
+    final row = (await movies.query(
+      'recently_watched_movies_table',
+      where: 'id = ?',
+      whereArgs: [9],
+    )).single;
+    expect(row['deleted_at_utc'], 10);
+    expect(row['synced'], 1);
+    expect(adapter.requests.where(
+      (request) => request.path.endsWith('sync/recently-watched/ack'),
+    ), hasLength(2));
+
+    await movies.close();
+    await episodes.close();
+    await dio.close();
+    await dir.delete(recursive: true);
+  });
+
   test('451 future-dated rows use 450-row batches after the initial v2 snapshot',
       () async {
     final dir = await Directory.systemTemp.createTemp('f5-batches-');

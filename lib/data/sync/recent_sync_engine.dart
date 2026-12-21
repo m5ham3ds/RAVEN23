@@ -116,6 +116,12 @@ class RecentSyncEngine {
         .length;
   }
 
+  static int _effectiveStamp(Map<String, dynamic> row) {
+    final updated = (row['updated_at_utc'] as num?)?.toInt() ?? 0;
+    final deleted = (row['deleted_at_utc'] as num?)?.toInt() ?? 0;
+    return updated > deleted ? updated : deleted;
+  }
+
   static Future<void> _apply(
     Database db,
     String table,
@@ -170,8 +176,9 @@ class RecentSyncEngine {
           limit: 1,
         );
         if (existing.isNotEmpty &&
-            (existing.first['updated_at_utc'] as num? ?? 0) >=
-                (row['updated_at_utc'] as num)) {
+            _effectiveStamp(existing.first) > _effectiveStamp(row)) {
+          // Laravel wins equal effective timestamps. In particular, a remote
+          // tombstone must replace a local live row with the same timestamp.
           continue;
         }
         if (existing.isEmpty && row['deleted_at_utc'] != null) continue;
