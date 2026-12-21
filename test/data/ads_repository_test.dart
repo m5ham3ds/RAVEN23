@@ -10,6 +10,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:raven23/data/repositories/ads_repository.dart';
 import 'package:raven23/data/ads/ads_policy.dart';
+import 'package:raven23/models/banner_ad.dart';
 import '../support/fake_dio.dart';
 
 void main() {
