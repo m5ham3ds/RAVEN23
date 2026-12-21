@@ -106,7 +106,8 @@ void main() {
     expect(adapter.requests, hasLength(2));
     expect(adapter.requests[0].data['sync_contract_version'], 2);
     expect(adapter.requests[1].data['cursor'], 'cursor-page-2');
-    expect(adapter.requests[1].data['movies'], isEmpty);
+    expect(adapter.requests[1].data.containsKey('movies'), isFalse);
+    expect(adapter.requests[1].data.containsKey('episodes'), isFalse);
     expect(store.getJson('sync.user:1.recent.cursor'), isNull);
 
     await result.saveCursor();

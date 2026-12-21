@@ -287,6 +287,9 @@ jobs:
             test/presentation/signed_in_devices_screen_test.dart
             test/data/laravel_sync_coordinator_test.dart
             test/data/recent_sync_engine_test.dart
+            test/data/bookmark_sync_engine_test.dart
+            test/data/wellness_repository_test.dart
+            test/data/wellness_sync_engine_test.dart
             test/data/bookmark_repository_test.dart
             test/data/playlist_sync_engine_test.dart
             test/data/account_transition_provider_test.dart

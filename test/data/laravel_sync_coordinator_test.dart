@@ -19,6 +19,7 @@ import 'package:raven23/data/repositories/bookmark_repository.dart';
 import 'package:raven23/data/repositories/recently_watched_repository.dart';
 import 'package:raven23/data/repositories/wellness_repository.dart';
 import 'package:raven23/data/sources/laravel_api.dart';
+import 'package:raven23/data/sources/device_identity.dart';
 import 'package:raven23/data/sync/device_snapshot_manifest.dart';
 import 'package:raven23/data/sync/laravel_sync_coordinator.dart';
 import 'package:raven23/data/sync/library_scope.dart';
@@ -34,6 +35,57 @@ import 'wellness_repository_test.dart' show page;
 import 'wellness_sync_engine_test.dart' show session;
 
 const login = LoginRequest(email: 'beamlak@example.com', password: 'password');
+
+Map<String, dynamic> _recentPage({
+  required int revision,
+  required bool full,
+  List<Map<String, dynamic>> movies = const [],
+  List<Map<String, dynamic>> episodes = const [],
+  List<Map<String, dynamic>> uploadedMovies = const [],
+  List<Map<String, dynamic>> uploadedEpisodes = const [],
+}) =>
+    <String, dynamic>{
+      'success': true,
+      'sync_contract_version': 2,
+      'server_revision': revision,
+      'snapshot_revision': revision,
+      'server_time_utc': 1000,
+      'movies': movies,
+      'episodes': episodes,
+      'uploads': {
+        'movies': uploadedMovies,
+        'episodes': uploadedEpisodes,
+      },
+      'full': full,
+      'requires_full_sync': full,
+      'minimum_retained_revision': 0,
+      'ack_required': true,
+      'snapshot_id': 'coordinator-snapshot-$revision',
+      'page_limit': 200,
+      'has_more': false,
+      'next_cursor': null,
+    };
+
+Map<String, dynamic> _recentAck(int revision) => <String, dynamic>{
+      'success': true,
+      'sync_contract_version': 2,
+      'acknowledged_revision': revision,
+    };
+
+Map<String, dynamic> _recentMovie(
+  int id,
+  int updatedAtUtc, {
+  String title = 'Recent title',
+}) =>
+    <String, dynamic>{
+      'id': id,
+      'movie_id': id,
+      'title': title,
+      'elapsed': 100,
+      'remaining': 200,
+      'updated_at_utc': updatedAtUtc,
+      'deleted_at_utc': null,
+    };
 void main() {
   late Directory dir;
   late FakeKvStore store;
@@ -100,7 +152,13 @@ void main() {
         snapshotBuildVersion: '4.4.0+12');
     cache = HttpCache(MemCacheStore());
     vm = SessionViewModel(
-        repository: AuthRepository(LaravelApi(dio)),
+        repository: AuthRepository(
+           LaravelApi(dio),
+           deviceFields: DeviceIdentity(
+             store,
+             deviceName: () async => 'RAVEN23 test device',
+           ).fields,
+         ),
         tokens: MemoryTokens(),
         preferences: store,
         cache: cache,
@@ -412,15 +470,15 @@ void main() {
         ],
         'tvShows': []
       })
-      ..enqueueJson({
-        'success': true,
-        'server_revision': 1,
-        'server_time_utc': 1000,
-        'movies': [
-          {'movie_id': 2, 'updated_at_utc': 100}
-        ],
-        'episodes': []
-      })
+      ..enqueueJson(_recentPage(revision: 1, full: true))
+      ..enqueueJson(_recentAck(1))
+      ..enqueueJson(_recentPage(
+        revision: 2,
+        full: false,
+        movies: [_recentMovie(2, 100, title: 'Guest')],
+        uploadedMovies: [_recentMovie(2, 100, title: 'Guest')],
+      ))
+      ..enqueueJson(_recentAck(2))
       ..enqueueJson(page(2))
       ..enqueueJson(page(3, sessions: [session('guest-session', 1000)]));
     expect(await vm.signIn(login), isA<Ok>());
@@ -471,19 +529,15 @@ void main() {
     adapter
       ..enqueueJson(authFixture())
       ..enqueueJson({'success': true, 'movies': [], 'tvShows': []})
-      ..enqueueJson({
-        'success': true,
-        'server_revision': 1,
-        'server_time_utc': 1000,
-        'movies': [],
-        'episodes': []
-      })
+      ..enqueueJson(_recentPage(revision: 1, full: true))
+      ..enqueueJson(_recentAck(1))
       ..enqueueJson(page(2));
     expect(await vm.signIn(login), isA<Ok>());
-    final last = adapter.requests.sublist(adapter.requests.length - 3);
+    final last = adapter.requests.sublist(adapter.requests.length - 4);
     expect(last[0].data['movies'], isEmpty);
-    expect(last[1].data['movies'], isEmpty);
-    expect(last[2].data['sessions'], isEmpty);
+    expect(last[1].data['sync_contract_version'], 2);
+    expect(last[2].path, endsWith('sync/recently-watched/ack'));
+    expect(last[3].data['sessions'], isEmpty);
     expect(await account.movies.query('movie_bookmark_table'), isEmpty);
     expect(await wellness.sessionsForOwner('user:7'), isEmpty);
   });
@@ -559,13 +613,8 @@ void main() {
         ],
         'tvShows': []
       })
-      ..enqueueJson({
-        'success': true,
-        'server_revision': 1,
-        'server_time_utc': 1000,
-        'movies': [],
-        'episodes': []
-      })
+      ..enqueueJson(_recentPage(revision: 1, full: true))
+      ..enqueueJson(_recentAck(1))
       ..enqueueJson(page(2));
     expect(await vm.signIn(login), isA<Ok>());
     expect(await guest.movies.query('movie_bookmark_table'), isEmpty);
@@ -577,13 +626,8 @@ void main() {
     adapter
       ..enqueueJson(authFixture())
       ..enqueueJson({'success': true, 'movies': [], 'tvShows': []})
-      ..enqueueJson({
-        'success': true,
-        'server_revision': 1,
-        'server_time_utc': 1000,
-        'movies': [],
-        'episodes': []
-      })
+      ..enqueueJson(_recentPage(revision: 1, full: true))
+      ..enqueueJson(_recentAck(1))
       ..enqueueJson(page(2));
     expect(await vm.signIn(login), isA<Ok>());
 
@@ -651,15 +695,15 @@ void main() {
         ],
         'tvShows': []
       })
-      ..enqueueJson({
-        'success': true,
-        'server_revision': 2,
-        'server_time_utc': 1000,
-        'movies': [
-          {'movie_id': 10, 'updated_at_utc': 100}
-        ],
-        'episodes': []
-      })
+      ..enqueueJson(_recentPage(revision: 2, full: true))
+      ..enqueueJson(_recentAck(2))
+      ..enqueueJson(_recentPage(
+        revision: 3,
+        full: false,
+        movies: [_recentMovie(10, 100, title: 'Firebase recent')],
+        uploadedMovies: [_recentMovie(10, 100, title: 'Firebase recent')],
+      ))
+      ..enqueueJson(_recentAck(3))
       ..enqueueJson(page(3))
       ..enqueueJson(page(4, sessions: [session('firebase-session', 1000)]));
 
@@ -735,13 +779,8 @@ void main() {
     adapter
       ..enqueueJson(authFixture(id: 8))
       ..enqueueJson({'success': true, 'movies': [], 'tvShows': []})
-      ..enqueueJson({
-        'success': true,
-        'server_revision': 1,
-        'server_time_utc': 1000,
-        'movies': [],
-        'episodes': []
-      })
+      ..enqueueJson(_recentPage(revision: 1, full: true))
+      ..enqueueJson(_recentAck(1))
       ..enqueueJson(page(2));
     await vm.signIn(login);
     final before = adapter.requests.length;
