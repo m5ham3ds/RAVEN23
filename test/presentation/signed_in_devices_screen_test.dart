@@ -75,8 +75,19 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    // The page uses an indeterminate progress indicator while its request is
+    // pending. pumpAndSettle waits forever when a request does not complete,
+    // hiding the actual contract failure behind the widget-test timeout.
+    // Advance a bounded number of frames, then assert that the request finished
+    // and the response was rendered.
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
+    expect(
+      harness.adapter.requests.map((request) => request.uri.path),
+      contains('/api/v1/user/devices'),
+    );
     expect(find.text('Signed-in devices'), findsOneWidget);
     expect(find.text('Honor X9c'), findsOneWidget);
     expect(find.text('Android TV'), findsOneWidget);
