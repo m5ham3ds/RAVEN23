@@ -59,3 +59,20 @@ No real account writes, external mail, Push/payment provider setup, Firebase con
 5. Continue route-by-route validation for all app-consumed sync endpoints.
 
 **Conclusion:** Phase66 is active, not complete. The app has a real Laravel account foundation and two integration defects are fixed, but real server/device end-to-end verification and several user-facing account workflows remain open.
+
+
+## Addendum — device-session UI/API acceptance on Android CI #394 — 21 December 2026
+
+App main validation head: `a9e9a5ae68322ac066a6b0dae8bf2132d29d4afb`.
+
+- App CI #394: SUCCESS. Flutter formatting, Analyze, focused Flutter tests, Gradle wrapper generation, Android ABI/offline-download tests, ARM64 release APK build, size/ABI audit and artifact/diagnostic uploads all passed.
+- APK artifact `RAVEN23-apk`, GitHub Actions artifact ID `17401536307`.
+- Implementation entry point: Account/Profile settings → Signed-in devices.
+- API calls use the Backend routes already present: `GET /api/v1/user/devices`, `DELETE /api/v1/user/devices/{tokenId}`, and `DELETE /api/v1/user/devices`. Response fields `device_name` and `created_at` are mapped explicitly; owner-scoped no-store requests are used. Confirmations precede revocation, and revoking the current session or all sessions clears local session state.
+- DeviceRepository tests cover Bearer auth, current-owner scoping, rejection of a stale owner, payload mapping and both deletion routes. The widget test uses an injected repository and fake response, separate from auth state tests.
+- CI #390/#391/#392/#393 exposed only test setup/lifecycle/expectation issues; after each was diagnosed, the fix was applied and the complete #394 workflow passed.
+- This is automated build/contract acceptance. No live staging endpoint, real email, live Google sign-in, production account, production database or physical-phone API round trip was used.
+
+Next: implement `/auth/action` routing plus reset-password completion, email-verification confirmation and resend UX against existing Backend contract. Keep external mail disabled. Then continue sync route-by-route E2E and obtain a disposable staging target for phone validation.
+
+Phase66 remains IN_PROGRESS, not production-ready.

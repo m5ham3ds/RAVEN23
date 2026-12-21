@@ -55,8 +55,8 @@ Files changed:
 - **66A — API route/payload reconciliation:** Backend manifest has 42 records. Continue comparing actual DTO, HTTP/auth mode, success/error envelope and cache behavior per Flutter consumer.
 - **66B — core account flows:** existing email/password, Google OAuth, guest, restore/logout, profile and delete methods have source and mocked-contract coverage. Complete the current full CI run and address any failures.
 - **66C — unsupported hosted ads:** implementation now disables the loader itself when the feature flag is false; regression test checks no HTTP call. Keep ad API off until Backend routes exist.
-- **66D — recovery and email verification:** Backend request/consume endpoints exist. Real mail is fail-closed and Flutter has no complete receive/deep-link/reset/verify flow. Define and test the app-link/action URL contract before implementing token navigation. Do not enable a mail provider.
-- **66E — account device sessions:** Backend lists and revokes Sanctum device tokens; Flutter lacks full device-management UI. Implement owner-scoped listing, revoke-one and revoke-all; revoke-all also invalidates the current token, so the app must clear its local session.
+- **66D — recovery and email verification:** Backend request/consume endpoints exist and the app can request a password-reset email, but the app still lacks complete `/auth/action` deep-link reception, token verification, reset completion and resend-verification UX. Implement and test these app flows next. Real mail remains fail-closed; do not enable a provider.
+- **66E — account device sessions:** ACCEPTED by App CI #394 on App main `a9e9a5a`. The account settings page lists active Sanctum sessions, supports confirmed revoke-one and revoke-all actions, maps Laravel `device_name`/`created_at`, and clears the local session when the current token or all tokens are revoked. Repository tests cover bearer auth, current-owner scoping and stale-owner rejection; widget tests cover rendering. Live phone-to-staging acceptance remains under 66G.
 - **66F — sync E2E:** verify actual bookmarks/recently-watched/playlists/preferences payloads against Backend contracts without weakening local owner/journal/ACK safeguards.
 - **66G — live Android E2E:** requires an approved disposable Backend staging URL and synthetic accounts. No physical-device live call can be claimed before that exists.
 
@@ -69,3 +69,24 @@ No external mail/Push/payment/hosting provider is selected or enabled. No secret
 - 21 Dec: app source commits `221a9a8` and `2639d79` applied.
 - 21 Dec: CI #384 succeeded on the pre-fix baseline. #385, #386 and #387 were cancelled by newer main pushes (#386/#387 due docs-only commits); they are not test failures. #388 is the latest validation on docs head `feceee0`, covering app source `2639d79`. Docs pushes trigger this workflow.
 - A subphase is accepted only after its own relevant CI and, where required, disposable staging/device evidence. Phase66 remains IN_PROGRESS; no production-readiness claim.
+
+
+## 8. 16E / 66E acceptance — signed-in device sessions — 21 December 2026
+
+**Accepted implementation commit:** `b738d43a2be11d8d380eb6c57abcc9a5ce3bf5c5`, with widget-test isolation and matcher corrections in `94ee9d4b8ef7a5716aa8d9f12456af4c2488a64b` and `a9e9a5ae68322ac066a6b0dae8bf2132d29d4afb`.
+
+**App CI #394:** SUCCESS on commit `a9e9a5a`. All workflow steps passed:
+- Flutter formatting and full-project analysis.
+- Focused Flutter regression suite, including device repository and widget coverage.
+- Android Gradle wrapper generation.
+- Focused Android ABI and offline-download contract tests.
+- ARM64-only production-release APK build (local development mode).
+- APK size/ABI audit and artifact/diagnostic uploads.
+
+APK artifact: `RAVEN23-apk` (Actions artifact ID `17401536307`). This is a CI build artifact, not a user acceptance or live-server result.
+
+The widget test required three corrections: initialize mock SharedPreferences before localization, decouple the page test from the session harness by injecting repository/owner, and search the combined subtitle with `find.textContaining` because “On this device” shares the line with last-used time. CI #390–#393 failures were test harness/matcher issues; #394 is the successful complete validation.
+
+**Accepted scope:** account device-list UI, revoke-one, revoke-all, current-session clearing, Laravel response field mapping, no-store policy, owner-scoped request metadata, and stale-owner/bearer regression tests.
+
+**Still open:** complete recovery/verification action-link UX, real external email (disabled by design), live Google Android E2E, Firebase exchange decision, sync multi-device E2E and disposable staging/physical-phone verification. Phase66 remains IN_PROGRESS; do not call the app/backend production-ready.
