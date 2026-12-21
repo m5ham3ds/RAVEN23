@@ -124,7 +124,7 @@ void main() {
       'full_at': 1000,
     });
 
-    await dio.close();
+    dio.close();
     await directory.delete(recursive: true);
   });
 
@@ -157,7 +157,7 @@ void main() {
     expect(adapter.requests, hasLength(1));
     expect(adapter.requests.single.data['sync_contract_version'], 2);
     expect(store.getJson('sync.user:1.recent.cursor'), isNull);
-    await dio.close();
+    dio.close();
   });
 
   test('an in-flight playback edit stays pending; a newer remote tombstone wins',
@@ -230,9 +230,9 @@ void main() {
     expect(adapter.requests[0].data['movies'], isEmpty);
     expect(adapter.requests[2].data['movies'], hasLength(1));
 
-    await movies.close();
-    await episodes.close();
-    await dio.close();
+    movies.close();
+    episodes.close();
+    dio.close();
     await dir.delete(recursive: true);
   });
 
@@ -288,9 +288,9 @@ void main() {
       (request) => request.path.endsWith('sync/recently-watched/ack'),
     ), hasLength(2));
 
-    await movies.close();
-    await episodes.close();
-    await dio.close();
+    movies.close();
+    episodes.close();
+    dio.close();
     await dir.delete(recursive: true);
   });
 
@@ -364,9 +364,9 @@ void main() {
     );
     expect(await movies.query('recently_watched_movies_table'), hasLength(451));
 
-    await movies.close();
-    await episodes.close();
-    await dio.close();
+    movies.close();
+    episodes.close();
+    dio.close();
     await dir.delete(recursive: true);
   });
 }
