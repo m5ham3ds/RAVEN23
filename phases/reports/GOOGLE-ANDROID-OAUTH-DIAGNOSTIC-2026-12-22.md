@@ -190,3 +190,8 @@ New focused tests assert provider cleanup after Google authentication failure an
 ### Interface implementer cleanup — 22 December 2026
 
 The first full CI attempt after making `GoogleIdentityClient.authenticate()` non-nullable identified one remaining test-only override in `test/integration/laravel_backend_http_e2e_test.dart`. Its `_NoopGoogleIdentity` fixture returned null. The fixture now throws an explicit `UnsupportedError` if accidentally used; the Laravel HTTP test does not call Google authentication. This was a compile/analyze contract mismatch, not a runtime OAuth failure. Fresh CI is required on the corrected head.
+
+
+### CI #437 analyzer result and repair — 22 December 2026
+
+Android CI #437 progressed through dependency resolution and Dart formatting, then Flutter Analyze failed on one warning: `test/data/device_limit_sign_in_test.dart:103` used the null-aware operator on the successful Google session value. The API is now correctly non-nullable, so the test assertion was corrected from `session?.user.id` to `session.user.id`. The analyzer output contained numerous pre-existing infos, but only this warning caused the non-zero Analyze exit. No APK was built in #437. Laravel HTTP Integration #33 succeeded on the same head. A fresh Android build/test workflow is required after this test-only repair.

@@ -100,7 +100,7 @@ void main() {
     final retried = await harness.session.signInWithGoogle(replaceDeviceId: 5);
 
     expect(
-        retried.when(ok: (session) => session?.user.id, err: (_) => null), 7);
+        retried.when(ok: (session) => session.user.id, err: (_) => null), 7);
     expect(harness.adapter.requests.last.data,
         containsPair('id_token', 'google-first'));
     expect(harness.adapter.requests.last.data,

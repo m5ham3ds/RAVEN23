@@ -168,3 +168,8 @@ Focused regressions cover native authentication failure cleanup, Laravel exchang
 ### Contract migration follow-up — CI #435 — 22 December 2026
 
 Android CI #435 correctly caught one additional test-only implementation of `GoogleIdentityClient`: `test/integration/laravel_backend_http_e2e_test.dart::_NoopGoogleIdentity` still exposed the retired nullable return type. The fixture now throws `UnsupportedError` if invoked, because this Laravel HTTP integration test does not exercise Google UI authentication; it implements the same non-null contract without pretending to return a token. The focused Android and Laravel integration workflows are rerun on the updated `main` head.
+
+
+### CI #437 analyzer warning correction — 22 December 2026
+
+Android CI #437 stopped at Flutter Analyze after the non-null Google session contract compiled. The only warning elevated to a failing analyzer exit was `invalid_null_aware_operator` in `test/data/device_limit_sign_in_test.dart:103`: the test still used `session?.user.id` even though `signInWithGoogle()` now returns `Result<AuthSession>` with a non-null session. The test now reads `session.user.id`. The formatter and OAuth metadata/signing checks had passed; Flutter tests, Android tests and APK packaging were skipped by the Analyze gate. Laravel HTTP Integration #33 passed completely on the same pre-correction head.
