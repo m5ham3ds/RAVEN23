@@ -175,7 +175,7 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
             'Google sign-in failed during $failureStage.\n'
             'Error type: $errorType.\n'
             'Details: $detail';
-        await globalMethods.authErrorHandle(message, context);
+        globalMethods.authErrorHandle(message, context);
       }
     } finally {
       if (mounted) setState(() => _googleLoading = false);

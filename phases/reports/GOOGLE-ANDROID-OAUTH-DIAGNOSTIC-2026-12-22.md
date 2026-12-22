@@ -136,3 +136,14 @@ Render request logs for the Backend service `srv-dbus821srm7s73fr32ig` were chec
 - Prior Laravel HTTP Integration #25: SUCCESS on the same app commit.
 - This change only improves client-side diagnostics and regression coverage; it does not change OAuth client IDs, Firebase settings, Backend code or account-linking policy.
 - The precise exception behind the owner's generic error remains unconfirmed until the diagnostic APK is exercised on the physical phone.
+
+
+### Follow-up — unexpected-error dialog lifecycle test
+
+Android CI #433 reached the focused Flutter test suite. The new unexpected-error widget test exposed a test-lifecycle issue: the catch-all handler awaited the error dialog Future, keeping the Google button in its busy state while the test called `pumpAndSettle`. The production handlers for the typed Google and Platform exceptions already show the dialog without awaiting its dismissal. The catch-all handler now follows the same pattern so the loading state resets as soon as the dialog is presented. This is a UI lifecycle correction; the exception diagnostic content is unchanged.
+
+- The #433 Flutter test suite reported 575 passing and one failure: `unexpected Google authentication failures show stage and exception details`, caused by the test waiting for an indeterminate loading animation behind an open dialog.
+- Flutter analysis and formatting both passed.
+- The Laravel HTTP integration #29 passed.
+- CI #433 did not proceed to Android wrapper/tests/APK because its Flutter test prerequisite failed.
+- The next full run will validate the corrected dialog lifecycle and both new Google diagnostic widget tests.
