@@ -1,6 +1,7 @@
 import 'package:raven23/data/models/auth_requests.dart';
 import 'package:raven23/screens/user/password_change.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/services.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:raven23/mobile/widgets/account_form.dart';
@@ -158,6 +159,26 @@ void main() {
     );
     expect(find.textContaining('ID token extraction failed'), findsOneWidget);
     expect(find.text('Google sign-in failed. Please try again.'), findsNothing);
+    expect(h.adapter.requests, isEmpty);
+    expect(tester.takeException(), null);
+  });
+  authTest(
+      'Google canceled response preserves the Credential Manager failure detail',
+      (tester) async {
+    h.google.authenticateError = GoogleSignInException(
+      code: GoogleSignInExceptionCode.canceled,
+      description: '[16] Account reauth failed.',
+    );
+    await pumpPage(tester, const LoginScreen());
+    final googleButton = find.byType(GoogleSignInButton);
+    await tester.ensureVisible(googleButton);
+    await tester.tap(googleButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.textContaining('Google Sign-In returned canceled'), findsOneWidget);
+    expect(find.textContaining('[16] Account reauth failed.'), findsOneWidget);
+    expect(h.google.signOuts, 1);
     expect(h.adapter.requests, isEmpty);
     expect(tester.takeException(), null);
   });

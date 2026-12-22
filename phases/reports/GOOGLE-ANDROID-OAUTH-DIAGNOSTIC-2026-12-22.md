@@ -195,3 +195,19 @@ The first full CI attempt after making `GoogleIdentityClient.authenticate()` non
 ### CI #437 analyzer result and repair — 22 December 2026
 
 Android CI #437 progressed through dependency resolution and Dart formatting, then Flutter Analyze failed on one warning: `test/data/device_limit_sign_in_test.dart:103` used the null-aware operator on the successful Google session value. The API is now correctly non-nullable, so the test assertion was corrected from `session?.user.id` to `session.user.id`. The analyzer output contained numerous pre-existing infos, but only this warning caused the non-zero Analyze exit. No APK was built in #437. Laravel HTTP Integration #33 succeeded on the same head. A fresh Android build/test workflow is required after this test-only repair.
+
+
+## CI #438 review and canceled-error detail follow-up — 23 December 2026
+
+Android CI #438 and Laravel Integration #34 both succeeded on `f339d07`:
+
+- 580 focused Flutter tests passed.
+- Flutter Analyze exited 0; 66 info-level lints remained, with no warning/error.
+- Gradle wrapper and focused Android contract suites passed.
+- Release APK package/version: `com.m5ham3ds.raven23`, `4.4.0` / code `12`; target SDK 36; ARM64 only; 47,483,349 bytes.
+- APK signer SHA-1: `5f5910d24c0328b2ae71ab4ec4c24340fd961610` (matched local metadata).
+- CI does not query Google Cloud; remote Android/Web OAuth client registration and consent-screen audience/test users remain unverified.
+
+The current static Web client ID was introduced in commit `44f61db`, whose source comment says it came from the then-current Firebase project. Legacy app options in source identify `raven23-m5ham3ds` / sender ID `1021333219041`. Neither this source provenance nor local SHA-1 matching establishes present-day Google Cloud ownership or registration.
+
+The mobile UI also discarded `GoogleSignInException.description` for the `canceled` code. Because Android Credential Manager can report some OAuth configuration errors as `canceled`, this could suppress a native detail such as `[16] Account reauth failed.` The canceled branch now appends the sanitized description, and an auth-screen regression covers that exact native-error shape. The correction is pending CI #439 and physical-device verification.

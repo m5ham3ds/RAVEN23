@@ -139,13 +139,17 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
       }
     } on GoogleSignInException catch (error) {
       if (!mounted) return;
-      final detail = error.description?.trim();
+      final rawDetail = error.description?.trim();
+      final detail = rawDetail == null || rawDetail.isEmpty
+          ? null
+          : _safeGoogleErrorDetail(rawDetail);
       final message = switch (error.code) {
         GoogleSignInExceptionCode.canceled =>
-          'Google Sign-In returned canceled. If you selected an account, Android Credential Manager can report an OAuth configuration problem as canceled. Check the OAuth consent-screen audience/test-user settings and the registered Android package, signing SHA-1 and Web server client ID.',
+          'Google Sign-In returned canceled. If you selected an account, Android Credential Manager can report an OAuth configuration problem as canceled. Check the OAuth consent-screen audience/test-user settings and the registered Android package, signing SHA-1 and Web server client ID.'
+          '${detail == null ? '' : '\\nGoogle detail: $detail'}',
         GoogleSignInExceptionCode.interrupted =>
           'Google Sign-In was interrupted (${error.code.name}). ${detail ?? 'Please try again.'}',
-        _ => detail == null || detail.isEmpty
+        _ => detail == null
             ? 'Google Sign-In failed (${error.code.name}).'
             : 'Google Sign-In failed (${error.code.name}): $detail',
       };

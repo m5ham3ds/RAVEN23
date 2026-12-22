@@ -173,3 +173,16 @@ Android CI #435 correctly caught one additional test-only implementation of `Goo
 ### CI #437 analyzer warning correction — 22 December 2026
 
 Android CI #437 stopped at Flutter Analyze after the non-null Google session contract compiled. The only warning elevated to a failing analyzer exit was `invalid_null_aware_operator` in `test/data/device_limit_sign_in_test.dart:103`: the test still used `session?.user.id` even though `signInWithGoogle()` now returns `Result<AuthSession>` with a non-null session. The test now reads `session.user.id`. The formatter and OAuth metadata/signing checks had passed; Flutter tests, Android tests and APK packaging were skipped by the Analyze gate. Laravel HTTP Integration #33 passed completely on the same pre-correction head.
+
+
+## 12. CI #438 acceptance and Google exception-detail repair — 23 December 2026
+
+**Validated App head:** `f339d07e59a75579caf67d9873a5b2307345be73`.
+
+- Android CI #438: SUCCESS. Flutter Analyze completed with exit code 0 (66 info-level lints, no warnings/errors); all 580 focused Flutter tests passed; Gradle wrapper generation passed; both selected Android contract test classes passed; ARM64 release APK built, audited and uploaded.
+- Laravel HTTP Integration #34: SUCCESS (18/18 workflow steps).
+- APK: application ID `com.m5ham3ds.raven23`, version `4.4.0` / versionCode `12`, target SDK `36`, ARM64 only, 47,483,349 bytes.
+- Actual APK signer SHA-1: `5f5910d24c0328b2ae71ab4ec4c24340fd961610`, matching the repository's local OAuth metadata. The workflow explicitly states that remote Google Cloud OAuth registration is not checked.
+- Historical provenance: commit `44f61db` introduced the current `server_client_id` and described it as the Web OAuth client ID from the current Firebase project. The repository's legacy Firebase options identify project `raven23-m5ham3ds` / sender ID `1021333219041`. This proves only what the source tree contains; it does not prove that the Google Cloud project is accessible to the owner today, that its Android OAuth client has the package/SHA-1 pair, or that its OAuth consent-screen audience/test-user configuration permits the account being tested.
+- A remaining mobile diagnostic defect was found: the `GoogleSignInExceptionCode.canceled` UI branch discarded `GoogleSignInException.description`. The plugin documents that some Credential Manager configuration failures are reported as `canceled`, so dropping the description could hide the useful native detail. The UI now appends the sanitized description and a regression uses the exact `[16] Account reauth failed.` shape.
+- This follow-up does not change OAuth client IDs, Firebase Auth usage, Backend validation, email/password login or account-linking policy. CI #439 must pass before this diagnostic APK is considered validated. Physical-device Google sign-in remains open under 66G.
