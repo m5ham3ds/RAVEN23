@@ -6,6 +6,7 @@ import '/screens/user/signup_screen.dart';
 import '/provider/settings_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import 'package:provider/provider.dart';
 import 'package:raven23/design/app_press_feedback.dart';
@@ -126,6 +127,17 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
       } else {
         globalMethods.authErrorHandle(error.message, context);
       }
+    } on GoogleSignInException catch (error) {
+      if (!mounted ||
+          error.code == GoogleSignInExceptionCode.canceled ||
+          error.code == GoogleSignInExceptionCode.interrupted) {
+        return;
+      }
+      final detail = error.description?.trim();
+      final message = detail == null || detail.isEmpty
+          ? 'Google Sign-In failed (' + error.code.name + ').'
+          : 'Google Sign-In failed (' + error.code.name + '): ' + detail;
+      globalMethods.authErrorHandle(message, context);
     } on PlatformException catch (error) {
       if (!mounted || _isGoogleSignInCancel(error)) return;
       globalMethods.authErrorHandle(_googlePlatformMessage(error), context);
