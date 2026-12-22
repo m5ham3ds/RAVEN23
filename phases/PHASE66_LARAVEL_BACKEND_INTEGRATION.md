@@ -149,3 +149,17 @@ The widget test required three corrections: initialize mock SharedPreferences be
 - The client contract and auth adapter now use non-null token/session types. The session no longer interprets a missing ID token as successful cancellation; the fake identity client throws `GoogleIdentityTokenException` for a missing/empty token, and a focused regression verifies that no Laravel request or session is created.
 - This is a client correctness hardening, not proof that the current physical-device OAuth failure is resolved. The consent-screen audience/test-user policy and a successful on-device Google-to-Laravel journey remain unverified under 66G.
 - No Backend source, environment variable, OAuth client, Firebase provider, secret, deployment or account policy was changed.
+
+
+## 11. Google Credential Manager recovery after failed attempts — 22 December 2026
+
+A follow-up source review compared the current retry/sign-out lifecycle with Flutter issue [#190296](https://github.com/flutter/flutter/issues/190296). In that report, the first account selection succeeded but subsequent account reauthentication failed because the app did not call `GoogleSignIn.instance.signOut()` when ending the app session. The issue author verified that clearing Google's own sign-in state alongside app logout restored repeat sign-in. This is an upstream reproduction, not proof that every device has the same cause.
+
+RAVEN23 already cleared Google state after an authenticated session logout, but left provider state untouched when:
+- Credential Manager authentication threw before returning an ID token.
+- Google returned an ID token but Laravel rejected it, the request failed, or local session persistence failed.
+- A tracked guest chose to return to the sign-in screen (the prior early-return path).
+
+**Correction:** added best-effort Google provider cleanup on those failure/guest-exit paths. Provider cleanup must never replace or hide the original error. A Laravel device-limit response is deliberately excluded: the ID token remains cached only while the user selects a device to replace, and the retry reuses that token without reopening Google.
+
+Focused regressions cover native authentication failure cleanup, Laravel exchange failure cleanup, guest exit cleanup, and preservation/reuse of the ID token for the device-limit replacement flow. Phase66G still requires a physical-phone repeat-sign-in test and live backend acceptance; this correction is not marked device-verified.

@@ -241,6 +241,69 @@ void main() {
     expect(h.session.state, const SessionState.guest());
     expect(h.tokens.value, null);
     expect(h.adapter.requests, isEmpty);
+    expect(h.google.signOuts, 1);
+  });
+  test('Google authentication failure clears provider state before retry',
+      () async {
+    h.google.authenticateError = StateError('reauthentication failed');
+
+    await expectLater(
+      h.session.signInWithGoogle(),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(h.google.signOuts, 1);
+    expect(h.adapter.requests, isEmpty);
+    expect(h.tokens.value, null);
+  });
+  test('Google exchange failure clears provider state for the next attempt',
+      () async {
+    h.google.idToken = 'google-id-token';
+    h.adapter.enqueueJson(
+      {'success': false, 'message': 'Google token rejected.'},
+      statusCode: 401,
+    );
+
+    final result = await h.session.signInWithGoogle();
+
+    expect(result, isA<Err>());
+    expect(h.google.signOuts, 1);
+    expect(h.tokens.value, null);
+  });
+  test('device-limit Google retry preserves token until device replacement',
+      () async {
+    h.google.idToken = 'google-id-token';
+    h.adapter.enqueueJson({
+      'success': false,
+      'code': 'device_limit_reached',
+      'message': 'Device limit reached.',
+      'limit': 1,
+      'devices': [],
+    }, statusCode: 409);
+
+    final first = await h.session.signInWithGoogle();
+    expect(first.when(ok: (_) => null, err: (e) => e), isA<DeviceLimitFailure>());
+    expect(h.google.signOuts, 0);
+
+    h.adapter.enqueueJson(authFixture());
+    final second = await h.session.signInWithGoogle(replaceDeviceId: 99);
+    expect(second, isA<Ok>());
+    expect(h.google.signOuts, 0);
+    expect(h.adapter.requests.last.data, {
+      'id_token': 'google-id-token',
+      'replace_device_id': 99,
+    });
+  });
+  test('leaving a tracked guest clears Google provider state', () async {
+    h.tokens.value = 'guest-token';
+    await h.preferences.setInt('session.guest_id', 55);
+    await h.session.restore();
+
+    await h.session.signOut();
+
+    expect(h.google.signOuts, 1);
+    expect(h.tokens.value, 'guest-token');
+    expect(h.session.user, null);
   });
   test('Google exchange sends ID token and persists the Sanctum session',
       () async {

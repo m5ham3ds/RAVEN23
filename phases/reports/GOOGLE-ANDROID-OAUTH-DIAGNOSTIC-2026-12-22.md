@@ -176,3 +176,12 @@ A Render request-log query for 22 December from 04:30 UTC through 16:00 UTC retu
 The exact on-device exception from the latest APK still has not been captured in this audit. Owner-confirmed package/SHA-1/Web-client values remain consistent, while OAuth consent-screen audience and test-user settings have not been independently verified. Do not weaken Laravel ID-token signature/audience validation, switch to an Android client ID as `serverClientId`, enable Firebase Auth for this separate Laravel flow, or change account-linking policy as a speculative fix.
 
 **Status:** source contract correction committed pending fresh CI; physical-device Google sign-in and the first successful `POST /api/v1/auth/google` remain acceptance criteria for Phase66G.
+
+
+## Credential Manager repeat-sign-in cleanup — 22 December 2026
+
+A relevant upstream Flutter report, [flutter/flutter#190296](https://github.com/flutter/flutter/issues/190296), documented a first Google account selection succeeding while later selections failed in the Credential Manager `AccountReauth` path. The reporter isolated the cause to their app not calling `GoogleSignIn.instance.signOut()` when the app session ended; adding the provider sign-out fixed repeat authentication on the same device. The report's resolution is specific to that app and is treated here as a diagnostic lead, not a universal platform rule.
+
+RAVEN23 did call Google sign-out after ordinary authenticated logout, but the source audit found incomplete cleanup after failed provider authentication, failed Laravel token exchange/session save, and tracked-guest exit. These paths now clear Credential Manager state best-effort while preserving the original failure. A device-limit rejection is intentionally exempt: the ID token is retained for the explicit replace-device retry and is not discarded prematurely.
+
+New focused tests assert provider cleanup after Google authentication failure and Laravel 401, cleanup when leaving a tracked guest, and no cleanup plus token reuse for device-limit replacement. Physical-device verification remains pending.

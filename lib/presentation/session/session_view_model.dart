@@ -243,13 +243,34 @@ class SessionViewModel extends ChangeNotifier {
   /// person picks a device to sign out so Google does not ask again.
   String? _deviceLimitedGoogleToken;
 
+  /// Clears Google's own Credential Manager account relationship without
+  /// allowing a cleanup error to hide the original authentication outcome.
+  /// This also makes a retry start from a clean provider state after a failed
+  /// Google-to-Laravel exchange.
+  Future<void> _resetGoogleCredentialState() async {
+    try {
+      await google.signOut();
+    } catch (_) {
+      // Google cleanup is best-effort; preserve the original auth result.
+    }
+  }
+
   Future<Result<AuthSession>> signInWithGoogle({int? replaceDeviceId}) async {
     final revision = _revision;
-    final idToken = replaceDeviceId != null && _deviceLimitedGoogleToken != null
-        ? _deviceLimitedGoogleToken!
-        : await google.authenticate();
+    final cachedIdToken = replaceDeviceId == null
+        ? null
+        : _deviceLimitedGoogleToken;
+    late final String idToken;
+    try {
+      idToken = cachedIdToken ?? await google.authenticate();
+    } catch (_) {
+      _deviceLimitedGoogleToken = null;
+      await _resetGoogleCredentialState();
+      rethrow;
+    }
     _deviceLimitedGoogleToken = null;
     if (revision != _revision) {
+      await _resetGoogleCredentialState();
       return const Result.err(
           Failure.unknown(message: 'Session changed. Please try again.'));
     }
@@ -259,12 +280,19 @@ class SessionViewModel extends ChangeNotifier {
         () => repository.signInWithGoogle(idToken,
             guestToken: _guestToken, replaceDeviceId: replaceDeviceId),
         mergeGuest: true);
-    return result.when(
-        ok: (session) => Result.ok(session),
-        err: (failure) {
-          if (failure is DeviceLimitFailure) _deviceLimitedGoogleToken = idToken;
-          return Result.err(failure);
-        });
+    if (result is Err<AuthSession>) {
+      if (result.failure is DeviceLimitFailure) {
+        // Keep this token only while the user chooses which device to replace;
+        // that retry must not trigger an unnecessary second Google prompt.
+        _deviceLimitedGoogleToken = idToken;
+      } else {
+        // A token rejected by Laravel, a network failure, or a session-save
+        // failure must not leave Google's account-reauth state half-finished.
+        await _resetGoogleCredentialState();
+      }
+      return Result.err(result.failure);
+    }
+    return result;
   }
 
   Future<void> enterGuest() async {
@@ -292,6 +320,7 @@ class SessionViewModel extends ChangeNotifier {
   Future<void> leaveGuest() async {
     await preferences.setBool('session.guest', false);
     _publish(const SessionState.guest());
+    await _resetGoogleCredentialState();
   }
 
   /// Gives a browsing guest its backend account, like a Firebase anonymous
@@ -354,6 +383,7 @@ class SessionViewModel extends ChangeNotifier {
       _guestId = null;
       await preferences.setBool('session.guest', false);
       _publish(const SessionState.guest());
+      await _resetGoogleCredentialState();
       return;
     }
     if (_guestId != null && user == null) return leaveGuest();
@@ -364,9 +394,7 @@ class SessionViewModel extends ChangeNotifier {
       if (revision == _revision ||
           (_token == null && _state is ExpiredSession)) {
         await _clear(const SessionState.guest());
-        try {
-          await google.signOut();
-        } catch (_) {/* Local logout still succeeds. */}
+        await _resetGoogleCredentialState();
       }
     }
   }
@@ -437,9 +465,7 @@ class SessionViewModel extends ChangeNotifier {
         return const Result.err(Failure.cache(
             message: 'Account deleted; local data could not be cleared.'));
       }
-      try {
-        await google.signOut();
-      } catch (_) {/* Account is already deleted. */}
+      await _resetGoogleCredentialState();
     }
     return result;
   }
