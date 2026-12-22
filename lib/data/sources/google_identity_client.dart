@@ -7,8 +7,18 @@ abstract interface class GoogleIdentityClient {
 
 /// Narrow seam around the Google plugin so the token contract can be tested
 /// without pretending that a mocked plugin has completed a real OAuth flow.
+class GoogleIdentityTokenException implements Exception {
+  const GoogleIdentityTokenException();
+
+  String get message =>
+      'Google returned the selected account without the ID token required by RAVEN23. Check the OAuth consent-screen audience/test-user settings and confirm the Android package/SHA-1 and Web server client ID.';
+
+  @override
+  String toString() => message;
+}
+
 abstract interface class GoogleSignInDriver {
-  Future<String?> authenticate({required String serverClientId});
+  Future<String> authenticate({required String serverClientId});
   Future<void> signOut({required String serverClientId});
 }
 
@@ -31,7 +41,7 @@ class _NativeGoogleSignInDriver implements GoogleSignInDriver {
   }
 
   @override
-  Future<String?> authenticate({required String serverClientId}) async {
+  Future<String> authenticate({required String serverClientId}) async {
     await _ensureInitialized(serverClientId);
 
     if (!_google.supportsAuthenticate()) {
@@ -40,18 +50,16 @@ class _NativeGoogleSignInDriver implements GoogleSignInDriver {
       );
     }
 
-    try {
-      final account = await _google.authenticate();
-      return account.authentication.idToken;
-    } on GoogleSignInException catch (error) {
-      // A user closing the account picker is a normal cancellation, not an
-      // authentication failure and must not trigger a Laravel exchange.
-      if (error.code == GoogleSignInExceptionCode.canceled ||
-          error.code == GoogleSignInExceptionCode.interrupted) {
-        return null;
-      }
-      rethrow;
+    // Do not translate `canceled` into a null result here. On Android,
+    // Credential Manager can report configuration failures as `canceled`
+    // after the user has selected an account. The login UI needs the original
+    // exception so it can expose that diagnostic instead of silently ending.
+    final account = await _google.authenticate();
+    final idToken = account.authentication.idToken;
+    if (idToken == null || idToken.trim().isEmpty) {
+      throw const GoogleIdentityTokenException();
     }
+    return idToken;
   }
 
   @override
@@ -81,9 +89,8 @@ class PlatformGoogleIdentityClient implements GoogleIdentityClient {
     final token = await _driver.authenticate(
       serverClientId: _serverClientId,
     );
-    if (token == null) return null;
-    if (token.isEmpty) {
-      throw const FormatException('Google did not return an ID token.');
+    if (token.trim().isEmpty) {
+      throw const GoogleIdentityTokenException();
     }
 
     // Only the ID token is sent to Laravel; Google access tokens are not

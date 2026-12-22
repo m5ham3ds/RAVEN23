@@ -1,19 +1,26 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:raven23/data/sources/google_identity_client.dart';
 
 class FakeGoogleSignInDriver implements GoogleSignInDriver {
-  FakeGoogleSignInDriver({this.token});
+  FakeGoogleSignInDriver({this.token, this.error});
 
   String? token;
+  Object? error;
   String? receivedServerClientId;
   int authenticateCalls = 0;
   int signOutCalls = 0;
 
   @override
-  Future<String?> authenticate({required String serverClientId}) async {
+  Future<String> authenticate({required String serverClientId}) async {
     authenticateCalls++;
     receivedServerClientId = serverClientId;
-    return token;
+    if (error case final value?) throw value;
+    final value = token;
+    if (value == null || value.trim().isEmpty) {
+      throw const GoogleIdentityTokenException();
+    }
+    return value;
   }
 
   @override
@@ -38,14 +45,26 @@ void main() {
     );
   });
 
-  test('a canceled account picker does not exchange a token', () async {
+  test('a canceled result after account selection is not swallowed', () async {
+    final canceled = GoogleSignInException(
+      code: GoogleSignInExceptionCode.canceled,
+      description: 'Credential Manager returned canceled after account selection.',
+    );
+    final driver = FakeGoogleSignInDriver()..error = canceled;
+
+    await expectLater(
+      PlatformGoogleIdentityClient(driver: driver).authenticate(),
+      throwsA(same(canceled)),
+    );
+  });
+
+  test('a missing ID token is an explicit failure, not a cancellation', () async {
     final driver = FakeGoogleSignInDriver();
 
-    expect(
-      await PlatformGoogleIdentityClient(driver: driver).authenticate(),
-      isNull,
+    await expectLater(
+      PlatformGoogleIdentityClient(driver: driver).authenticate(),
+      throwsA(isA<GoogleIdentityTokenException>()),
     );
-    expect(driver.authenticateCalls, 1);
   });
 
   test('an empty ID token is rejected', () async {
@@ -53,7 +72,7 @@ void main() {
 
     await expectLater(
       PlatformGoogleIdentityClient(driver: driver).authenticate(),
-      throwsFormatException,
+      throwsA(isA<GoogleIdentityTokenException>()),
     );
   });
 

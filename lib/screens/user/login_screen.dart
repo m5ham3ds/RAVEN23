@@ -11,6 +11,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:provider/provider.dart';
 import 'package:raven23/design/app_press_feedback.dart';
 import '../../presentation/session/firebase_session_bridge.dart';
+import '../../data/sources/google_identity_client.dart';
 import '../../services/globle_method.dart';
 import '../../services/auth_navigation_service.dart';
 import '../../core/error/failure.dart';
@@ -127,19 +128,25 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
       } else {
         globalMethods.authErrorHandle(error.message, context);
       }
-    } on GoogleSignInException catch (error) {
-      if (!mounted ||
-          error.code == GoogleSignInExceptionCode.canceled ||
-          error.code == GoogleSignInExceptionCode.interrupted) {
-        return;
+    } on GoogleIdentityTokenException catch (error) {
+      if (mounted) {
+        globalMethods.authErrorHandle(error.message, context);
       }
+    } on GoogleSignInException catch (error) {
+      if (!mounted) return;
       final detail = error.description?.trim();
-      final message = detail == null || detail.isEmpty
-          ? 'Google Sign-In failed (' + error.code.name + ').'
-          : 'Google Sign-In failed (' + error.code.name + '): ' + detail;
+      final message = switch (error.code) {
+        GoogleSignInExceptionCode.canceled =>
+          'Google Sign-In returned canceled. If you selected an account, Android Credential Manager can report an OAuth configuration problem as canceled. Check the OAuth consent-screen audience/test-user settings and the registered Android package, signing SHA-1 and Web server client ID.',
+        GoogleSignInExceptionCode.interrupted =>
+          'Google Sign-In was interrupted (${error.code.name}). ${detail ?? 'Please try again.'}',
+        _ => detail == null || detail.isEmpty
+            ? 'Google Sign-In failed (${error.code.name}).'
+            : 'Google Sign-In failed (${error.code.name}): $detail',
+      };
       globalMethods.authErrorHandle(message, context);
     } on PlatformException catch (error) {
-      if (!mounted || _isGoogleSignInCancel(error)) return;
+      if (!mounted) return;
       globalMethods.authErrorHandle(_googlePlatformMessage(error), context);
     } catch (_) {
       if (mounted) {
@@ -148,14 +155,6 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
     } finally {
       if (mounted) setState(() => _googleLoading = false);
     }
-  }
-
-  bool _isGoogleSignInCancel(PlatformException error) {
-    final code = error.code.toLowerCase();
-    return code.contains('canceled') ||
-        code.contains('cancelled') ||
-        code.contains('interrupted') ||
-        code.contains('user_cancelled');
   }
 
   String _googlePlatformMessage(PlatformException error) {

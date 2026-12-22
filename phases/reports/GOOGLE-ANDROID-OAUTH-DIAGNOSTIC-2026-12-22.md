@@ -83,3 +83,33 @@ A focused remediation has now been applied on `main`:
 - Add focused tests for the exact Web client ID, ID-token-only return path, cancellation and sign-out delegation.
 
 This does not enable Firebase Authentication, re-add `google-services.json`, or change the backend. CI must prove dependency resolution, analysis, focused tests and APK build before the new artifact is sent for owner testing.
+
+
+## Physical-device feedback and silent-cancellation repair — 22 December 2026
+
+The owner installed the new ARM64 APK and confirmed that the installed signer matches the expected certificate. Email/password registration and login continue to work. Google now opens the Android account chooser, but after an account is selected the app returns to the login form without an authenticated session. The same behavior occurred with both an address already registered through email/password and an address not previously registered.
+
+### Source-level diagnosis
+
+The previous app code treated both `GoogleSignInExceptionCode.canceled` and `interrupted` as an ordinary user cancellation and returned `null`. `SessionViewModel.signInWithGoogle()` treats a null token as a successful no-op, so the login screen resets its loading state without showing an error or calling Laravel. This exactly explains the observed silent return; the actual native exception from the device was not captured by the previous build, so its code is not claimed as confirmed.
+
+The Flutter Android plugin README documents that Credential Manager may return `canceled` after account selection when the Android OAuth configuration is wrong; it specifically lists package name, signing SHA-1 and `serverClientId` as common sources. It also states that the plugin cannot distinguish this configuration failure from the user canceling. The existing package/SHA-1 pair and Web client ID are already owner-verified and match the GitHub APK signer, so the OAuth consent-screen audience and test-user status remain a separate unverified setting.
+
+### Applied client repair
+
+- Do not swallow Google Sign-In `canceled` or `interrupted` exceptions in the native driver.
+- Surface the error code and description in the login UI. When the code is `canceled`, explain why selecting an account can still end in a configuration cancellation.
+- Treat a selected account with a null/empty ID token as an explicit `GoogleIdentityTokenException`, not as user cancellation.
+- Make the driver token contract non-nullable after successful authentication.
+- Add regression tests for cancellation propagation, missing-token rejection, empty-token rejection and the exact configured Web client ID.
+
+### Account matching is a separate policy
+
+The current Backend `AuthController::google()` looks up by Google subject and verified email, but deliberately returns HTTP 409 `email_password_account_exists` when that email already belongs to a password account without a Google identity. It does not automatically attach Google to that password account. A Google address not already present is allowed to create a new Backend account once a valid ID token reaches Laravel. This behavior is independent of the silent chooser return; no Backend code or deployment was changed in this repair. An explicit, user-authorized account-linking flow remains a separate product/security change.
+
+### Validation status
+
+- App CI #428: SUCCESS on 22 December 2026; Flutter formatting/analyze/focused tests, Android ABI/offline contract tests, production ARM64 APK build and artifact upload all passed.
+- Backend Laravel HTTP Integration #24: SUCCESS; no Backend source change was needed for this client-side diagnostic repair.
+- Physical-device Google login with the corrected exception handling: PENDING a new APK installation. Phase66G remains IN_PROGRESS.
+- Firebase Auth remains disabled for this Google → Laravel sign-in path; no `google-services.json`, Firebase provider or secret was added.
