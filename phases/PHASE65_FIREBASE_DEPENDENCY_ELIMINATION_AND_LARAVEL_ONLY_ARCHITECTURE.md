@@ -172,3 +172,17 @@ Phase65D changed only telemetry-related application/Gradle files, dependency dec
 ## 10. Canonical package build and 65C implementation boundary (2026-12-08)
 
 Android CI [#374](https://github.com/m5ham3ds/RAVEN23/actions/runs/47865621850) passed all 27 job steps on `main` at `aa145b081f32f9d0bb92f37282e99c2462a0aedc`. AAPT verified that the generated APK manifest contains the original `com.m5ham3ds.raven23` application ID; the APK is 44.99 MiB with `arm64-v8a` only. This run confirms the package-identity repair, not the separate 65C code slice. The coordinated owner-transfer write-barrier implementation and its focused tests are the next commit and require a fresh CI run; no local transfer/legacy Firebase retirement is accepted by #374.
+
+
+## 11. Physical-device Google Sign-In diagnostic — 22 December 2026
+
+- The latest production APK workflow #419 succeeded on app main SHA `85bf7e41b9a62111e35e8d7d89b6721734f285a7`.
+- The actual APK signer SHA-1 extracted by `apksigner` was `5f5910d24c0328b2ae71ab4ec4c24340fd961610`; package ID is `com.m5ham3ds.raven23`. Both match the repository's local OAuth metadata contract.
+- Flutter's Web/server client ID and the Backend verifier fallback agree: `1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com`.
+- The CI validator explicitly does **not** query Google Cloud Console. Therefore a passing local metadata test does not prove that the remote Android OAuth client contains the correct package + signing certificate.
+- Render request logs were searched after the production deploy for `/api/v1/auth/google`; no request was observed between 2026-12-21 23:11:19 UTC and 2026-12-22 00:37 UTC. The reported Google flow therefore failed before reaching Laravel's token verifier in that observed window.
+- No Firebase Authentication Google provider toggle is required by this current direct Google ID-token → Laravel flow. Keep Google Sign-In Firebase-independent.
+- **WAITING_EXTERNAL:** verify/create an Android OAuth client in Google Cloud project `raven23-m5ham3ds`, package `com.m5ham3ds.raven23`, with the exact installed APK SHA-1. For GitHub artifact #419 that SHA-1 is `5F:59:10:D2:4C:03:28:B2:AE:71:AB:4E:C4:C2:43:40:FD:96:16:10`. Ensure the Web OAuth client remains the ID above.
+- **WAITING_OWNER_TEST:** retry Google Sign-In on the phone after the remote credential is verified; acceptance requires a successful Laravel session and a corresponding `POST /api/v1/auth/google` request.
+- Detailed evidence and steps: `phases/reports/GOOGLE-ANDROID-OAUTH-DIAGNOSTIC-2026-12-22.md`.
+- This diagnostic made no application-code, Firebase runtime, backend production, or user-data changes.
