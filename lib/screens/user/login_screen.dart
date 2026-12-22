@@ -165,8 +165,8 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
         );
         final detail = _safeGoogleErrorDetail(error);
         final message =
-            'Google sign-in failed during $failureStage.\\n'
-            'Error type: ${error.runtimeType}.\\n'
+            'Google sign-in failed during $failureStage.\n'
+            'Error type: \${error.runtimeType}.\n'
             'Details: $detail';
         await globalMethods.authErrorHandle(message, context);
       }
@@ -178,16 +178,16 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
   String _safeGoogleErrorDetail(Object error) {
     var detail = error.toString();
     detail = detail.replaceAll(
-      RegExp(r'(?i)Bearer\\s+[^\\s,;]+'),
+      RegExp(r'Bearer\s+[^\s,;]+', caseSensitive: false),
       'Bearer [redacted]',
     );
     detail = detail.replaceAll(
-      RegExp(r'\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b'),
+      RegExp(r'\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b'),
       '[redacted token]',
     );
     detail = detail.replaceAll(
-      RegExp(r'(?i)(id_token|access_token)\\s*[:=]\\s*[^,\\s]+'),
-      r'\\$1=[redacted]',
+      RegExp(r'(id_token|access_token)\s*[:=]\s*[^,\s]+', caseSensitive: false),
+      r'$1=[redacted]',
     );
     if (detail.length > 240) detail = '${detail.substring(0, 240)}…';
     return detail.isEmpty ? 'No additional exception message.' : detail;
