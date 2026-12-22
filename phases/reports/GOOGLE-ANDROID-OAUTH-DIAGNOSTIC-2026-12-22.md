@@ -1,6 +1,6 @@
 # Google Android OAuth diagnostic — 22 December 2026
 
-**Disposition:** Application and backend source agree on the Web OAuth client ID. The latest GitHub-built APK has a locally allowlisted signing certificate. The remaining unverified gate is the *remote Android OAuth client registration* in Google Cloud; the live backend received no `POST /api/v1/auth/google` request during the inspected post-deploy window.
+**Disposition:** Application and backend source agree on the Web OAuth client ID. The owner has now confirmed the Android package/SHA-1 pair and Web client ID shown in Google Cloud Console. The exact GitHub-built APK signer matches the owner-confirmed Android SHA-1. Nevertheless, the physical-device attempt still fails with `com.google.android.gms.common.api.ApiException: 10`, before Laravel receives `POST /api/v1/auth/google`. The investigation therefore moves from basic ID comparison to the Android sign-in SDK/runtime path.
 
 ## Verified application source
 
@@ -33,22 +33,26 @@ If the APK on the physical device came from a different build or a locally signe
 - Backend main at audit time: `9c1cec8af72e4af717d742fdeea7bedc3a2797fd`; Docker #904, Security #650, Authentication #526 and Pint #648 all succeeded.
 - No backend code change or new deployment was needed for this diagnosis. Email/password login remains untouched.
 
-## Required Google Cloud Console verification
+## Google Cloud Console values — owner-verified 22 December 2026
 
-In the Google Cloud project associated with Firebase project `raven23-m5ham3ds` (project number `1021333219041`), open **Google Auth Platform / Clients** or **APIs & Services / Credentials** and verify:
+The owner opened the two Android clients and the Web client in the Google Cloud project associated with Firebase project `raven23-m5ham3ds` (project number `1021333219041`) and supplied these values:
 
-1. An OAuth client of type **Android** exists for package `com.m5ham3ds.raven23`.
-2. That Android client includes the SHA-1 for the exact APK installed on the phone. For GitHub run #419, use `5F:59:10:D2:4C:03:28:B2:AE:71:AB:4E:C4:C2:43:40:FD:96:16:10`.
-3. A **Web application** OAuth client exists in the same Google Cloud project, and its client ID equals `1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com`. Keep it as the app's `serverClientId` and the backend verifier audience.
-4. If the project is in OAuth testing mode, the Google account used on the phone is included in the test-user list.
+- Android Client 1 package: `com.m5ham3ds.raven23`.
+- Android Client 1 SHA-1: `5F:59:10:D2:4C:03:28:B2:AE:71:AB:4E:C4:C2:43:40:FD:96:16:10`.
+- Android Client 2 uses the same package and a different SHA-1: `4B:8E:3E:CF:F5:73:93:A3:96:E1:4F:D8:42:D1:A4:E2:93:A6:87:D0`.
+- Web client ID: `1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com`.
+
+The Android Client 1 package/SHA-1 pair matches the signer extracted from GitHub APK #419. The Web client ID also matches both Flutter's configured `serverClientId` and Laravel's fallback verifier audience. The second Android client is retained; it is not deleted because it may represent another legitimate build signer.
+
+The owner retried Google Sign-In after checking these values and confirmed that the same `ApiException: 10` still occurs. No OAuth client was deleted or edited during this investigation. The OAuth consent-screen audience/test-user settings have not yet been independently confirmed; they remain a separate external check only if the new Android flow reports a relevant configuration error.
 
 Do not replace the Web client ID with the Android client ID. Do not put client secrets in Flutter or GitHub. Do not enable Firebase Authentication merely to repair this independent Google Sign-In flow.
 
 ## Acceptance test
 
-After verifying/saving the Android and Web OAuth clients:
+After the Credential Manager migration passes CI, install the new ARM64 APK artifact produced from the latest `main` commit:
 
-1. Reinstall/launch the same APK #419 (or use the SHA-1 of the actual installed APK if different).
+1. Install that newly built APK (not an earlier artifact).
 2. Tap Continue with Google and complete the Google account chooser.
 3. Confirm that the app returns to RAVEN23 with a Laravel session.
 4. Confirm a new `POST /api/v1/auth/google` request appears in Render logs.
@@ -57,9 +61,25 @@ If Google returns a token but Laravel rejects it, inspect the response and effec
 
 ## Current status
 
-- Flutter Google ID-token request code: PRESENT.
 - Flutter ↔ Backend Web client ID agreement: VERIFIED in source.
 - Local package/SHA allowlist: VERIFIED.
-- Latest GitHub APK actual signer: VERIFIED.
-- Remote Google Cloud Android client package/SHA registration: WAITING_EXTERNAL_VERIFICATION.
-- Successful Google sign-in on physical Android: WAITING_OWNER_TEST.
+- GitHub APK #419 actual signer: VERIFIED and matches the owner-confirmed Android Client 1 SHA-1.
+- Google Cloud Android Client 1 package/SHA-1 and Web client ID: OWNER-VERIFIED from Console values supplied on 22 December.
+- Old native Google Sign-In 6.x path: REPLACED on `main` by the 7.1.1 Credential Manager-based API; CI validation pending.
+- Successful Google sign-in on a physical Android device using the new APK: PENDING.
+
+
+## Android sign-in SDK remediation — 22 December 2026
+
+The inspected build resolved `google_sign_in 6.3.0` with `google_sign_in_android 6.2.1`. The latter uses the legacy Google Sign-In Android SDK. Flutter's official migration guide states that the 6.x API was designed around the legacy SDK, which has been deprecated on Android and replaced by the Credential Manager-based implementation in 7.x.
+
+A focused remediation has now been applied on `main`:
+
+- Upgrade `google_sign_in` to 7.1.1, compatible with the repository's Flutter 3.35.7 / Dart 3.9 toolchain.
+- Use the singleton `GoogleSignIn.instance` and await `initialize(serverClientId: ...)` exactly once before authentication.
+- Use the new `authenticate()` flow and read only `account.authentication.idToken`.
+- Preserve the current public Web client ID and the Laravel `auth/google` contract.
+- Map ordinary account-picker cancellation separately, and expose non-cancellation `GoogleSignInException.code` / description in the login UI for diagnostic value.
+- Add focused tests for the exact Web client ID, ID-token-only return path, cancellation and sign-out delegation.
+
+This does not enable Firebase Authentication, re-add `google-services.json`, or change the backend. CI must prove dependency resolution, analysis, focused tests and APK build before the new artifact is sent for owner testing.
