@@ -163,3 +163,8 @@ RAVEN23 already cleared Google state after an authenticated session logout, but 
 **Correction:** added best-effort Google provider cleanup on those failure/guest-exit paths. Provider cleanup must never replace or hide the original error. A Laravel device-limit response is deliberately excluded: the ID token remains cached only while the user selects a device to replace, and the retry reuses that token without reopening Google.
 
 Focused regressions cover native authentication failure cleanup, Laravel exchange failure cleanup, guest exit cleanup, and preservation/reuse of the ID token for the device-limit replacement flow. Phase66G still requires a physical-phone repeat-sign-in test and live backend acceptance; this correction is not marked device-verified.
+
+
+### Contract migration follow-up — CI #435 — 22 December 2026
+
+Android CI #435 correctly caught one additional test-only implementation of `GoogleIdentityClient`: `test/integration/laravel_backend_http_e2e_test.dart::_NoopGoogleIdentity` still exposed the retired nullable return type. The fixture now throws `UnsupportedError` if invoked, because this Laravel HTTP integration test does not exercise Google UI authentication; it implements the same non-null contract without pretending to return a token. The focused Android and Laravel integration workflows are rerun on the updated `main` head.

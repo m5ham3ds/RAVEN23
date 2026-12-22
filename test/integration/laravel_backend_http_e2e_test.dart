@@ -33,7 +33,11 @@ class _MemoryTokenStore extends SecureTokenStore {
 
 class _NoopGoogleIdentity implements GoogleIdentityClient {
   @override
-  Future<String?> authenticate() async => null;
+  Future<String> authenticate() async {
+    throw UnsupportedError(
+      'Google sign-in is not part of this Laravel HTTP integration test.',
+    );
+  }
 
   @override
   Future<void> signOut() async {}

@@ -185,3 +185,8 @@ A relevant upstream Flutter report, [flutter/flutter#190296](https://github.com/
 RAVEN23 did call Google sign-out after ordinary authenticated logout, but the source audit found incomplete cleanup after failed provider authentication, failed Laravel token exchange/session save, and tracked-guest exit. These paths now clear Credential Manager state best-effort while preserving the original failure. A device-limit rejection is intentionally exempt: the ID token is retained for the explicit replace-device retry and is not discarded prematurely.
 
 New focused tests assert provider cleanup after Google authentication failure and Laravel 401, cleanup when leaving a tracked guest, and no cleanup plus token reuse for device-limit replacement. Physical-device verification remains pending.
+
+
+### Interface implementer cleanup — 22 December 2026
+
+The first full CI attempt after making `GoogleIdentityClient.authenticate()` non-nullable identified one remaining test-only override in `test/integration/laravel_backend_http_e2e_test.dart`. Its `_NoopGoogleIdentity` fixture returned null. The fixture now throws an explicit `UnsupportedError` if accidentally used; the Laravel HTTP test does not call Google authentication. This was a compile/analyze contract mismatch, not a runtime OAuth failure. Fresh CI is required on the corrected head.
