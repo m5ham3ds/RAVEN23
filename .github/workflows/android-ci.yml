@@ -20,7 +20,7 @@ env:
   BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_mode || 'release' }}
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-build-${{ github.workflow }}-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[ci-queue-bypass]') && github.sha || 'shared' }}
@@ -180,6 +180,26 @@ jobs:
           path: pubspec.lock
           if-no-files-found: error
           retention-days: 7
+
+      - name: Persist the resolved Flutter lockfile on main
+        id: persist_pubspec_lock
+        if: ${{ github.ref == 'refs/heads/main' && steps.resolve_dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- pubspec.lock; then
+            echo "pubspec.lock already matches the resolved dependency graph."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pubspec.lock
+            git commit -m "chore(deps): sync pubspec.lock with Flutter resolution"
+            # This is a fast-forward push only; never force-update main.
+            git push origin HEAD:main
+          fi
+          resolved_source_sha="$(git rev-parse HEAD)"
+          printf '%s\n' "$resolved_source_sha" > build-artifacts/resolved-source-sha.txt
+          printf 'Resolved main source SHA after lockfile sync: %s\n' "$resolved_source_sha" | tee -a build-artifacts/ci-context.txt
 
       - name: Apply and verify scoped Dart formatting (PHASE57/63/65C)
         id: dart_format_phase57
@@ -593,7 +613,7 @@ jobs:
 
           APP_BUILD_VERSION="$(sed -n 's/^version: //p' pubspec.yaml | head -n1 | tr -d '\r')"
           test -n "$APP_BUILD_VERSION" || { echo "Unable to read app build version from pubspec.yaml" >&2; exit 2; }
-          flutter build apk "$BUILD_FLAG" --flavor prod --target lib/main.dart --target-platform android-arm64 -PciDevelopmentSigning=true -Pdisable-abi-filtering=true --dart-define=ENABLE_FIREBASE=false --dart-define=LOCAL_DEV_MODE=false --dart-define=RAVEN23_AUTH_ONLY=true --dart-define=LARAVEL_API_URL=https://raven23-backend.onrender.com --dart-define=RAVEN23_SOURCE_SHA="$GITHUB_SHA" --dart-define=RAVEN23_BUILD_VERSION="$APP_BUILD_VERSION" || exit $?
+          flutter build apk "$BUILD_FLAG" --flavor prod --target lib/main.dart --target-platform android-arm64 -PciDevelopmentSigning=true -Pdisable-abi-filtering=true --dart-define=ENABLE_FIREBASE=false --dart-define=LOCAL_DEV_MODE=false --dart-define=RAVEN23_AUTH_ONLY=true --dart-define=LARAVEL_API_URL=https://raven23-backend.onrender.com --dart-define=RAVEN23_SOURCE_SHA="$(git rev-parse HEAD)" --dart-define=RAVEN23_BUILD_VERSION="$APP_BUILD_VERSION" || exit $?
 
           test -s "$APK_OUTPUT" || exit $?
           cp "$APK_OUTPUT" RAVEN23-apk.apk || exit $?
@@ -1065,7 +1085,7 @@ jobs:
               '- Live Laravel smoke/E2E tests are not pre-build gates; their source files are preserved for explicit manual/staging validation after APK creation. The write-enabled E2E test still requires a disposable staging backend and explicit write consent.',
               '- Wrapper generation: `gradle wrapper --gradle-version 8.14 --distribution-type all`.',
               '- APK build: reads the app version from `pubspec.yaml`, then runs `flutter build apk --${BUILD_MODE} --flavor prod --target lib/main.dart --target-platform android-arm64` with development signing, ABI filtering disabled, and the existing Firebase/local-dev/auth/API defines.',
-              '- APK provenance: injects the exact source commit from `GITHUB_SHA` as `RAVEN23_SOURCE_SHA` and the `pubspec.yaml` version as `RAVEN23_BUILD_VERSION`; both values are available to the aggregate snapshot manifest.',
+              '- APK provenance: injects the exact checked-out source SHA after any fast-forward lockfile-only commit (`git rev-parse HEAD`) as `RAVEN23_SOURCE_SHA` and the `pubspec.yaml` version as `RAVEN23_BUILD_VERSION`; the original Actions trigger SHA remains separately recorded in CI context.',
               '- APK audit: inspect archive CRC/listing, native ABI directories, package name and payload sizes.',
               '',
               '### Routine pre-build test gate',
