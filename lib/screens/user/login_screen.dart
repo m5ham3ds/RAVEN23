@@ -146,7 +146,7 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
       final message = switch (error.code) {
         GoogleSignInExceptionCode.canceled =>
           'Google Sign-In returned canceled. If you selected an account, Android Credential Manager can report an OAuth configuration problem as canceled. Check the OAuth consent-screen audience/test-user settings and the registered Android package, signing SHA-1 and Web server client ID.'
-          '${detail == null ? '' : '\\nGoogle detail: $detail'}',
+          '${detail == null ? '' : '\nGoogle detail: $detail'}',
         GoogleSignInExceptionCode.interrupted =>
           'Google Sign-In was interrupted (${error.code.name}). ${detail ?? 'Please try again.'}',
         _ => detail == null

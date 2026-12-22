@@ -182,6 +182,27 @@ void main() {
     expect(h.adapter.requests, isEmpty);
     expect(tester.takeException(), null);
   });
+  authTest(
+      'landing Google sign-in exposes native Credential Manager failure details',
+      (tester) async {
+    h.google.authenticateError = GoogleSignInException(
+      code: GoogleSignInExceptionCode.canceled,
+      description: '[16] Account reauth failed.',
+    );
+    await pumpPage(tester, const LandingScreen());
+    final googleButton = find.byType(GoogleSignInButton);
+    await tester.ensureVisible(googleButton);
+    await tester.tap(googleButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.textContaining('Google Sign-In returned canceled'), findsOneWidget);
+    expect(find.textContaining('[16] Account reauth failed.'), findsOneWidget);
+    expect(find.text('Google sign-in failed. Please try again.'), findsNothing);
+    expect(h.google.signOuts, 1);
+    expect(h.adapter.requests, isEmpty);
+    expect(tester.takeException(), null);
+  });
   authTest('phone login 401 shows a credential error and keeps the form usable',
       (tester) async {
     h.adapter.enqueueJson({'success': false, 'message': 'Invalid credentials'},

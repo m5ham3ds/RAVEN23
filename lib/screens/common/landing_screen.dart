@@ -1,12 +1,16 @@
+import 'dart:developer' as developer;
+
 import 'package:raven23/services/raven23_auth_service.dart';
 import 'package:easy_localization/easy_localization.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/error/failure.dart';
+import '../../data/sources/google_identity_client.dart';
 import '../../design/app_palette.dart';
 import '../../design/app_tokens.dart';
 import '../../mobile/widgets/device_limit_sheet.dart';
@@ -170,29 +174,52 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
       mounted ? showDeviceLimitSheet(context, limit) : null;
 
   Future<void> _continueWithGoogle(SettingsProvider settings) async {
-    if (_loadingAnonymous) return;
+    if (_loadingAnonymous || _loadingGoogle) return;
     setState(() => _loadingGoogle = true);
+    var failureStage =
+        'Google authentication, Laravel exchange, and session creation';
     try {
       final credential = await _authService.withinDeviceLimit(
-          (replaceDeviceId) =>
-              _authService.signInWithGoogle(replaceDeviceId: replaceDeviceId),
-          pick: _pickDeviceToSignOut);
+        (replaceDeviceId) =>
+            _authService.signInWithGoogle(replaceDeviceId: replaceDeviceId),
+        pick: _pickDeviceToSignOut,
+      );
       if (credential == null) return;
+      failureStage = 'Google login analytics';
       settings.analytics.trackLogin('google');
       // UserState's session gate swaps this landing screen for the app shell.
     } on AuthActionException catch (error) {
       if (mounted) _showError(_googleAuthMessage(error));
-    } on PlatformException catch (error) {
-      if (mounted && !_isGoogleSignInCancel(error)) {
-        _showError(_googlePlatformMessage(error));
-      }
-    } catch (_) {
-      if (mounted) _showError(tr('google_signin_failed'));
+    } on GoogleIdentityTokenException catch (error) {
+      if (mounted) _showError(error.message);
+    } on GoogleSignInException catch (error) {
+      if (mounted) _showError(_googleSignInExceptionMessage(error));
+    } on PlatformException catch (error, stackTrace) {
+      if (!mounted) return;
+      developer.log(
+        'Google platform failure (${error.code})',
+        name: 'RAVEN23.auth.google',
+        error: error.runtimeType,
+        stackTrace: stackTrace,
+      );
+      _showError(_googlePlatformMessage(error));
+    } catch (error, stackTrace) {
+      if (!mounted) return;
+      developer.log(
+        'Unexpected Google sign-in failure during $failureStage',
+        name: 'RAVEN23.auth.google',
+        error: error.runtimeType,
+        stackTrace: stackTrace,
+      );
+      _showError(
+        'Google sign-in failed during $failureStage.\\n'
+        'Error type: ${error.runtimeType}.\\n'
+        'Details: ${_safeGoogleErrorDetail(error)}',
+      );
     } finally {
       if (mounted) setState(() => _loadingGoogle = false);
     }
   }
-
   String _googleAuthMessage(AuthActionException error) {
     return switch (error.code) {
       'account-exists-with-different-credential' => error.message,
@@ -203,12 +230,23 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
     };
   }
 
-  bool _isGoogleSignInCancel(PlatformException error) {
-    final code = error.code.toLowerCase();
-    return code.contains('canceled') ||
-        code.contains('cancelled') ||
-        code.contains('interrupted') ||
-        code.contains('user_cancelled');
+  String _googleSignInExceptionMessage(GoogleSignInException error) {
+    final rawDetail = error.description?.trim();
+    final detail = rawDetail == null || rawDetail.isEmpty
+        ? null
+        : _safeGoogleErrorDetail(rawDetail);
+    return switch (error.code) {
+      GoogleSignInExceptionCode.canceled =>
+        'Google Sign-In returned canceled. Android Credential Manager can '
+            'report an OAuth configuration failure as canceled after account '
+            'selection.\\nGoogle detail: ${detail ?? 'No native description was supplied.'}',
+      GoogleSignInExceptionCode.interrupted =>
+        'Google Sign-In was interrupted (${error.code.name}). '
+            '${detail ?? 'Please try again.'}',
+      _ => detail == null
+          ? 'Google Sign-In failed (${error.code.name}).'
+          : 'Google Sign-In failed (${error.code.name}): $detail',
+    };
   }
 
   String _googlePlatformMessage(PlatformException error) {
@@ -217,11 +255,38 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
         error.message?.toLowerCase().contains('network') == true) {
       return tr('check_connection');
     }
-    final detail =
-        (error.message?.isNotEmpty ?? false) ? error.message! : error.code;
-    return '${tr('google_signin_failed')}\n$detail';
+    final rawDetail = [
+      if (error.message?.trim().isNotEmpty == true) error.message!.trim(),
+      if (error.details != null) error.details.toString(),
+    ].join(' | ');
+    final detail = _safeGoogleErrorDetail(
+      rawDetail.isEmpty ? error.code : rawDetail,
+    );
+    return 'Google platform error (${error.code}).\\n$detail';
   }
 
+  String _safeGoogleErrorDetail(Object error) {
+    var detail = error.toString();
+    detail = detail.replaceAll(
+      RegExp(r'Bearer\\s+[^\\s,;]+', caseSensitive: false),
+      'Bearer [redacted]',
+    );
+    detail = detail.replaceAll(
+      RegExp(
+        r'\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b',
+      ),
+      '[redacted token]',
+    );
+    detail = detail.replaceAll(
+      RegExp(
+        r'(id_token|access_token)\\s*[:=]\\s*[^,\\s]+',
+        caseSensitive: false,
+      ),
+      r'$1=[redacted]',
+    );
+    if (detail.length > 240) detail = '${detail.substring(0, 240)}…';
+    return detail.isEmpty ? 'No additional exception message.' : detail;
+  }
   void _showError(String message) {
     GlobalMethods.showCustomScaffoldMessage(
       SnackBar(content: Text(message, maxLines: 3)),

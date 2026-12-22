@@ -211,3 +211,12 @@ Android CI #438 and Laravel Integration #34 both succeeded on `f339d07`:
 The current static Web client ID was introduced in commit `44f61db`, whose source comment says it came from the then-current Firebase project. Legacy app options in source identify `raven23-m5ham3ds` / sender ID `1021333219041`. Neither this source provenance nor local SHA-1 matching establishes present-day Google Cloud ownership or registration.
 
 The mobile UI also discarded `GoogleSignInException.description` for the `canceled` code. Because Android Credential Manager can report some OAuth configuration errors as `canceled`, this could suppress a native detail such as `[16] Account reauth failed.` The canceled branch now appends the sanitized description, and an auth-screen regression covers that exact native-error shape. The correction is pending CI #439 and physical-device verification.
+
+
+## Landing-screen diagnostic gap found after CI #439 — 23 December 2026
+
+The owner installed Android CI #439 and reconfirmed the initial Google button still displayed the generic localized text. Review of the actual handheld navigation path found that the signed-out shell opens `LandingScreen` first. Its separate `_continueWithGoogle` method still had a final `catch (_)` that always called `tr('google_signin_failed')`. The prior #439 UI regression covered `LaravelLoginScreen` only, so it did not cover the button used from the initial landing screen.
+
+This explains the unchanged message without assuming that the APK was stale: #439 contained the intended login-screen code, but the user exercised another entry point. The landing-screen handler is being aligned with the login screen to expose `GoogleSignInException.code` and the sanitized native description, handle a missing ID token explicitly, and show bounded/redacted details for other unexpected failures. A new widget regression uses `GoogleSignInExceptionCode.canceled` with the `[16] Account reauth failed.` description while pressing the Google button on `LandingScreen`; it asserts that the generic translation is not shown and no Laravel exchange request occurs.
+
+The Google Cloud screenshot review has separately confirmed `External` / `Testing` and that the same test account is being used. These facts do not identify the native exception and do not prove that consent-screen configuration is the cause. No Backend or Firebase Authentication changes are included. CI and a fresh physical-device retest are still required before claiming that this correction captures the real native error or resolves Google login.
