@@ -172,6 +172,15 @@ jobs:
           printf '\nCommand exit code: %s\n' "$command_status" | tee -a build-artifacts/dependency-resolution.log
           exit "$command_status"
 
+      - name: Upload resolved pubspec.lock for reproducible dependency provenance
+        if: ${{ steps.resolve_dependencies.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: RAVEN23-resolved-pubspec-lock
+          path: pubspec.lock
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Apply and verify scoped Dart formatting (PHASE57/63/65C)
         id: dart_format_phase57
         shell: bash
