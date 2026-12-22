@@ -39,9 +39,13 @@ class MemoryTokens extends SecureTokenStore {
 
 class FakeGoogleIdentity implements GoogleIdentityClient {
   String? idToken;
+  Object? authenticateError;
   int signOuts = 0;
   @override
-  Future<String?> authenticate() async => idToken;
+  Future<String?> authenticate() async {
+    if (authenticateError != null) throw authenticateError!;
+    return idToken;
+  }
   @override
   Future<void> signOut() async {
     signOuts++;

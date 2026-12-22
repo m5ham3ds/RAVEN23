@@ -113,3 +113,26 @@ The current Backend `AuthController::google()` looks up by Google subject and ve
 - Backend Laravel HTTP Integration #24: SUCCESS; no Backend source change was needed for this client-side diagnostic repair.
 - Physical-device Google login with the corrected exception handling: PENDING a new APK installation. Phase66G remains IN_PROGRESS.
 - Firebase Auth remains disabled for this Google → Laravel sign-in path; no `google-services.json`, Firebase provider or secret was added.
+
+
+## Generic Google failure and missing Laravel request — 22 December 2026
+
+The owner reports that the updated APK now displays the localized generic message `Google sign-in failed. Please try again.` after selecting an account. In the app source, this exact text is the fallback in the final catch-all handler; it does not identify the thrown exception.
+
+### Server-side correlation
+
+Render request logs for the Backend service `srv-dbus821srm7s73fr32ig` were checked from 22 December 2026 01:00 UTC through 04:30 UTC (03:00–06:30 Africa/Khartoum). No request matching `/api/v1/auth/google` was present. Other app requests were visible in the same log window, so the API service was emitting access logs. This indicates that the observed Google attempt did not reach the Laravel Google exchange endpoint in that window; it does not identify the exact local exception.
+
+### Diagnostic correction
+
+- Replace the final generic catch-only message with the exact flow stage, exception runtime type and a bounded/sanitized exception message.
+- Emit a local developer log with the exception type and stack trace only. Do not log the exception payload or token-bearing request data.
+- Redact Bearer values, JWT-shaped values and explicit `id_token` / `access_token` assignments from the user-visible detail.
+- Add a widget regression that simulates an unexpected Google identity failure and asserts that stage, exception class and safe detail are visible while no Laravel request is sent.
+
+### Validation
+
+- Prior app CI #429: SUCCESS on `5644379a9b9cca06b01e781ce2a0b2461b1e2072`; ARM64 APK artifact was built and uploaded.
+- Prior Laravel HTTP Integration #25: SUCCESS on the same app commit.
+- This change only improves client-side diagnostics and regression coverage; it does not change OAuth client IDs, Firebase settings, Backend code or account-linking policy.
+- The precise exception behind the owner's generic error remains unconfirmed until the diagnostic APK is exercised on the physical phone.

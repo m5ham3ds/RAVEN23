@@ -4,6 +4,8 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '/screens/user/forgot_password.dart';
 import '/screens/user/signup_screen.dart';
 import '/provider/settings_provider.dart';
+import 'dart:developer' as developer;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -99,6 +101,7 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
     if (isLoading || _googleLoading) return;
     if (!mounted) return;
     setState(() => _googleLoading = true);
+    var failureStage = 'Google authentication, Laravel exchange, and session creation';
     try {
       final credential = await authService.withinDeviceLimit(
         (replaceDeviceId) =>
@@ -107,10 +110,12 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
       );
       if (credential == null) return;
       if (!mounted) return;
+      failureStage = 'Google login analytics';
       Provider.of<SettingsProvider>(
         context,
         listen: false,
       ).analytics.trackLogin('google');
+      failureStage = 'opening the authenticated app';
       await AuthNavigationService.returnToAppRoot(
         context,
         authenticatedUserId: credential.user.id.toString(),
@@ -148,13 +153,44 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
     } on PlatformException catch (error) {
       if (!mounted) return;
       globalMethods.authErrorHandle(_googlePlatformMessage(error), context);
-    } catch (_) {
+    } catch (error, stackTrace) {
       if (mounted) {
-        globalMethods.authErrorHandle(tr('google_signin_failed'), context);
+        // Record the exception type and stack for local diagnostics, but never
+        // print the exception payload: request/plugin errors can carry tokens.
+        developer.log(
+          'Unexpected Google sign-in failure during $failureStage',
+          name: 'RAVEN23.auth.google',
+          error: error.runtimeType,
+          stackTrace: stackTrace,
+        );
+        final detail = _safeGoogleErrorDetail(error);
+        final message =
+            'Google sign-in failed during $failureStage.\\n'
+            'Error type: ${error.runtimeType}.\\n'
+            'Details: $detail';
+        await globalMethods.authErrorHandle(message, context);
       }
     } finally {
       if (mounted) setState(() => _googleLoading = false);
     }
+  }
+
+  String _safeGoogleErrorDetail(Object error) {
+    var detail = error.toString();
+    detail = detail.replaceAll(
+      RegExp(r'(?i)Bearer\\s+[^\\s,;]+'),
+      'Bearer [redacted]',
+    );
+    detail = detail.replaceAll(
+      RegExp(r'\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b'),
+      '[redacted token]',
+    );
+    detail = detail.replaceAll(
+      RegExp(r'(?i)(id_token|access_token)\\s*[:=]\\s*[^,\\s]+'),
+      r'\\$1=[redacted]',
+    );
+    if (detail.length > 240) detail = '${detail.substring(0, 240)}…';
+    return detail.isEmpty ? 'No additional exception message.' : detail;
   }
 
   String _googlePlatformMessage(PlatformException error) {

@@ -10,6 +10,7 @@ import 'package:raven23/provider/app_dependency_provider.dart';
 import 'package:raven23/provider/settings_provider.dart';
 import 'package:raven23/screens/common/landing_screen.dart';
 import 'package:raven23/screens/user/login_screen.dart';
+import 'package:raven23/widgets/google_sign_in_button.dart';
 import 'package:raven23/screens/user/signup_screen.dart';
 import 'package:raven23/screens/user/forgot_password.dart';
 import 'package:raven23/services/auth_session_controller.dart';
@@ -111,6 +112,30 @@ void main() {
     expect(find.text('account home'), findsOneWidget);
     expect(h.tokens.value, '7|sanitized-test-token');
     expect((h.adapter.requests.single.data as Map)['password'], ' secret123 ');
+    expect(tester.takeException(), null);
+  });
+  authTest(
+      'unexpected Google authentication failures show stage and exception details',
+      (tester) async {
+    h.google.authenticateError =
+        StateError('credential response could not be decoded');
+    await pumpPage(tester, const LoginScreen());
+    final googleButton = find.byType(GoogleSignInButton);
+    await tester.ensureVisible(googleButton);
+    await tester.tap(googleButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(
+      find.textContaining('Google authentication, Laravel exchange'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('StateError'), findsOneWidget);
+    expect(
+      find.textContaining('credential response could not be decoded'),
+      findsOneWidget,
+    );
+    expect(h.adapter.requests, isEmpty);
     expect(tester.takeException(), null);
   });
   authTest('phone login 401 shows a credential error and keeps the form usable',
