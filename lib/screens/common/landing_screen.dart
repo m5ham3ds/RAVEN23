@@ -212,8 +212,8 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
         stackTrace: stackTrace,
       );
       _showError(
-        'Google sign-in failed during $failureStage.\\n'
-        'Error type: ${error.runtimeType}.\\n'
+        'Google sign-in failed during $failureStage.\n'
+        'Error type: ${error.runtimeType}.\n'
         'Details: ${_safeGoogleErrorDetail(error)}',
       );
     } finally {
@@ -239,7 +239,7 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
       GoogleSignInExceptionCode.canceled =>
         'Google Sign-In returned canceled. Android Credential Manager can '
             'report an OAuth configuration failure as canceled after account '
-            'selection.\\nGoogle detail: ${detail ?? 'No native description was supplied.'}',
+            'selection.\nGoogle detail: ${detail ?? 'No native description was supplied.'}',
       GoogleSignInExceptionCode.interrupted =>
         'Google Sign-In was interrupted (${error.code.name}). '
             '${detail ?? 'Please try again.'}',
@@ -262,24 +262,24 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
     final detail = _safeGoogleErrorDetail(
       rawDetail.isEmpty ? error.code : rawDetail,
     );
-    return 'Google platform error (${error.code}).\\n$detail';
+    return 'Google platform error (${error.code}).\n$detail';
   }
 
   String _safeGoogleErrorDetail(Object error) {
     var detail = error.toString();
     detail = detail.replaceAll(
-      RegExp(r'Bearer\\s+[^\\s,;]+', caseSensitive: false),
+      RegExp(r'Bearer\s+[^\s,;]+', caseSensitive: false),
       'Bearer [redacted]',
     );
     detail = detail.replaceAll(
       RegExp(
-        r'\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b',
+        r'\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b',
       ),
       '[redacted token]',
     );
     detail = detail.replaceAll(
       RegExp(
-        r'(id_token|access_token)\\s*[:=]\\s*[^,\\s]+',
+        r'(id_token|access_token)\s*[:=]\s*[^,\s]+',
         caseSensitive: false,
       ),
       r'$1=[redacted]',

@@ -176,8 +176,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(Dialog), findsOneWidget);
-    expect(find.textContaining('Google Sign-In returned canceled'), findsOneWidget);
-    expect(find.textContaining('[16] Account reauth failed.'), findsOneWidget);
+    expect(
+      find.textContaining('Google Sign-In returned canceled'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('[16] Account reauth failed.'),
+      findsOneWidget,
+    );
     expect(h.google.signOuts, 1);
     expect(h.adapter.requests, isEmpty);
     expect(tester.takeException(), null);
