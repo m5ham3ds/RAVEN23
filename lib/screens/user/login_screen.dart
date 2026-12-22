@@ -150,8 +150,14 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
             : 'Google Sign-In failed (${error.code.name}): $detail',
       };
       globalMethods.authErrorHandle(message, context);
-    } on PlatformException catch (error) {
+    } on PlatformException catch (error, stackTrace) {
       if (!mounted) return;
+      developer.log(
+        'Google platform failure (${error.code})',
+        name: 'RAVEN23.auth.google',
+        error: error.runtimeType,
+        stackTrace: stackTrace,
+      );
       globalMethods.authErrorHandle(_googlePlatformMessage(error), context);
     } catch (error, stackTrace) {
       if (mounted) {
@@ -200,10 +206,14 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
         error.message?.toLowerCase().contains('network') == true) {
       return tr('check_connection');
     }
-    final detail = (error.message?.isNotEmpty ?? false)
-        ? error.message!
-        : error.code;
-    return '${tr('google_signin_failed')}\n$detail';
+    final rawDetail = [
+      if (error.message?.trim().isNotEmpty == true) error.message!.trim(),
+      if (error.details != null) error.details.toString(),
+    ].join(' | ');
+    final detail = _safeGoogleErrorDetail(
+      rawDetail.isEmpty ? error.code : rawDetail,
+    );
+    return 'Google platform error (${error.code}).\n$detail';
   }
 
   @override

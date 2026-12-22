@@ -138,6 +138,29 @@ void main() {
     expect(h.adapter.requests, isEmpty);
     expect(tester.takeException(), null);
   });
+  authTest(
+      'Google platform exceptions show their code and sanitized details',
+      (tester) async {
+    h.google.authenticateError = PlatformException(
+      code: 'credential_error',
+      message: 'ID token extraction failed',
+    );
+    await pumpPage(tester, const LoginScreen());
+    final googleButton = find.byType(GoogleSignInButton);
+    await tester.ensureVisible(googleButton);
+    await tester.tap(googleButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(
+      find.textContaining('Google platform error (credential_error)'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('ID token extraction failed'), findsOneWidget);
+    expect(find.text('Google sign-in failed. Please try again.'), findsNothing);
+    expect(h.adapter.requests, isEmpty);
+    expect(tester.takeException(), null);
+  });
   authTest('phone login 401 shows a credential error and keeps the form usable',
       (tester) async {
     h.adapter.enqueueJson({'success': false, 'message': 'Invalid credentials'},
