@@ -16,7 +16,7 @@ class Raven23AuthService {
   Future<AuthSession> signIn({required String email, required String password, int? replaceDeviceId}) async =>
       _value(await session.signIn(LoginRequest(email: email, password: password), replaceDeviceId: replaceDeviceId));
   Future<void> signInAnonymously() => session.enterGuest();
-  Future<AuthSession?> signInWithGoogle({int? replaceDeviceId}) async =>
+  Future<AuthSession> signInWithGoogle({int? replaceDeviceId}) async =>
       _value(await session.signInWithGoogle(replaceDeviceId: replaceDeviceId));
 
   /// Runs [signIn], and while the account is at its device limit asks [pick]

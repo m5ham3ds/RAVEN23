@@ -42,9 +42,13 @@ class FakeGoogleIdentity implements GoogleIdentityClient {
   Object? authenticateError;
   int signOuts = 0;
   @override
-  Future<String?> authenticate() async {
+  Future<String> authenticate() async {
     if (authenticateError != null) throw authenticateError!;
-    return idToken;
+    final token = idToken;
+    if (token == null || token.trim().isEmpty) {
+      throw const GoogleIdentityTokenException();
+    }
+    return token;
   }
   @override
   Future<void> signOut() async {

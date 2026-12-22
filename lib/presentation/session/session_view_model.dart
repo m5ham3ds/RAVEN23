@@ -243,17 +243,18 @@ class SessionViewModel extends ChangeNotifier {
   /// person picks a device to sign out so Google does not ask again.
   String? _deviceLimitedGoogleToken;
 
-  Future<Result<AuthSession?>> signInWithGoogle({int? replaceDeviceId}) async {
+  Future<Result<AuthSession>> signInWithGoogle({int? replaceDeviceId}) async {
     final revision = _revision;
     final idToken = replaceDeviceId != null && _deviceLimitedGoogleToken != null
-        ? _deviceLimitedGoogleToken
+        ? _deviceLimitedGoogleToken!
         : await google.authenticate();
     _deviceLimitedGoogleToken = null;
     if (revision != _revision) {
       return const Result.err(
           Failure.unknown(message: 'Session changed. Please try again.'));
     }
-    if (idToken == null) return const Result.ok(null);
+    // Google authentication either supplies a valid ID token or throws.
+    // Never turn a missing identity into a successful no-op session result.
     final result = await _authenticate(
         () => repository.signInWithGoogle(idToken,
             guestToken: _guestToken, replaceDeviceId: replaceDeviceId),

@@ -1,7 +1,9 @@
 import 'package:google_sign_in/google_sign_in.dart';
 
 abstract interface class GoogleIdentityClient {
-  Future<String?> authenticate();
+  /// Returns a non-empty Google ID token or throws an authentication error.
+  /// A successful null result is not a valid outcome of Google Sign-In.
+  Future<String> authenticate();
   Future<void> signOut();
 }
 
@@ -85,7 +87,7 @@ class PlatformGoogleIdentityClient implements GoogleIdentityClient {
   );
 
   @override
-  Future<String?> authenticate() async {
+  Future<String> authenticate() async {
     final token = await _driver.authenticate(
       serverClientId: _serverClientId,
     );

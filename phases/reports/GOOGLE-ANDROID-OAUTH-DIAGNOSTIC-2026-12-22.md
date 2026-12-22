@@ -147,3 +147,32 @@ Android CI #433 reached the focused Flutter test suite. The new unexpected-error
 - The Laravel HTTP integration #29 passed.
 - CI #433 did not proceed to Android wrapper/tests/APK because its Flutter test prerequisite failed.
 - The next full run will validate the corrected dialog lifecycle and both new Google diagnostic widget tests.
+
+
+## Non-null identity contract follow-up — 22 December 2026
+
+### CI #434 artifact evidence
+
+- Android CI #434 completed all workflow steps successfully on App main `1f8b0592d479a84b56ba9340f98ae1a5e27b7026`.
+- It built and uploaded ARM64 APK artifact ID `17512555130`.
+- The workflow extracted the actual APK signer SHA-1 as `5f5910d24c0328b2ae71ab4ec4c24340fd961610` and confirmed it matches `android/google-oauth-clients.json`.
+- The workflow's own output says remote Google Cloud OAuth registration was not checked. A local match is not evidence that Google accepts the OAuth request.
+
+### Remaining source-level no-op path
+
+The mobile login screen already displays native Google and unexpected exception details, but the lower-level interface still allowed `authenticate()` to return null. `SessionViewModel.signInWithGoogle()` then returned `Result.ok(null)`, which represented a successful result without an authenticated session. This was an invalid and misleading contract for the Android Credential Manager path.
+
+The correction makes the contract non-nullable end-to-end:
+
+- `GoogleIdentityClient.authenticate()` returns a non-empty ID token or throws.
+- `SessionViewModel.signInWithGoogle()` returns `Result<AuthSession>`; it no longer returns `Result.ok(null)`.
+- `Raven23AuthService.signInWithGoogle()` exposes a non-null authenticated session on success.
+- The test fake rejects a missing/empty ID token, and a session regression verifies that this failure is thrown, no request is sent to Laravel, and no token is persisted.
+
+### Live diagnostic boundary
+
+A Render request-log query for 22 December from 04:30 UTC through 16:00 UTC returned no request records at all, including unrelated paths. Therefore that empty result cannot be used to conclude that a Google attempt did or did not reach Laravel. Correlation must be repeated in a window where normal app requests are also visible.
+
+The exact on-device exception from the latest APK still has not been captured in this audit. Owner-confirmed package/SHA-1/Web-client values remain consistent, while OAuth consent-screen audience and test-user settings have not been independently verified. Do not weaken Laravel ID-token signature/audience validation, switch to an Android client ID as `serverClientId`, enable Firebase Auth for this separate Laravel flow, or change account-linking policy as a speculative fix.
+
+**Status:** source contract correction committed pending fresh CI; physical-device Google sign-in and the first successful `POST /api/v1/auth/google` remain acceptance criteria for Phase66G.

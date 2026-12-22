@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:raven23/core/error/failure.dart';
 import 'package:raven23/core/error/result.dart';
 import 'package:raven23/data/models/auth_requests.dart';
+import 'package:raven23/data/sources/google_identity_client.dart';
 import 'package:raven23/presentation/session/session_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../support/session_harness.dart';
@@ -230,19 +231,18 @@ void main() {
     expect(h.preferences.getJson('session.user'), null);
     expect(h.google.signOuts, 1);
   });
-  test('Google cancellation leaves state unchanged and sends no request',
+  test('missing Google ID token fails instead of creating a no-op result',
       () async {
     await h.session.restore();
-    final result = await h.session.signInWithGoogle();
-    expect(result, isA<Ok>());
-    expect(
-        result.when(
-            ok: (value) => value, err: (_) => fail('Cancelled login failed')),
-        null);
+    await expectLater(
+      h.session.signInWithGoogle(),
+      throwsA(isA<GoogleIdentityTokenException>()),
+    );
     expect(h.session.state, const SessionState.guest());
+    expect(h.tokens.value, null);
     expect(h.adapter.requests, isEmpty);
   });
-  test('Google exchange sends access token and persists the Sanctum session',
+  test('Google exchange sends ID token and persists the Sanctum session',
       () async {
     h.google.idToken = 'google-id-token';
     h.adapter.enqueueJson(authFixture());

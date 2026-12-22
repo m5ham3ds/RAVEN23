@@ -137,3 +137,15 @@ The widget test required three corrections: initialize mock SharedPreferences be
 **Protected-scope impact:** no player, offline/download, subtitle, source-priority, quality, Manga/Mihon, Home or navigation behavior was intentionally changed. Changes were limited to Recently Watched sync transport/repository/engine, related sync and owner-transfer tests, and the Android CI focused-test inventory.
 
 **Disposition:** 66D and 66F are accepted at the automated client/build level. Phase66 remains `IN_PROGRESS`; 66G live staging/physical-device acceptance and external identity/mail decisions remain open. No Backend PHP, route, schema, migration, database, provider, secret, deployment or production data was changed.
+
+
+## 10. Google identity-token contract audit — 22 December 2026
+
+**App main before this correction:** `1f8b0592d479a84b56ba9340f98ae1a5e27b7026`.
+
+- Android CI #434 completed successfully on that commit: Flutter formatting/analyze and the focused auth suite passed; Android ABI/offline-download contract tests passed; the ARM64 release APK built and passed package, ABI and signer audit.
+- The actual APK signer SHA-1 was `5f5910d24c0328b2ae71ab4ec4c24340fd961610`, matching the locally maintained OAuth metadata and the Android SHA-1 previously supplied/confirmed by the owner. The workflow explicitly does **not** query Google Cloud's remote OAuth registration.
+- A source audit found that `GoogleIdentityClient.authenticate()` still returned `Future<String?>`, while `SessionViewModel.signInWithGoogle()` converted null into `Result.ok(null)`. That retained a successful no-op branch even though the native Credential Manager driver is intended to return a non-empty ID token or throw.
+- The client contract and auth adapter now use non-null token/session types. The session no longer interprets a missing ID token as successful cancellation; the fake identity client throws `GoogleIdentityTokenException` for a missing/empty token, and a focused regression verifies that no Laravel request or session is created.
+- This is a client correctness hardening, not proof that the current physical-device OAuth failure is resolved. The consent-screen audience/test-user policy and a successful on-device Google-to-Laravel journey remain unverified under 66G.
+- No Backend source, environment variable, OAuth client, Firebase provider, secret, deployment or account policy was changed.
