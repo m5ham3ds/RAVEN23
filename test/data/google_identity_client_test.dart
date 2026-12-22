@@ -1,68 +1,71 @@
-import 'package:raven23/data/sources/google_identity_client.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:raven23/data/sources/google_identity_client.dart';
 
-class PluginAuth implements GoogleSignInAuthentication {
-  PluginAuth({this.accessToken, this.idToken});
-  @override
-  final String? accessToken;
-  @override
-  final String? idToken;
-  @override
-  String? get serverAuthCode => null;
-}
+class FakeGoogleSignInDriver implements GoogleSignInDriver {
+  FakeGoogleSignInDriver({this.token});
 
-class PluginAccount implements GoogleSignInAccount {
-  PluginAccount(this.auth);
-  final GoogleSignInAuthentication auth;
-  @override
-  Future<GoogleSignInAuthentication> get authentication async => auth;
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+  String? token;
+  String? receivedServerClientId;
+  int authenticateCalls = 0;
+  int signOutCalls = 0;
 
-class PluginClient extends GoogleSignIn {
-  GoogleSignInAccount? account;
-  int signOuts = 0;
   @override
-  Future<GoogleSignInAccount?> signIn() async => account;
+  Future<String?> authenticate({required String serverClientId}) async {
+    authenticateCalls++;
+    receivedServerClientId = serverClientId;
+    return token;
+  }
+
   @override
-  Future<GoogleSignInAccount?> signOut() async {
-    signOuts++;
-    return null;
+  Future<void> signOut({required String serverClientId}) async {
+    signOutCalls++;
+    receivedServerClientId = serverClientId;
   }
 }
 
 void main() {
-  test('sends the ID token even when an access token exists', () async {
-    final plugin = PluginClient()
-      ..account =
-          PluginAccount(PluginAuth(accessToken: 'access', idToken: 'id'));
-    expect(await PlatformGoogleIdentityClient(client: plugin).authenticate(),
-        'id');
-  });
-  test('an access token alone cannot sign in', () async {
-    final plugin = PluginClient()
-      ..account = PluginAccount(PluginAuth(accessToken: 'access'));
-    await expectLater(
-        PlatformGoogleIdentityClient(client: plugin).authenticate(),
-        throwsFormatException);
-  });
-  test('cancel returns null without an exchange', () async {
+  test('requests an ID token using the registered Web OAuth client', () async {
+    final driver = FakeGoogleSignInDriver()..token = 'google-id-token';
+
+    final token = await PlatformGoogleIdentityClient(driver: driver)
+        .authenticate();
+
+    expect(token, 'google-id-token');
+    expect(driver.authenticateCalls, 1);
     expect(
-        await PlatformGoogleIdentityClient(client: PluginClient())
-            .authenticate(),
-        null);
+      driver.receivedServerClientId,
+      '1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com',
+    );
   });
-  test('missing Google tokens produce a useful error', () async {
-    final plugin = PluginClient()..account = PluginAccount(PluginAuth());
+
+  test('a canceled account picker does not exchange a token', () async {
+    final driver = FakeGoogleSignInDriver();
+
+    expect(
+      await PlatformGoogleIdentityClient(driver: driver).authenticate(),
+      isNull,
+    );
+    expect(driver.authenticateCalls, 1);
+  });
+
+  test('an empty ID token is rejected', () async {
+    final driver = FakeGoogleSignInDriver()..token = '';
+
     await expectLater(
-        PlatformGoogleIdentityClient(client: plugin).authenticate(),
-        throwsFormatException);
+      PlatformGoogleIdentityClient(driver: driver).authenticate(),
+      throwsFormatException,
+    );
   });
-  test('logout calls the Google plugin once', () async {
-    final plugin = PluginClient();
-    await PlatformGoogleIdentityClient(client: plugin).signOut();
-    expect(plugin.signOuts, 1);
+
+  test('logout delegates once to the Google driver', () async {
+    final driver = FakeGoogleSignInDriver();
+
+    await PlatformGoogleIdentityClient(driver: driver).signOut();
+
+    expect(driver.signOutCalls, 1);
+    expect(
+      driver.receivedServerClientId,
+      '1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com',
+    );
   });
 }
