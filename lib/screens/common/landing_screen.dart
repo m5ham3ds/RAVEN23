@@ -189,11 +189,19 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
       settings.analytics.trackLogin('google');
       // UserState's session gate swaps this landing screen for the app shell.
     } on AuthActionException catch (error) {
-      if (mounted) _showError(_googleAuthMessage(error));
+      if (mounted) {
+        _showError(_withGoogleCredentialCleanup(_googleAuthMessage(error)));
+      }
     } on GoogleIdentityTokenException catch (error) {
-      if (mounted) _showError(error.message);
+      if (mounted) {
+        _showError(_withGoogleCredentialCleanup(error.message));
+      }
     } on GoogleSignInException catch (error) {
-      if (mounted) _showError(_googleSignInExceptionMessage(error));
+      if (mounted) {
+        _showError(
+          _withGoogleCredentialCleanup(_googleSignInExceptionMessage(error)),
+        );
+      }
     } on PlatformException catch (error, stackTrace) {
       if (!mounted) return;
       developer.log(
@@ -202,7 +210,7 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
         error: error.runtimeType,
         stackTrace: stackTrace,
       );
-      _showError(_googlePlatformMessage(error));
+      _showError(_withGoogleCredentialCleanup(_googlePlatformMessage(error)));
     } catch (error, stackTrace) {
       if (!mounted) return;
       developer.log(
@@ -212,13 +220,25 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
         stackTrace: stackTrace,
       );
       _showError(
-        'Google sign-in failed during $failureStage.\n'
-        'Error type: ${error.runtimeType}.\n'
-        'Details: ${_safeGoogleErrorDetail(error)}',
+        _withGoogleCredentialCleanup(
+          'Google sign-in failed during $failureStage.\n'
+          'Error type: ${error.runtimeType}.\n'
+          'Details: ${_safeGoogleErrorDetail(error)}',
+        ),
       );
     } finally {
       if (mounted) setState(() => _loadingGoogle = false);
     }
+  }
+  String _withGoogleCredentialCleanup(String message) {
+    final status = _authService.googleCredentialCleanupDiagnostic;
+    if (status == null) return message;
+    final line = 'Credential Manager cleanup: $status.';
+    final parts = message.split('\n');
+    if (parts.length >= 3) {
+      return '${parts.first} ($line)\n${parts.skip(1).join('\n')}';
+    }
+    return '$message\n$line';
   }
   String _googleAuthMessage(AuthActionException error) {
     return switch (error.code) {

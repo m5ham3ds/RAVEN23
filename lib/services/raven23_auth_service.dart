@@ -11,6 +11,8 @@ class Raven23AuthService {
   Raven23AuthService({SessionViewModel? session}) : _provided = session;
   final SessionViewModel? _provided;
   SessionViewModel get session => _provided ?? AuthRuntime.session;
+  String? get googleCredentialCleanupDiagnostic =>
+      session.googleCredentialCleanupDiagnostic;
   T _value<T>(Result<T> result) => result.when(ok: (value) => value,
       err: (failure) => throw AuthActionException.fromFailure(failure));
   Future<AuthSession> signIn({required String email, required String password, int? replaceDeviceId}) async =>

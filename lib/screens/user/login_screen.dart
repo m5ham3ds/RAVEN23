@@ -122,21 +122,23 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
       );
     } on AuthActionException catch (error) {
       if (!mounted) return;
-      if (error.code == 'account-exists-with-different-credential') {
-        globalMethods.authErrorHandle(error.message, context);
-      } else if (error.code == 'invalid-credential') {
-        globalMethods.authErrorHandle(tr('invalid_credential'), context);
-      } else if (error.code == 'user-disabled') {
-        globalMethods.authErrorHandle(tr('banned_user'), context);
-      } else if (error.code == 'network-request-failed') {
-        globalMethods.authErrorHandle(tr('check_connection'), context);
-      } else {
-        globalMethods.authErrorHandle(error.message, context);
-      }
+      final message = switch (error.code) {
+        'account-exists-with-different-credential' => error.message,
+        'invalid-credential' => tr('invalid_credential'),
+        'user-disabled' => tr('banned_user'),
+        'network-request-failed' => tr('check_connection'),
+        _ => error.message,
+      };
+      globalMethods.authErrorHandle(
+        _withGoogleCredentialCleanup(message),
+        context,
+      );
     } on GoogleIdentityTokenException catch (error) {
-      if (mounted) {
-        globalMethods.authErrorHandle(error.message, context);
-      }
+      if (!mounted) return;
+      globalMethods.authErrorHandle(
+        _withGoogleCredentialCleanup(error.message),
+        context,
+      );
     } on GoogleSignInException catch (error) {
       if (!mounted) return;
       final rawDetail = error.description?.trim();
@@ -145,15 +147,20 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
           : _safeGoogleErrorDetail(rawDetail);
       final message = switch (error.code) {
         GoogleSignInExceptionCode.canceled =>
-          'Google Sign-In returned canceled. If you selected an account, Android Credential Manager can report an OAuth configuration problem as canceled. Check the OAuth consent-screen audience/test-user settings and the registered Android package, signing SHA-1 and Web server client ID.'
-          '${detail == null ? '' : '\nGoogle detail: $detail'}',
+          'Google Sign-In canceled.\n'
+              'Google detail: ${detail ?? 'No native description was supplied.'}',
         GoogleSignInExceptionCode.interrupted =>
-          'Google Sign-In was interrupted (${error.code.name}). ${detail ?? 'Please try again.'}',
+          'Google Sign-In interrupted.\n'
+              'Google detail: ${detail ?? 'No native description was supplied.'}',
         _ => detail == null
             ? 'Google Sign-In failed (${error.code.name}).'
-            : 'Google Sign-In failed (${error.code.name}): $detail',
+            : 'Google detail: $detail\n'
+                'Google Sign-In code: ${error.code.name}.',
       };
-      globalMethods.authErrorHandle(message, context);
+      globalMethods.authErrorHandle(
+        _withGoogleCredentialCleanup(message),
+        context,
+      );
     } on PlatformException catch (error, stackTrace) {
       if (!mounted) return;
       developer.log(
@@ -162,30 +169,43 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
         error: error.runtimeType,
         stackTrace: stackTrace,
       );
-      globalMethods.authErrorHandle(_googlePlatformMessage(error), context);
+      globalMethods.authErrorHandle(
+        _withGoogleCredentialCleanup(_googlePlatformMessage(error)),
+        context,
+      );
     } catch (error, stackTrace) {
-      if (mounted) {
-        // Record the exception type and stack for local diagnostics, but never
-        // print the exception payload: request/plugin errors can carry tokens.
-        developer.log(
-          'Unexpected Google sign-in failure during $failureStage',
-          name: 'RAVEN23.auth.google',
-          error: error.runtimeType,
-          stackTrace: stackTrace,
-        );
-        final detail = _safeGoogleErrorDetail(error);
-        final errorType = error.runtimeType.toString();
-        final message =
-            'Google sign-in failed during $failureStage.\n'
-            'Error type: $errorType.\n'
-            'Details: $detail';
-        globalMethods.authErrorHandle(message, context);
-      }
+      if (!mounted) return;
+      developer.log(
+        'Unexpected Google sign-in failure during $failureStage',
+        name: 'RAVEN23.auth.google',
+        error: error.runtimeType,
+        stackTrace: stackTrace,
+      );
+      final detail = _safeGoogleErrorDetail(error);
+      final errorType = error.runtimeType.toString();
+      final message =
+          'Google sign-in failed during $failureStage.\n'
+          'Error type: $errorType.\n'
+          'Details: $detail';
+      globalMethods.authErrorHandle(
+        _withGoogleCredentialCleanup(message),
+        context,
+      );
     } finally {
       if (mounted) setState(() => _googleLoading = false);
     }
   }
 
+  String _withGoogleCredentialCleanup(String message) {
+    final status = authService.googleCredentialCleanupDiagnostic;
+    if (status == null) return message;
+    final line = 'Credential Manager cleanup: $status.';
+    final parts = message.split('\n');
+    if (parts.length >= 3) {
+      return '${parts.first} ($line)\n${parts.skip(1).join('\n')}';
+    }
+    return '$message\n$line';
+  }
   String _safeGoogleErrorDetail(Object error) {
     var detail = error.toString();
     detail = detail.replaceAll(

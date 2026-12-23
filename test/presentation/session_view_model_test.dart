@@ -253,8 +253,27 @@ void main() {
     );
 
     expect(h.google.signOuts, 1);
+    expect(h.session.googleCredentialCleanupDiagnostic, 'succeeded');
     expect(h.adapter.requests, isEmpty);
     expect(h.tokens.value, null);
+  });
+  test('Google cleanup failure is recorded without replacing the auth error',
+      () async {
+    final nativeError = UnsupportedError('native authentication failure');
+    h.google.authenticateError = nativeError;
+    h.google.signOutError = StateError('private cleanup detail');
+
+    await expectLater(
+      h.session.signInWithGoogle(),
+      throwsA(same(nativeError)),
+    );
+
+    expect(h.google.signOuts, 1);
+    expect(
+      h.session.googleCredentialCleanupDiagnostic,
+      'failed (StateError)',
+    );
+    expect(h.adapter.requests, isEmpty);
   });
   test('Google exchange failure clears provider state for the next attempt',
       () async {
@@ -268,6 +287,7 @@ void main() {
 
     expect(result, isA<Err>());
     expect(h.google.signOuts, 1);
+    expect(h.session.googleCredentialCleanupDiagnostic, 'succeeded');
     expect(h.tokens.value, null);
   });
   test('device-limit Google retry preserves token until device replacement',

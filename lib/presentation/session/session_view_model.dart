@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:raven23/core/cache/http_cache.dart';
@@ -33,6 +34,12 @@ class SessionViewModel extends ChangeNotifier {
   final KvStore preferences;
   final HttpCache cache;
   final GoogleIdentityClient google;
+
+  /// Outcome of the last best-effort Credential Manager reset.
+  /// This is diagnostic-only; it never changes the authentication result.
+  String? _googleCredentialCleanupDiagnostic;
+  String? get googleCredentialCleanupDiagnostic =>
+      _googleCredentialCleanupDiagnostic;
 
   /// In local development a guest session is persisted on-device and does not
   /// call Laravel's auth/guest endpoint. Email/account actions still require
@@ -250,12 +257,21 @@ class SessionViewModel extends ChangeNotifier {
   Future<void> _resetGoogleCredentialState() async {
     try {
       await google.signOut();
-    } catch (_) {
-      // Google cleanup is best-effort; preserve the original auth result.
+      _googleCredentialCleanupDiagnostic = 'succeeded';
+    } catch (error, stackTrace) {
+      _googleCredentialCleanupDiagnostic = 'failed (${error.runtimeType})';
+      // Never log exception payloads: platform errors can contain sensitive data.
+      developer.log(
+        'Google Credential Manager signOut failed (${error.runtimeType})',
+        name: 'RAVEN23.auth.google',
+        error: error.runtimeType,
+        stackTrace: stackTrace,
+      );
     }
   }
 
   Future<Result<AuthSession>> signInWithGoogle({int? replaceDeviceId}) async {
+    _googleCredentialCleanupDiagnostic = null;
     final revision = _revision;
     final cachedIdToken = replaceDeviceId == null
         ? null
