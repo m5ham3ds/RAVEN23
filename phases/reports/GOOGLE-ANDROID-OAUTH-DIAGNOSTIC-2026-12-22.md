@@ -253,3 +253,63 @@ The test harness now records provider call order; focused tests cover preflight 
 
 **Still pending:** physical-device sign-in using this exact APK and confirmation of a Laravel-authenticated session plus `POST /api/v1/auth/google`. Email/password success and CI success do not satisfy that Google acceptance test. Preserve strict backend token verification; do not substitute the Android OAuth client ID for the Web server client ID or turn on Firebase Auth for this flow.
 
+
+
+---
+
+## Authoritative owner-transcribed Google Auth Platform snapshot — 24 December 2026
+
+**Purpose and precedence:** This section records the owner's latest text transcription of Google Auth Platform. It supersedes any earlier statement in this report that the remote Android OAuth client's package/SHA-1 pair was confirmed to match the current RAVEN23 application and CI signer. The console transcription contains material mismatches; do not silently normalize them.
+
+### 1. Branding page — transcribed values
+
+- App name: `RAVEN23`.
+- User support email: `msalah564s@gmail.com`.
+- Authorized domain shown: `raven23-m5ham3ds.firebaseapp.com`.
+- Developer contact email: `msalah564s@gmail.com`.
+- The supplied transcription does not show configured homepage, privacy-policy URL or terms-of-service URL values. Do not infer that they are configured.
+- This is consent-screen branding/domain information. It does not establish that Android package/SHA-1 registration is correct.
+
+### 2. Android OAuth client — transcribed values
+
+- Client ID: `1021333219041-u4n31iqa28upngeffq8goc8r12p6i9rd.apps.googleusercontent.com`.
+- Client type: Android.
+- Console name: `Android client for com.m5ham3d.raven23 (auto created by Google Service)`.
+- Package name shown: `com.m5ham3d.raven23`.
+- SHA-1 as transcribed by the owner: `5F:59:10:D2:4C:03:28:B2:AE:71:AB:4E:C4:C2:43:40:FD:96:16:10`.
+- Console note says changes may take 5 minutes to a few hours.
+
+**Mismatch requiring verification:** RAVEN23's Gradle/application package and CI-built APK package are `com.m5ham3ds.raven23` (with an additional `s` after `m5ham3d`), not the package string transcribed from this Android OAuth client. Also, the CI signer SHA-1 recorded in the build evidence is `5F:59:10:D2:4C:03:28:B2:AE:71:AB:1E:C4:C2:43:40:FD:96:16:10`; the transcription above says `AB:4E:C4`, not `AB:1E:C4`. These are not exact matches. The console client therefore must **not** be described as matching the current APK until the owner rechecks/corrects the exact console fields. No OAuth client was edited or deleted by this report update.
+
+### 3. Web OAuth client — transcribed values
+
+- Client ID as transcribed: `102133219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com`.
+- Client type: Web application.
+- Console name: `Web client (auto created by Google Service)`.
+- Authorized JavaScript origins transcribed:
+  - `http://localhost`
+  - `http://localhost:5000`
+  - `https://raven23-m5ham3ds.firebaseapp.com` (the supplied text had URL punctuation/formatting corruption; this normalized form is an interpretation, not independently verified).
+- Authorized redirect URI transcribed:
+  - `https://raven23-m5ham3ds.firebaseapp.com/__/auth/handler` (normalized from the supplied text; exact console spelling should be checked if used).
+- The Web client ID expected by current RAVEN23 source and Backend configuration is `1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com`.
+
+**Mismatch requiring verification:** The transcribed Web client ID appears to omit/reorder digits in its project-number prefix. Do not assume it is the same client as the source-configured Web client. Compare the complete ID character-by-character in the Console. Do not change Flutter's `serverClientId` or Laravel's verifier audience based only on this transcription.
+
+### 4. Source/build baseline (separate from console transcription)
+
+- App repository: `m5ham3ds/RAVEN23`, branch `main`.
+- Application package: `com.m5ham3ds.raven23`.
+- CI artifact signer SHA-1: `5F:59:10:D2:4C:03:28:B2:AE:71:AB:1E:C4:C2:43:40:FD:96:16:10`.
+- Web/server client ID configured in app source and expected by Backend: `1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com`.
+- Flow remains Google Android identity → ID token → Laravel `POST /api/v1/auth/google`; Firebase Authentication is not enabled as a substitute.
+- CI can verify the APK package and signing certificate and source consistency; it cannot verify the live Google Cloud Console client records.
+
+### 5. Immutable evidence and change-control rule
+
+Treat this dated snapshot as a fixed evidence record, not as permission to edit Google Cloud configuration. Preserve the exact values as transcribed, including apparent errors, so the audit trail remains faithful. Do not overwrite or silently “correct” this snapshot. Any later verified correction must be added as a separately dated addendum with the exact source of verification. Do not modify/delete OAuth clients, alter app identifiers, change the Web client audience, or change Laravel token verification without explicit owner authorization and a documented reason.
+
+### 6. Current diagnostic conclusion
+
+The latest transcription does **not** establish that the Android client is registered for the exact RAVEN23 package and CI signer, nor that the displayed Web client ID is the exact Web client ID configured by the app and Backend. These are now concrete configuration discrepancies to resolve before further speculative code changes. The Branding domain entry alone cannot resolve either discrepancy. Physical-device Google sign-in remains unaccepted until a valid ID token is obtained, Laravel receives `POST /api/v1/auth/google`, and a Laravel session is established.
+
