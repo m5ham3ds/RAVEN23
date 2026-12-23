@@ -237,14 +237,14 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
         : _safeGoogleErrorDetail(rawDetail);
     return switch (error.code) {
       GoogleSignInExceptionCode.canceled =>
-        'Google Sign-In canceled.\\n'
+        'Google Sign-In canceled.\n'
             'Google detail: ${detail ?? 'No native description was supplied.'}',
       GoogleSignInExceptionCode.interrupted =>
-        'Google Sign-In interrupted.\\n'
+        'Google Sign-In interrupted.\n'
             'Google detail: ${detail ?? 'No native description was supplied.'}',
       _ => detail == null
           ? 'Google Sign-In failed (${error.code.name}).'
-          : 'Google detail: $detail\\n'
+          : 'Google detail: $detail\n'
               'Google Sign-In code: ${error.code.name}.',
     };
   }

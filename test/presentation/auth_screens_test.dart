@@ -210,7 +210,7 @@ void main() {
     );
     expect(
       snackText.data,
-      'Google Sign-In canceled.\\n'
+      'Google Sign-In canceled.\n'
       'Google detail: [16] Account reauth failed.',
     );
     expect(snackText.maxLines, 3);
