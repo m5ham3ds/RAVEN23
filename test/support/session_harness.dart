@@ -42,8 +42,10 @@ class FakeGoogleIdentity implements GoogleIdentityClient {
   Object? authenticateError;
   Object? signOutError;
   int signOuts = 0;
+  final List<String> calls = <String>[];
   @override
   Future<String> authenticate() async {
+    calls.add('authenticate');
     if (authenticateError != null) throw authenticateError!;
     final token = idToken;
     if (token == null || token.trim().isEmpty) {
@@ -53,6 +55,7 @@ class FakeGoogleIdentity implements GoogleIdentityClient {
   }
   @override
   Future<void> signOut() async {
+    calls.add('signOut');
     signOuts++;
     if (signOutError != null) throw signOutError!;
   }

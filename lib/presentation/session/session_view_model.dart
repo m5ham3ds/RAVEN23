@@ -35,8 +35,14 @@ class SessionViewModel extends ChangeNotifier {
   final HttpCache cache;
   final GoogleIdentityClient google;
 
-  /// Outcome of the last best-effort Credential Manager reset.
-  /// This is diagnostic-only; it never changes the authentication result.
+  /// Outcome of the provider-state reset immediately before an explicit
+  /// Google authentication attempt. This is diagnostic-only.
+  String? _googleCredentialPreflightDiagnostic;
+  String? get googleCredentialPreflightDiagnostic =>
+      _googleCredentialPreflightDiagnostic;
+
+  /// Outcome of the best-effort provider-state reset after an authentication
+  /// or Laravel exchange failure. This never replaces the original failure.
   String? _googleCredentialCleanupDiagnostic;
   String? get googleCredentialCleanupDiagnostic =>
       _googleCredentialCleanupDiagnostic;
@@ -250,27 +256,36 @@ class SessionViewModel extends ChangeNotifier {
   /// person picks a device to sign out so Google does not ask again.
   String? _deviceLimitedGoogleToken;
 
-  /// Clears Google's own Credential Manager account relationship without
-  /// allowing a cleanup error to hide the original authentication outcome.
-  /// This also makes a retry start from a clean provider state after a failed
-  /// Google-to-Laravel exchange.
-  Future<void> _resetGoogleCredentialState() async {
+  /// Attempts to clear Google's own Credential Manager account relationship.
+  /// A failure is diagnostic-only: it must not mask the original auth result.
+  Future<String> _attemptGoogleCredentialReset(String stage) async {
     try {
       await google.signOut();
-      _googleCredentialCleanupDiagnostic = 'succeeded';
+      return 'succeeded';
     } catch (error, stackTrace) {
-      _googleCredentialCleanupDiagnostic = 'failed (${error.runtimeType})';
       // Never log exception payloads: platform errors can contain sensitive data.
       developer.log(
-        'Google Credential Manager signOut failed (${error.runtimeType})',
+        'Google Credential Manager $stage reset failed (${error.runtimeType})',
         name: 'RAVEN23.auth.google',
         error: error.runtimeType,
         stackTrace: stackTrace,
       );
+      return 'failed (${error.runtimeType})';
     }
   }
 
+  Future<void> _prepareGoogleCredentialState() async {
+    _googleCredentialPreflightDiagnostic =
+        await _attemptGoogleCredentialReset('pre-authentication');
+  }
+
+  Future<void> _resetGoogleCredentialState() async {
+    _googleCredentialCleanupDiagnostic =
+        await _attemptGoogleCredentialReset('post-failure');
+  }
+
   Future<Result<AuthSession>> signInWithGoogle({int? replaceDeviceId}) async {
+    _googleCredentialPreflightDiagnostic = null;
     _googleCredentialCleanupDiagnostic = null;
     final revision = _revision;
     final cachedIdToken = replaceDeviceId == null
@@ -278,7 +293,18 @@ class SessionViewModel extends ChangeNotifier {
         : _deviceLimitedGoogleToken;
     late final String idToken;
     try {
-      idToken = cachedIdToken ?? await google.authenticate();
+      if (cachedIdToken != null) {
+        // Device-limit replacement must reuse the already acquired token.
+        // Do not clear provider state or open the account chooser again.
+        idToken = cachedIdToken;
+      } else {
+        // A prior app version or an interrupted auth attempt may have left an
+        // account relationship cached by Credential Manager. Clear it before
+        // every new interactive sign-in so Google does not enter a stale
+        // AccountReauth path. Keep the cleanup best-effort and visible.
+        await _prepareGoogleCredentialState();
+        idToken = await google.authenticate();
+      }
     } catch (_) {
       _deviceLimitedGoogleToken = null;
       await _resetGoogleCredentialState();

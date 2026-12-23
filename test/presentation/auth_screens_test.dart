@@ -184,7 +184,7 @@ void main() {
       find.textContaining('[16] Account reauth failed.'),
       findsOneWidget,
     );
-    expect(h.google.signOuts, 1);
+    expect(h.google.signOuts, 2);
     expect(h.adapter.requests, isEmpty);
     expect(tester.takeException(), null);
   });
@@ -212,11 +212,11 @@ void main() {
       snackText.data,
       'Google Sign-In canceled.\n'
       'Google detail: [16] Account reauth failed.\n'
-      'Credential Manager cleanup: succeeded.',
+      'Credential Manager cleanup: before auth succeeded; after failure succeeded.',
     );
     expect(snackText.maxLines, 3);
     expect(find.text('Google sign-in failed. Please try again.'), findsNothing);
-    expect(h.google.signOuts, 1);
+    expect(h.google.signOuts, 2);
     expect(h.adapter.requests, isEmpty);
     expect(tester.takeException(), null);
   });
@@ -240,7 +240,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('Credential Manager cleanup: failed (StateError).'),
+      find.textContaining('Credential Manager cleanup: before auth failed (StateError); after failure failed (StateError).'),
       findsOneWidget,
     );
     expect(find.textContaining('private cleanup detail'), findsNothing);

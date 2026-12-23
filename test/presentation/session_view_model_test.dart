@@ -241,7 +241,10 @@ void main() {
     expect(h.session.state, const SessionState.guest());
     expect(h.tokens.value, null);
     expect(h.adapter.requests, isEmpty);
-    expect(h.google.signOuts, 1);
+    expect(h.google.signOuts, 2);
+    expect(h.session.googleCredentialPreflightDiagnostic, 'succeeded');
+    expect(h.session.googleCredentialCleanupDiagnostic, 'succeeded');
+    expect(h.google.calls, ['signOut', 'authenticate', 'signOut']);
   });
   test('Google authentication failure clears provider state before retry',
       () async {
@@ -252,8 +255,10 @@ void main() {
       throwsA(isA<StateError>()),
     );
 
-    expect(h.google.signOuts, 1);
+    expect(h.google.signOuts, 2);
+    expect(h.session.googleCredentialPreflightDiagnostic, 'succeeded');
     expect(h.session.googleCredentialCleanupDiagnostic, 'succeeded');
+    expect(h.google.calls, ['signOut', 'authenticate', 'signOut']);
     expect(h.adapter.requests, isEmpty);
     expect(h.tokens.value, null);
   });
@@ -268,7 +273,11 @@ void main() {
       throwsA(same(nativeError)),
     );
 
-    expect(h.google.signOuts, 1);
+    expect(h.google.signOuts, 2);
+    expect(
+      h.session.googleCredentialPreflightDiagnostic,
+      'failed (StateError)',
+    );
     expect(
       h.session.googleCredentialCleanupDiagnostic,
       'failed (StateError)',
@@ -286,8 +295,10 @@ void main() {
     final result = await h.session.signInWithGoogle();
 
     expect(result, isA<Err>());
-    expect(h.google.signOuts, 1);
+    expect(h.google.signOuts, 2);
+    expect(h.session.googleCredentialPreflightDiagnostic, 'succeeded');
     expect(h.session.googleCredentialCleanupDiagnostic, 'succeeded');
+    expect(h.google.calls, ['signOut', 'authenticate', 'signOut']);
     expect(h.tokens.value, null);
   });
   test('device-limit Google retry preserves token until device replacement',
@@ -303,12 +314,17 @@ void main() {
 
     final first = await h.session.signInWithGoogle();
     expect(first.when(ok: (_) => null, err: (e) => e), isA<DeviceLimitFailure>());
-    expect(h.google.signOuts, 0);
+    // The first attempt clears stale provider state before choosing an
+    // account. Its ID token is retained for the device-replacement retry.
+    expect(h.google.signOuts, 1);
+    expect(h.google.calls, ['signOut', 'authenticate']);
 
     h.adapter.enqueueJson(authFixture());
     final second = await h.session.signInWithGoogle(replaceDeviceId: 99);
     expect(second, isA<Ok>());
-    expect(h.google.signOuts, 0);
+    // Replacing a device reuses the cached Google ID token without sign-out.
+    expect(h.google.signOuts, 1);
+    expect(h.google.calls, ['signOut', 'authenticate']);
     expect(h.adapter.requests.last.data, {
       'id_token': 'google-id-token',
       'replace_device_id': 99,
@@ -330,6 +346,8 @@ void main() {
     h.google.idToken = 'google-id-token';
     h.adapter.enqueueJson(authFixture());
     expect(await h.session.signInWithGoogle(), isA<Ok>());
+    expect(h.google.signOuts, 1);
+    expect(h.google.calls, ['signOut', 'authenticate']);
     expect(h.adapter.requests.single.data, {'id_token': 'google-id-token'});
     expect(h.tokens.value, '7|sanitized-test-token');
   });

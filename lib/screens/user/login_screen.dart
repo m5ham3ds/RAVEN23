@@ -197,9 +197,14 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
   }
 
   String _withGoogleCredentialCleanup(String message) {
-    final status = authService.googleCredentialCleanupDiagnostic;
-    if (status == null) return message;
-    final line = 'Credential Manager cleanup: $status.';
+    final preflight = authService.googleCredentialPreflightDiagnostic;
+    final cleanup = authService.googleCredentialCleanupDiagnostic;
+    final details = <String>[
+      if (preflight != null) 'before auth $preflight',
+      if (cleanup != null) 'after failure $cleanup',
+    ];
+    if (details.isEmpty) return message;
+    final line = 'Credential Manager cleanup: ${details.join('; ')}.';
     final parts = message.split('\n');
     if (parts.length >= 3) {
       return '${parts.first} ($line)\n${parts.skip(1).join('\n')}';

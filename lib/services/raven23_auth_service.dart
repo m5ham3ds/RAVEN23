@@ -11,6 +11,8 @@ class Raven23AuthService {
   Raven23AuthService({SessionViewModel? session}) : _provided = session;
   final SessionViewModel? _provided;
   SessionViewModel get session => _provided ?? AuthRuntime.session;
+  String? get googleCredentialPreflightDiagnostic =>
+      session.googleCredentialPreflightDiagnostic;
   String? get googleCredentialCleanupDiagnostic =>
       session.googleCredentialCleanupDiagnostic;
   T _value<T>(Result<T> result) => result.when(ok: (value) => value,
