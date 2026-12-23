@@ -237,15 +237,15 @@ class _LandingScreenState extends State<LaravelLandingScreen> {
         : _safeGoogleErrorDetail(rawDetail);
     return switch (error.code) {
       GoogleSignInExceptionCode.canceled =>
-        'Google Sign-In returned canceled. Android Credential Manager can '
-            'report an OAuth configuration failure as canceled after account '
-            'selection.\nGoogle detail: ${detail ?? 'No native description was supplied.'}',
+        'Google Sign-In canceled.\\n'
+            'Google detail: ${detail ?? 'No native description was supplied.'}',
       GoogleSignInExceptionCode.interrupted =>
-        'Google Sign-In was interrupted (${error.code.name}). '
-            '${detail ?? 'Please try again.'}',
+        'Google Sign-In interrupted.\\n'
+            'Google detail: ${detail ?? 'No native description was supplied.'}',
       _ => detail == null
           ? 'Google Sign-In failed (${error.code.name}).'
-          : 'Google Sign-In failed (${error.code.name}): $detail',
+          : 'Google detail: $detail\\n'
+              'Google Sign-In code: ${error.code.name}.',
     };
   }
 

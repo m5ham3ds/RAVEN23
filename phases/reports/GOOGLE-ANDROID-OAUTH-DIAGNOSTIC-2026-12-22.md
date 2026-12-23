@@ -220,3 +220,12 @@ The owner installed Android CI #439 and reconfirmed the initial Google button st
 This explains the unchanged message without assuming that the APK was stale: #439 contained the intended login-screen code, but the user exercised another entry point. The landing-screen handler is being aligned with the login screen to expose `GoogleSignInException.code` and the sanitized native description, handle a missing ID token explicitly, and show bounded/redacted details for other unexpected failures. A new widget regression uses `GoogleSignInExceptionCode.canceled` with the `[16] Account reauth failed.` description while pressing the Google button on `LandingScreen`; it asserts that the generic translation is not shown and no Laravel exchange request occurs.
 
 The Google Cloud screenshot review has separately confirmed `External` / `Testing` and that the same test account is being used. These facts do not identify the native exception and do not prove that consent-screen configuration is the cause. No Backend or Firebase Authentication changes are included. CI and a fresh physical-device retest are still required before claiming that this correction captures the real native error or resolves Google login.
+
+
+## Native Google detail was hidden below the Snackbar line limit — 23 December 2026
+
+After installing CI #441, the owner reported the new cancellation message but only its opening portion. The phone UI displays the landing-screen Snackbar text with `maxLines: 3`; the handler had put a two-sentence Credential Manager explanation before the native exception description, so the most useful part could fall beyond the visible limit.
+
+The cancellation message now puts `Google detail: ...` immediately after the short status line. The focused widget regression checks the exact Snackbar text ordering, including the `[16] Account reauth failed.` shape and the configured three-line limit. No OAuth setting, app identity, Firebase Auth provider, Laravel code or Backend deployment was changed.
+
+This patch improves diagnostic visibility only. It does not assert that `[16]` is the definitive live-phone error until the owner can read the native detail from the new artifact, and Google-to-Laravel sign-in remains unaccepted pending a successful physical-device session.

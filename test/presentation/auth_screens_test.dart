@@ -202,8 +202,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(SnackBar), findsOneWidget);
-    expect(find.textContaining('Google Sign-In returned canceled'), findsOneWidget);
-    expect(find.textContaining('[16] Account reauth failed.'), findsOneWidget);
+    final snackText = tester.widget<Text>(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.byType(Text),
+      ),
+    );
+    expect(
+      snackText.data,
+      'Google Sign-In canceled.\\n'
+      'Google detail: [16] Account reauth failed.',
+    );
+    expect(snackText.maxLines, 3);
     expect(find.text('Google sign-in failed. Please try again.'), findsNothing);
     expect(h.google.signOuts, 1);
     expect(h.adapter.requests, isEmpty);

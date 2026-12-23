@@ -197,3 +197,12 @@ A route-level review identified why the prior correction was not visible: the si
 The correction now gives the landing-screen handler explicit handling for `GoogleSignInException` and `GoogleIdentityTokenException`, reports the native code and sanitized description, and includes exception type/details for unexpected failures. A new widget regression exercises the landing-screen Google button with the Credential Manager `[16] Account reauth failed.` signature and asserts that no generic message or Laravel request is produced. The login-screen canceled-detail separator was also corrected to render as an actual newline.
 
 **Validation state at this commit preparation:** new Android CI and ARM64 APK verification are pending. The Google-to-Laravel physical-device success criterion remains open under 66G. This is a client UI/error-reporting correction only; no Backend source, OAuth client IDs, Firebase Auth provider, secrets, account policy, or deployment were changed.
+
+
+### Physical-device result after #441 — native detail ordering — 23 December 2026
+
+The owner installed #441 and confirmed that the app now enters the explicit `GoogleSignInExceptionCode.canceled` handler. The visible Snackbar text stopped after “...canceled after”. Source review explains the omission: a generic Credential Manager explanation preceded the native `GoogleSignInException.description`, while the landing-screen Snackbar `Text` is limited to three lines.
+
+The cancellation message is shortened and reordered so the first two lines show the cancellation status and the sanitized native description (or an explicit “No native description was supplied” marker). The landing-screen widget regression now asserts the exact visible message order and the three-line UI limit. This is a diagnostic presentation change only; the underlying Google authentication failure has not yet been identified or resolved.
+
+Android CI and a fresh phone test on the new artifact are pending. Phase66G remains open until the Google ID token is exchanged with Laravel and an authenticated session is established.
