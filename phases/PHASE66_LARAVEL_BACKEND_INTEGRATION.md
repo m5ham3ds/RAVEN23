@@ -206,3 +206,32 @@ The owner installed #441 and confirmed that the app now enters the explicit `Goo
 The cancellation message is shortened and reordered so the first two lines show the cancellation status and the sanitized native description (or an explicit “No native description was supplied” marker). The landing-screen widget regression now asserts the exact visible message order and the three-line UI limit. This is a diagnostic presentation change only; the underlying Google authentication failure has not yet been identified or resolved.
 
 Android CI and a fresh phone test on the new artifact are pending. Phase66G remains open until the Google ID token is exchanged with Laravel and an authenticated session is established.
+
+## 14. Google pre-authentication Credential Manager reset — 23 December 2026
+
+**App commit:** `6f073e3f57cf3168faa19b29a93f91234abbc3d8` (`fix(auth): clear stale Google credential state before sign-in`).
+
+The owner tested two different personal Gmail accounts on the same Android phone; both returned the same native Credential Manager error, `[16] Account reauth failed`. This makes an account-specific issue less likely. The investigation continued inside the RAVEN23 Google integration; email/password authentication and the Laravel password session path were not changed.
+
+### Code change
+
+- Before each fresh interactive Google sign-in, RAVEN23 now calls the provider's `GoogleSignIn.instance.signOut()` as a best-effort preflight reset, then invokes `authenticate()`.
+- The application preserves separate diagnostics for the pre-authentication reset and the post-failure cleanup. A cleanup exception does not replace the original authentication error and exception payloads are not exposed/logged.
+- The device-limit replacement flow is intentionally exempt from a second reset: it reuses the already acquired ID token and does not reopen the Google account chooser.
+- Regression tests verify the order `signOut → authenticate → signOut` on failed authentication, successful token exchange, no Laravel request before Google returns a non-empty ID token, and cached-token preservation for device replacement.
+
+This is a defensive recovery step informed by the matching upstream Credential Manager repeat-sign-in report [flutter/flutter#190296](https://github.com/flutter/flutter/issues/190296). It is **not** claimed as the proven root cause or as a device-verified fix until the owner repeats Google sign-in on the new APK.
+
+### Validation
+
+- Android CI #446, run `51245393124`, attempt 1 stopped before Android JVM tests because Maven Central returned HTTP `429 Too Many Requests` while Gradle downloaded Robolectric's `nativeruntime-dist-compat:1.0.16`. No source/test assertion failed in that attempt.
+- The failed Android job was rerun without changing source. Attempt 2 completed successfully: Flutter Analyze, all 584 focused Flutter tests, Android JVM contract tests (25 total: 3 Mihon ABI and 22 Media3/offline-download), Release APK build, APK audit, and artifact uploads all passed. The retry reported zero failed steps.
+- Laravel HTTP Integration #42, run `51245393052`, also passed against the app commit; the temporary PostgreSQL migration and Flutter-to-Laravel HTTP contract completed successfully.
+- Release APK: `com.m5ham3ds.raven23`, version `4.4.0` / versionCode `12`, target SDK `36`, ARM64 only, `47,485,713` bytes (45.29 MiB).
+- Actual APK SHA-1: `5f5910d24c0328b2ae71ab4ec4c24340fd961610`; matched the repository's local OAuth metadata. CI does not independently query the remote Google Cloud OAuth client registration.
+- APK artifact ID: `17626239095`; build report artifact ID: `17625884710`.
+
+### Acceptance boundary
+
+**Phase66 remains `IN_PROGRESS`; 66G remains open.** Automated source/build gates and the Laravel HTTP contract passed, but the required physical-device acceptance has not yet passed. Install the APK from this build, test Google sign-in, verify that an authenticated Laravel session is created, and correlate a successful `POST /api/v1/auth/google`. If the native `[16]` error persists, capture the new two-stage cleanup diagnostic and continue the investigation in the app's Android Credential Manager integration. Do not weaken Laravel ID-token signature/audience verification, switch the Web `serverClientId` to an Android client ID, or enable Firebase Auth for this independent Google-to-Laravel flow. Phase67 must not be opened until this acceptance criterion is met.
+

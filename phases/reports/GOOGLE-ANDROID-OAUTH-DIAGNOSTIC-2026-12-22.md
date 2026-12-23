@@ -229,3 +229,27 @@ After installing CI #441, the owner reported the new cancellation message but on
 The cancellation message now puts `Google detail: ...` immediately after the short status line. The focused widget regression checks the exact Snackbar text ordering, including the `[16] Account reauth failed.` shape and the configured three-line limit. No OAuth setting, app identity, Firebase Auth provider, Laravel code or Backend deployment was changed.
 
 This patch improves diagnostic visibility only. It does not assert that `[16]` is the definitive live-phone error until the owner can read the native detail from the new artifact, and Google-to-Laravel sign-in remains unaccepted pending a successful physical-device session.
+
+## Pre-authentication Credential Manager reset — 23 December 2026
+
+### Device evidence
+
+The owner retried with two distinct personal Gmail accounts on the same phone. Both returned the same native detail, `[16] Account reauth failed`; the app continued to report the provider's post-failure `signOut()` as successful. This shifts attention away from a single-account issue and toward shared application/provider state in RAVEN23. It does not by itself prove the underlying SDK root cause.
+
+### RAVEN23 correction on main
+
+Commit `6f073e3f57cf3168faa19b29a93f91234abbc3d8` adds a best-effort Google provider `signOut()` **before each fresh interactive authentication attempt**, followed by the existing `authenticate()` call. A separate diagnostic records the pre-authentication reset and post-failure reset. A cleanup failure remains secondary and does not mask the native exception. The device-limit replacement retry continues to reuse its cached ID token without another reset or account-picker launch.
+
+The test harness now records provider call order; focused tests cover preflight reset, failure cleanup, Laravel exchange, no request without an ID token, and device-limit token reuse. This is based on the matching upstream repeat-sign-in incident [flutter/flutter#190296](https://github.com/flutter/flutter/issues/190296), but remains a diagnostic mitigation until confirmed on the owner's phone.
+
+### CI results for commit 6f073e3
+
+- Android CI run `51245393124`, attempt 1, hit Maven Central HTTP `429 Too Many Requests` downloading Robolectric's `nativeruntime-dist-compat:1.0.16`; Gradle did not reach execution of the Android JVM contract tests.
+- The failed Android job was rerun without a source change. Attempt 2 succeeded end-to-end: Flutter Analyze; 584 focused Flutter tests; 25 Android JVM contract tests (3 Mihon ABI + 22 download/Media3); Release ARM64 APK; ABI/package audit; and artifact upload. Zero CI steps failed in the successful attempt.
+- Laravel HTTP Integration #42 (run `51245393052`) succeeded, including temporary PostgreSQL setup/migrations and the Flutter-to-Laravel HTTP contract.
+- APK package/version: `com.m5ham3ds.raven23`, `4.4.0+12`, target SDK `36`, ARM64 only, 47,485,713 bytes (45.29 MiB).
+- Actual APK signer SHA-1 `5f5910d24c0328b2ae71ab4ec4c24340fd961610` matched local metadata. Remote Google Cloud OAuth registration was not inspected by CI.
+- APK artifact ID `17626239095`; build-report artifact ID `17625884710`.
+
+**Still pending:** physical-device sign-in using this exact APK and confirmation of a Laravel-authenticated session plus `POST /api/v1/auth/google`. Email/password success and CI success do not satisfy that Google acceptance test. Preserve strict backend token verification; do not substitute the Android OAuth client ID for the Web server client ID or turn on Firebase Auth for this flow.
+
