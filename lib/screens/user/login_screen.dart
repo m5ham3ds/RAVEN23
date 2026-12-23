@@ -147,7 +147,7 @@ class _LoginScreenState extends State<LaravelLoginScreen> {
           : _safeGoogleErrorDetail(rawDetail);
       final message = switch (error.code) {
         GoogleSignInExceptionCode.canceled =>
-          'Google Sign-In canceled.\n'
+          'Google Sign-In returned canceled.\n'
               'Google detail: ${detail ?? 'No native description was supplied.'}',
         GoogleSignInExceptionCode.interrupted =>
           'Google Sign-In interrupted.\n'
