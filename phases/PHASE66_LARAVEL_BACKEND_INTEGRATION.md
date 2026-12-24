@@ -246,3 +246,12 @@ This is a defensive recovery step informed by the matching upstream Credential M
 - The Android OAuth Client ID and Web OAuth Client ID remain the owner-confirmed values in the OAuth diagnostic record. The Google Console package-name edit to `com.m5ham3ds.raven23` has not yet been confirmed as saved; it remains an owner-side external action.
 - **Disposition:** automated source, signer, APK, Laravel HTTP contract, and Backend CI gates pass. Physical-device Google authentication remains OPEN because the latest reported native error is `[16] Account reauth failed`; a non-empty Google ID token, `POST /api/v1/auth/google`, and Laravel session are not yet evidenced. Phase66 remains **IN_PROGRESS**, Phase66G remains **OPEN**, and Phase67 must not be opened until that acceptance gate passes. Do not weaken token signature/audience verification or enable Firebase Auth as a substitute.
 - No application or Backend runtime code, OAuth client record, production data, secret, external provider, or deployment setting was changed in this reconciliation.
+
+
+## 16. Owner confirmation — Android OAuth Console package correction saved — 24 December 2026
+
+- The owner confirms that the Android OAuth Client's Google Auth Platform package name has been saved as `com.m5ham3ds.raven23`. This supersedes the prior owner-action-pending note.
+- The Android OAuth Client ID remains `1021333219041-u4n31iqa28upngeffq8goc8r12p6i9rd.apps.googleusercontent.com`. The CI signing key and actual APK signer both match the owner-confirmed SHA-1 `5F:59:10:D2:4C:03:28:B2:AE:71:AB:4E:C4:C2:43:40:FD:96:16:10` (run `51360891899`, job `158680567393`).
+- The Web `serverClientId` remains `1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com`, matching Backend `GOOGLE_CLIENT_ID` and the Laravel verifier audience. No source-side OAuth configuration change is indicated.
+- **Acceptance boundary unchanged:** Phase66G remains OPEN. The latest reported physical-device attempt returned Credential Manager `[16] Account reauth failed`; no successful Google ID token, `POST /api/v1/auth/google`, or Laravel session is recorded. The owner-side Console package correction is complete, but it is not a substitute for the phone-to-Laravel E2E. Keep Phase66 IN_PROGRESS and do not open Phase67 until a valid session is observed.
+- No app runtime code, Web client audience, Google client secret, Firebase Auth configuration, Backend verifier, production resource, or deployment setting was changed.
