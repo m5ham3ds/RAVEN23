@@ -14,6 +14,7 @@ import 'package:raven23/screens/user/login_screen.dart';
 import 'package:raven23/widgets/google_sign_in_button.dart';
 import 'package:raven23/screens/user/signup_screen.dart';
 import 'package:raven23/screens/user/forgot_password.dart';
+import 'package:raven23/screens/user/email_change.dart';
 import 'package:raven23/services/auth_session_controller.dart';
 import 'package:raven23/services/in_app_messaging_service.dart';
 import 'package:raven23/translations/codegen_loader.g.dart';
@@ -432,6 +433,47 @@ void main() {
         {'current_password': ' secret123 ', 'password': ' newsecret123 '});
     expect(tester.takeException(), null);
   });
+  authTest(
+      'email change reports unavailable verification and keeps the current email',
+      (tester) async {
+    h.adapter.enqueueJson(authFixture());
+    await pumpPage(tester, const LoginScreen(), gate: true);
+    await loginFields(tester);
+    await submit(tester);
+    final currentEmail = h.session.user!.email;
+
+    InAppMessagingService.navigatorKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const EmailChangeScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final field in {
+      'currentPassword': ' secret123 ',
+      'email': 'new-address@example.com',
+      'verifyEmail': 'new-address@example.com',
+    }.entries) {
+      await tester.enterText(find.byKey(ValueKey(field.key)), field.value);
+    }
+
+    h.adapter.enqueueJson({
+      'success': false,
+      'message':
+          'Email changes are temporarily unavailable until verification email delivery is configured.',
+    }, statusCode: 503);
+    await submit(tester);
+
+    expect(h.adapter.requests.last.uri.path, '/api/v1/user/change-email');
+    expect(h.adapter.requests.last.data, {
+      'current_password': ' secret123 ',
+      'email': 'new-address@example.com',
+    });
+    expect(h.session.user?.email, currentEmail);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(tester.takeException(), null);
+  });
+
   Future<void> typeOnTv(WidgetTester tester, String text) async {
     for (final character in text.split('')) {
       final lower = character.toLowerCase();
