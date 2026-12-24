@@ -265,3 +265,30 @@ This is a defensive recovery step informed by the matching upstream Credential M
 - App runtime does not need email-based matching or another provider SDK: it already sends the Google ID token to `POST /api/v1/auth/google` and consumes the Laravel Sanctum session. The policy and account-row update belong in Backend only; Firebase Auth and legacy Firebase exchange remain separate.
 - Backend implementation: `d47d802dc98c4fdcc8133462b1a43babb01961a2`; PostgreSQL coverage/workflow filter: `e6cee228391eeda1c15513e01d038d4e5a4b31d8`. CI and owner phone re-test are pending before marking the dual-login journey accepted.
 - No Flutter runtime/API DTO/OAuth client settings or protected media/player/download behavior changed.
+
+
+
+## 18. Owner confirmation — Google/password account linking works; account-action regression follow-up — 24 December 2026
+
+### Google/password account journey acceptance
+
+- After the owner-authorized Render deploy `dep-dcmlmep42hec73f11m7g` of Backend `cb916bffc16e830eb2f4ab279ed9c3c6f0b98ef8`, the owner confirmed that Google sign-in and email/password sign-in using the same Gmail now open the same existing account on the physical phone.
+- This supersedes the earlier pending same-Gmail phone re-test note in section 17. No email-based matching was added to Flutter; the account-link decision and identity checks remain Backend-owned.
+
+### Follow-up: password recovery, password change and email change
+
+- Owner reports that Forgot Password, Change Password and Change Email are not working. Source review compared the Flutter request DTOs with Laravel routes and handlers.
+- App main commit `c5563113024c329179b86992f13bd4496d370c5e` changes only `test/presentation/auth_screens_test.dart`: it adds a widget regression that simulates Backend HTTP 503 during email change and confirms the current local session email is not changed. No Flutter runtime source changed.
+- Backend account-action source commit `071a68a70bd8ccd7b98c79ba79fa489ace88c84d` adds a server lifecycle test for password change and hardens email change so it returns 503 without mutating the account when verification mail is disabled or cannot be queued.
+- Backend CI on the implementation SHA: Authentication #51640721050, Pint #51640721108, Security #51640721048 and Docker #51640721085 all SUCCESS. Auth lifecycle: SQLite 33 passed / 306 assertions; PostgreSQL 5 passed / 140 assertions.
+- App CI on the test-only SHA: Laravel HTTP Integration #51641064307 and Android Build #51641064193 both SUCCESS. Android validation: 77 focused Flutter test files / 585 tests passed; 27 Android ABI/offline tests passed; ARM64 APK build/audit passed. APK artifact ID `17790904156` is a CI artifact only; no runtime APK update is needed for this test-only change.
+
+### Production boundary and remaining action
+
+- Render still serves Backend `cb916bf` (deploy `dep-dcmlmep42hec73f11m7g`); `071a68a` is not deployed.
+- Read-only Render metadata shows no mail transport/action URL variables and no Backend-specific background worker or cron job. Default mail remains disabled/fail-closed. Therefore password-reset and email-verification messages cannot be delivered yet.
+- The Backend source patch prevents silent email replacement before verification can be queued, but that guard is not live until a separately approved deploy.
+- The change-password handler is now covered by a direct Backend test: correct current password changes the hash and revokes all sessions; invalid current password leaves the account unchanged. The owner’s precise phone error for this feature was not captured in this task, so physical-device password-change acceptance remains open.
+- Mail provider selection, sender/domain verification, action URL, queue worker and periodic outbox relay remain WAITING_EXTERNAL under D-050/D-051. No provider, environment value, service, secret or deployment was configured here.
+
+No other app runtime, OAuth/Firebase, player, offline/download, subtitle, Manga, Home or navigation behavior was changed.

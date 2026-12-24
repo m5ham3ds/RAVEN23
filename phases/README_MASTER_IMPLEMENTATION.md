@@ -1,12 +1,12 @@
-# CURRENT PROJECT STATUS — UPDATED 2026-12-21
+# CURRENT PROJECT STATUS — UPDATED 2026-12-24
 
 **Repository:** `m5ham3ds/RAVEN23`  
-**Current app main source:** `56cd9e73196258739a6b8a20d964e825e60adda1`. The latest Phase66 client/sync changes are committed directly to `main`; no extra branch exists.  
-**Latest complete Android build gate:** [CI #402 — SUCCESS](https://github.com/m5ham3ds/RAVEN23/actions/runs/50723690316); all 33 steps passed, including Flutter format/analyze, 76 focused Flutter test files (571 passed), Android ABI/offline contract tests (25 passed), ARM64 release-flavor APK, size/ABI audit and diagnostic uploads.  
-**APK evidence:** 45.04 MiB / 47,223,129 bytes; package `com.m5ham3ds.raven23`; `arm64-v8a` only; OAuth signer SHA-1 matched. Artifact ID `17405104699`.  
-**Current integration track:** PHASE66 — Laravel Backend client integration. 66D action links and 66E signed-in device sessions have automated acceptance; 66F Recently Watched v2 and sync-contract regression coverage passed #402. This proves automated code/contract/build gates, not live server use.  
-**Backend reference head:** `9d2465560ac861458f9ed3bebdb176559e2378a6`; current Backend code remains the previously verified source `013448688e3816d3edc4dd3f7f0836942e4a99d7`; later Backend main commits in this period are documentation-only.  
-**Remaining integration gaps:** 66G disposable Staging and physical-device E2E; live Google OAuth; external mail delivery (disabled); Firebase legacy exchange/identity policy; account-wide vs per-device language/timezone policy for the unused preferences route.  
+**Current app main source:** `c5563113024c329179b86992f13bd4496d370c5e` (focused email-change failure regression test only; no Flutter runtime source changed in this update). All work remains directly on `main`; no extra branch exists.  
+**Latest complete Android build gate:** [CI #51641064193 — SUCCESS](https://github.com/m5ham3ds/RAVEN23/actions/runs/51641064193); Flutter analyze and 77 focused Flutter test files (585 passed), Android ABI/offline contract tests (27 passed: 4 Mihon ABI + 23 Media3/download), ARM64 APK build, size/ABI audit and diagnostic uploads all passed.  
+**APK evidence:** 44,973,928 bytes (~42.89 MiB); package `com.m5ham3ds.raven23`; `arm64-v8a` only. Artifact ID `17790904156`. This was a CI verification artifact; the current change is test-only, so no APK replacement is required for runtime behavior.  
+**Current integration track:** PHASE66 — Laravel Backend client integration. Owner-confirmed Google + password login to the same Gmail account works on the phone after Backend deploy `cb916bf`. App HTTP Integration #51641064307 and Android CI #51641064193 pass on `c556311`. The new test-only case verifies that an email-change 503 leaves the signed-in user's local email unchanged. Forgot-password and verified email change still wait for real mail delivery.  
+**Backend reference:** account-action source `071a68a70bd8ccd7b98c79ba79fa489ace88c84d`; Backend phases/docs head `1690892f99d01ddd4ede2728db74087d57e41f9f`. Render remains live on `cb916bffc16e830eb2f4ab279ed9c3c6f0b98ef8`; the newer email-change fail-closed source has not been deployed.  
+**Remaining integration gaps:** external mail provider/action URL and queue worker/scheduler; forgot-password mailbox E2E; email-change verification E2E; exact physical-phone password-change error if it persists; Firebase legacy exchange/identity policy; remaining Phase66G/staging gates.  
 **Protected scopes left untouched:** player/offline/download/DCIM, source order, subtitles, quality policy, Manga/Mihon, Home/navigation.  
 **Branches:** `main` only in both repositories.  
 **Phase documents:** [PHASE66](PHASE66_LARAVEL_BACKEND_INTEGRATION.md) and [PHASE66 report](reports/PHASE66-REPORT-2026-12-21.md).
