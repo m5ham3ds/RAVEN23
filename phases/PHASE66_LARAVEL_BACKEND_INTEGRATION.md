@@ -255,3 +255,13 @@ This is a defensive recovery step informed by the matching upstream Credential M
 - The Web `serverClientId` remains `1021333219041-pvcdfbbia4qm8auut13usj6sf329ebb3.apps.googleusercontent.com`, matching Backend `GOOGLE_CLIENT_ID` and the Laravel verifier audience. No source-side OAuth configuration change is indicated.
 - **Acceptance boundary unchanged:** Phase66G remains OPEN. The latest reported physical-device attempt returned Credential Manager `[16] Account reauth failed`; no successful Google ID token, `POST /api/v1/auth/google`, or Laravel session is recorded. The owner-side Console package correction is complete, but it is not a substitute for the phone-to-Laravel E2E. Keep Phase66 IN_PROGRESS and do not open Phase67 until a valid session is observed.
 - No app runtime code, Web client audience, Google client secret, Firebase Auth configuration, Backend verifier, production resource, or deployment setting was changed.
+
+
+## 17. Owner-confirmed Google login and same-Gmail account linking — 24 December 2026
+
+- The owner confirms that Google login now succeeds on the physical Android device for a Google-created account. Attempting Google sign-in for an account previously registered with email/password using that same Gmail reached Laravel and returned HTTP 409 `email_password_account_exists`; this is a Backend account-linking policy response, not an OAuth/Credential Manager failure.
+- Owner direction D-063 in Backend authorizes attaching the Google identity to the existing RAVEN23 password account when the token is fully validated, `email_verified=true`, the normalized email exactly matches, and Google is authoritative for it (Gmail or verified Workspace with signed `hd`). The Backend keeps Google `sub` as the stable identity key.
+- Backend preserves the existing password hash, original `provider=email`, name/email/username/profile and admin verification; the resulting Google and password logins must return the same user ID. External third-party email without Workspace `hd` remains fail-closed.
+- App runtime does not need email-based matching or another provider SDK: it already sends the Google ID token to `POST /api/v1/auth/google` and consumes the Laravel Sanctum session. The policy and account-row update belong in Backend only; Firebase Auth and legacy Firebase exchange remain separate.
+- Backend implementation: `d47d802dc98c4fdcc8133462b1a43babb01961a2`; PostgreSQL coverage/workflow filter: `e6cee228391eeda1c15513e01d038d4e5a4b31d8`. CI and owner phone re-test are pending before marking the dual-login journey accepted.
+- No Flutter runtime/API DTO/OAuth client settings or protected media/player/download behavior changed.
