@@ -8,7 +8,7 @@ sealed class AuthActionLink {
     final uri = Uri.tryParse(value.trim());
     if (uri == null ||
         uri.scheme != 'https' ||
-        uri.host.toLowerCase() != 'flix.quest' ||
+        uri.host.toLowerCase() != 'raven23w.github.io' ||
         uri.port != 443 ||
         uri.userInfo.isNotEmpty ||
         uri.path != '/auth/action' ||

@@ -97,17 +97,15 @@
                 <action android:name="es.antonborri.home_widget.action.LAUNCH" />
             </intent-filter>
 
-            <!-- Addresses on flix.quest, our own domain. Verified: the domain publishes
-                 /.well-known/assetlinks.json naming this app's signing certificate, so Android 12
-                 and later open these here straight from a tap. Kept in a filter of its own because
-                 verification needs every host in a filter to pass, and the ones below cannot. Only
-                 the bare domain is claimed; www redirects there, and a redirect fails the check. -->
+            <!-- RAVEN23W website links. Android App Links verification remains pending until
+                 /.well-known/assetlinks.json is published with the exact release signing SHA-256.
+                 Keep this host in a separate filter; do not claim a domain the project does not own. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
-                <data android:host="flix.quest" />
+                <data android:host="raven23w.github.io" />
                 <data android:pathPrefix="/m/" />
                 <data android:pathPrefix="/t/" />
                 <data android:pathPrefix="/l/" />

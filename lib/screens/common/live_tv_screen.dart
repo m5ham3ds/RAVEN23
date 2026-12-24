@@ -429,7 +429,7 @@ class _ChannelListState extends State<ChannelList> {
   }
 
   Future<void> _shareChannel(Channel channel) async {
-    final url = MediaLink.liveChannelUrl(channel.id);
+    final url = MediaLink.liveChannelUrl(channel.id, name: channel.name);
     if (url == null) return;
     await Share.share(
       tr(

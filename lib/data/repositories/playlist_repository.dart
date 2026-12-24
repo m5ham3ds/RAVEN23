@@ -163,7 +163,7 @@ class SharedPlaylist {
     final code = list['code'] as String;
     return SharedPlaylist(
       code: code,
-      url: list['url'] as String? ?? 'https://flix.quest/list/$code',
+      url: list['url'] as String? ?? 'https://raven23w.github.io/list/$code',
       name: list['name'] as String? ?? '',
       description: list['description'] as String?,
       ownerName: list['owner_name'] as String?,
@@ -315,7 +315,7 @@ class PlaylistRepository {
     }
   }
 
-  /// The public list behind a `flix.quest/list/fq-…` link. Throws
+  /// The public list behind a `raven23w.github.io/list/fq-…` link. Throws
   /// `list_not_found` for one that is private, deleted or never existed.
   Future<SharedPlaylist> fetchShared(String code) async {
     try {
