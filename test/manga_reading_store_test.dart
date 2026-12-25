@@ -186,5 +186,109 @@ void main() {
       expect(await store.togglePinnedMihonSource(9002), isFalse);
       expect(await store.pinnedMihonSourceOrder(), <int>[9001]);
     });
+
+    test('exports portable Manga state without device-local provider IDs', () async {
+      await store.saveBinding(
+        const MangaSourceBinding(
+          anilistId: 101,
+          sourceId: 9001,
+          sourceName: 'Example Manga',
+          mangaUrl: 'https://source.example/series/solo-leveling?session=private',
+          mangaTitle: 'Solo Leveling',
+          thumbnailUrl: 'https://source.example/cover.jpg',
+        ),
+      );
+      await store.saveProgress(
+        anilistId: 101,
+        sourceId: 9001,
+        chapterUrl: 'https://source.example/series/chapter-1?token=private',
+        pageIndex: 8,
+        totalPages: 20,
+      );
+      await store.toggleSaved(101);
+      await store.saveReadingStatus(101, 'READING');
+      await store.updateWorkPreferences(
+        101,
+        (current) => current.copyWith(
+          gridView: true,
+          notifyNewChapters: true,
+          notificationSourceId: 9001,
+        ),
+      );
+
+      final snapshot = await store.exportAccountState();
+      final progress = Map<String, dynamic>.from(
+        snapshot['progress'] as Map,
+      );
+      final stableKey =
+          '101::Example%20Manga::https://source.example/series/chapter-1';
+      expect(progress, contains(stableKey));
+      final chapter = Map<String, dynamic>.from(progress[stableKey] as Map);
+      expect(chapter['pageIndex'], 8);
+      expect(chapter['chapterUrl'], 'https://source.example/series/chapter-1');
+      expect(chapter['sourceName'], 'Example Manga');
+      expect(chapter, isNot(contains('sourceId')));
+
+      final bindings = Map<String, dynamic>.from(
+        snapshot['bindings'] as Map,
+      );
+      final binding = Map<String, dynamic>.from(bindings['101'] as Map);
+      expect(binding, isNot(contains('sourceId')));
+      expect(
+        binding['mangaUrl'],
+        'https://source.example/series/solo-leveling',
+      );
+
+      final saved = Map<String, dynamic>.from(snapshot['saved_works'] as Map);
+      expect((saved['101'] as Map)['saved'], isTrue);
+      final statuses =
+          Map<String, dynamic>.from(snapshot['reading_statuses'] as Map);
+      expect((statuses['101'] as Map)['status'], 'READING');
+      final workPreferences =
+          Map<String, dynamic>.from(snapshot['work_preferences'] as Map);
+      final settings = Map<String, dynamic>.from(
+        (workPreferences['101'] as Map)['value'] as Map,
+      );
+      expect(settings['gridView'], isTrue);
+      expect(settings, isNot(contains('notificationSourceId')));
+    });
+
+    test('restores portable chapter progress for the matching source name', () async {
+      await store.saveBinding(
+        const MangaSourceBinding(
+          anilistId: 101,
+          sourceId: 7777,
+          sourceName: 'Manga Provider',
+          mangaUrl: 'https://provider.example/title',
+          mangaTitle: 'Example title',
+        ),
+      );
+      await store.applyAccountState(<String, dynamic>{
+        'schema_version': 1,
+        'progress': <String, dynamic>{
+          '101::Manga%20Provider::/chapter/1': <String, dynamic>{
+            'anilistId': 101,
+            'chapterUrl': '/chapter/1',
+            'sourceName': 'Manga Provider',
+            'pageIndex': 11,
+            'totalPages': 30,
+            'isRead': false,
+            'updatedAt': 1766620800000,
+          },
+        },
+      });
+
+      final restored = await store.progressForChapter(
+        101,
+        7777,
+        '/chapter/1',
+      );
+      expect(restored?.pageIndex, 11);
+      expect(restored?.totalPages, 30);
+      expect(
+        (await store.progressForWork(101, 7777))['/chapter/1']?.pageIndex,
+        11,
+      );
+    });
   });
 }
