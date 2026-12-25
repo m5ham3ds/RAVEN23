@@ -5,6 +5,8 @@ import 'presentation/notifications/notification_controller.dart';
 import 'services/in_app_messaging_service.dart';
 import 'data/sync/sync_runtime.dart';
 import 'data/sync/library_scope.dart';
+import 'video_providers/provider_loader.dart';
+import 'video_providers/source_catalog_bootstrap_runtime.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'data/ads/ad_events_controller.dart';
 import 'services/hosted_ads_repository.dart';
@@ -316,22 +318,40 @@ void main() async {
       await bookmarkProvider.fetchBookmarks();
       await recentProvider.fetchMovies();
       await recentProvider.fetchEpisodes();
-      final startupOwner = injector.session.ownerId.value;
-      unawaited(
-        injector.syncCoordinator.syncAll().then<void>(
-          (_) async {
-            if (startupOwner != null &&
-                injector.session.ownerId.value == startupOwner &&
-                LibraryScope.owner == startupOwner) {
-              await settingsProvider.reloadAccountScopedValues(
-                expectedOwner: startupOwner,
-              );
-            }
-          },
-          onError: (Object _, StackTrace __) {},
-        ),
-      );
     }
+    // Run source-catalog readiness and signed-in account reconciliation in
+    // parallel. Guest sessions still initialize all source priority lanes.
+    String? startupAccountSyncedOwner;
+    SourceCatalogBootstrapRuntime.instance.configure(() async {
+      final sourceSync = ProviderLoader.initializeSourceCatalog();
+      final accountSync = () async {
+        final owner = injector.session.ownerId.value;
+        if (owner == null ||
+            !SyncRuntime.enabled ||
+            !injector.syncCoordinator.canSync) {
+          return true;
+        }
+        if (startupAccountSyncedOwner == owner) return true;
+
+        final synchronized = await injector.syncCoordinator.syncAll();
+        if (!synchronized ||
+            injector.session.ownerId.value != owner ||
+            LibraryScope.owner != owner) {
+          return false;
+        }
+        await settingsProvider.reloadAccountScopedValues(expectedOwner: owner);
+        startupAccountSyncedOwner = owner;
+        return true;
+      }();
+
+      final results = await Future.wait<bool>(<Future<bool>>[
+        sourceSync.then<bool>((_) => true),
+        accountSync,
+      ]);
+      if (results.any((success) => !success)) {
+        throw StateError('The startup account reconciliation was not accepted.');
+      }
+    });
     // Read after the owner is known, so the first frame shows this account's.
     await playlistProvider.load();
   }

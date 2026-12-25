@@ -467,6 +467,44 @@ void main() {
   });
 
   test(
+    'stored primary and backup lanes survive first startup configuration',
+    () async {
+      final preferences = await SharedPreferences.getInstance();
+      final priorityManager = SourcePriorityManager(preferences: preferences);
+      const category = SourcePriorityCategory.movies;
+      const primary = <String>[
+        'https://repo.example/index.json::carefully-picked-second',
+        'https://repo.example/index.json::carefully-picked-first',
+      ];
+      const backup = <String>[
+        'https://repo.example/index.json::manual-backup',
+      ];
+      await priorityManager.setPriorityKeys(category, primary);
+      await priorityManager.setBackupKeys(category, backup);
+
+      expect(await priorityManager.isInitialized, isFalse);
+      final engine = _FakeEngine((source, _, __, ___) async => _empty());
+      final service = UnifiedSourceService(
+        repositories: SourceRepositoryManager(),
+        engines: SourceEngineRegistry(engines: <SourceEngine>[engine]),
+        priorityManager: priorityManager,
+      );
+
+      await service.configureRecommendedSources(
+        _snapshot(<SourceManifest>[
+          _source('carefully-picked-first'),
+          _source('carefully-picked-second'),
+          _source('recommended-new-source'),
+        ]),
+      );
+
+      expect(await priorityManager.isInitialized, isTrue);
+      expect(await priorityManager.getPriorityKeys(category), primary);
+      expect(await priorityManager.getBackupKeys(category), backup);
+    },
+  );
+
+  test(
     'first-run priority setup leaves automatic BACKUP recovery lane untouched',
     () async {
       final preferences = await SharedPreferences.getInstance();

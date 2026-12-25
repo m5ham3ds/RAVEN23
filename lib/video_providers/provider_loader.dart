@@ -512,6 +512,11 @@ abstract final class ProviderLoader {
   static final UnifiedSourceService _unifiedSourceService =
       UnifiedSourceService();
 
+  /// Loads every configured repository and verifies all media priority lanes.
+  /// Playback and downloads wait for this on a cold app launch.
+  static Future<void> initializeSourceCatalog() =>
+      _unifiedSourceService.initializeForAppStartup();
+
   /// Installed sources with a registered engine, exposed as individual
   /// providers so progress, picking and recovery use real source identities.
   static Future<List<VideoProvider>> installedSourceProviders({

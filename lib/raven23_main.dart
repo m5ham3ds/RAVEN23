@@ -35,6 +35,7 @@ import 'services/home_widget_service.dart';
 import 'services/recently_watched_sync_service.dart';
 import 'services/app_network_state.dart';
 import 'services/tmdb_connectivity.dart';
+import 'video_providers/source_catalog_bootstrap_runtime.dart';
 import 'services/firebase_config_controller.dart';
 import 'core/config/app_runtime.dart';
 import 'manga/mihon/mihon_default_extension_installer.dart';
@@ -157,7 +158,10 @@ class _Raven23AppState extends State<Raven23App>
       );
       AppNetworkState.instance.update(results);
       TmdbConnectivity.instance.updateNetworkAvailability(available);
-      if (available) unawaited(_checkTmdb());
+      if (available) {
+        unawaited(SourceCatalogBootstrapRuntime.instance.onNetworkAvailable());
+        unawaited(_checkTmdb());
+      }
     }, onError: (Object _) {});
     _initConfig();
     unawaited(widget.adsController?.boot());
@@ -170,6 +174,7 @@ class _Raven23AppState extends State<Raven23App>
     );
     unawaited(widget.notifications?.boot());
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(SourceCatalogBootstrapRuntime.instance.start());
       unawaited(_consumePendingSourceHealthOpen());
       DeepLinkDispatcher.onAppReady();
       unawaited(widget.notifications?.messages.onReady());
@@ -227,6 +232,9 @@ class _Raven23AppState extends State<Raven23App>
       );
       AppNetworkState.instance.update(results, forceNotify: forceNotify);
       TmdbConnectivity.instance.updateNetworkAvailability(available);
+      if (available) {
+        unawaited(SourceCatalogBootstrapRuntime.instance.onNetworkAvailable());
+      }
     } catch (_) {
       // Connectivity is a retry hint, not a prerequisite for making requests.
     }
@@ -274,6 +282,7 @@ class _Raven23AppState extends State<Raven23App>
       return;
     }
     DeepLinkDispatcher.onAppReady();
+    unawaited(SourceCatalogBootstrapRuntime.instance.onResume());
     unawaited(_refreshAppConnectivity(forceNotify: true));
     unawaited(_checkTmdb());
     unawaited(widget.backendConfigController?.resume());
@@ -443,6 +452,11 @@ class _Raven23AppState extends State<Raven23App>
                                   visibilityResolver: () =>
                                       appDependencyProvider
                                           .shouldShowOccasionalEffects,
+                                ),
+                                SourceCatalogSyncBanner(
+                                  television:
+                                      devicePresentation ==
+                                      DevicePresentation.television,
                                 ),
                               ],
                             ),

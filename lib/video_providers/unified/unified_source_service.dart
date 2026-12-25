@@ -119,6 +119,43 @@ class UnifiedSourceService {
     return sources;
   }
 
+  /// Performs the first-run catalog and priority handshake before playback or
+  /// downloads are allowed. It requires a complete verified snapshot of every
+  /// configured repository and never treats a partially populated cache as a
+  /// ready source list.
+  Future<void> initializeForAppStartup() async {
+    // sync() seeds the bundled repository URLs on a true first launch.
+    final snapshot = await _repositories.sync(forceRefresh: true);
+    final urls = await _repositories.repositoryUrls();
+    final complete = urls.isNotEmpty &&
+        snapshot.catalog.isNotEmpty &&
+        snapshot.repositories.length == urls.length &&
+        snapshot.errors.isEmpty;
+    if (!complete) {
+      throw StateError(
+        'The source catalogue is incomplete '
+        '(${snapshot.repositories.length}/${urls.length} repositories loaded).',
+      );
+    }
+
+    await configureRecommendedSources(snapshot);
+
+    final readySnapshot = await _repositories.sync(forceRefresh: false);
+    final ready = readySnapshot.catalog.isNotEmpty &&
+        readySnapshot.repositories.length == urls.length &&
+        readySnapshot.errors.isEmpty;
+    if (!ready) {
+      throw StateError('The source catalogue did not reach a verified ready state.');
+    }
+
+    // Read each media lane after installation/default setup. The lane values
+    // are not rebuilt or ranked here; the persisted order remains authoritative.
+    for (final category in SourcePriorityCategory.values) {
+      await _priorityManager.getKeys(category, SourcePriorityLane.primary);
+      await _priorityManager.getKeys(category, SourcePriorityLane.backup);
+    }
+  }
+
   /// Orders installed providers by the selected media's editable source lists.
   /// The order is: primary, backup, remaining direct providers, then remaining
   /// embedded/fallback providers. Repository media tags never filter this set.
@@ -127,9 +164,8 @@ class UnifiedSourceService {
     bool cacheFirst = false,
   }) async {
     var snapshot = await _repositories.sync(cacheFirst: cacheFirst);
-    // Also run the lightweight migration when v1 priorities are already
-    // initialized: an existing installation may not yet have the new backup
-    // keys. `seedBackupKeysIfMissing` never overwrites user-edited lanes.
+    // Preserve stored priority lanes and initialize only absent BACKUP
+    // metadata. Existing PRIMARY ordering is never rewritten on refresh.
     final configured = await configureRecommendedSources(snapshot);
     if (configured) {
       snapshot = await _repositories.sync(
@@ -347,103 +383,27 @@ class UnifiedSourceService {
   Future<bool> configureRecommendedSources(
     SourceRepositorySyncResult snapshot,
   ) async {
-    if (await _priorityManager.isInitialized) {
-      if (snapshot.catalog.isEmpty || snapshot.errors.isNotEmpty) return false;
-      var changed = false;
-
-      // BACKUP is an intentional automatic recovery lane. Never erase or
-      // reseed it during refresh/migration: preserve both populated and
-      // explicitly empty user state. Newly verified playback may continue to
-      // populate its auto-managed portion through SourcePriorityManager.
+    // A stored lane is user intent even when it is deliberately empty. In
+    // particular, do not rewrite an existing PRIMARY order to a newer default
+    // just because it happens to match a historical fingerprint.
+    final alreadyInitialized = await _priorityManager.isInitialized;
+    final hasStoredLane = await _priorityManager.hasAnyStoredLane;
+    if (alreadyInitialized || hasStoredLane) {
       for (final category in SourcePriorityCategory.values) {
-        changed =
-            await _priorityManager.seedBackupKeysIfMissing(
-              category,
-              const <String>[],
-            ) ||
-            changed;
+        await _priorityManager.seedBackupKeysIfMissing(
+          category,
+          const <String>[],
+        );
         await _priorityManager.preserveExistingBackupOrderIfNeeded(category);
       }
-
-      // Upgrade only exact, untouched defaults. A manually reordered or
-      // otherwise customized primary lane is user-owned and remains intact.
-      final installedBeforeMigration = await _repositories
-          .installedSourceKeys();
-      final disabledDefaults = await _repositories.disabledDefaultSourceKeys();
-      final isAvailable = (SourceManifest source) =>
-          installedBeforeMigration.contains(source.stableKey) ||
-          (source.installedByDefault &&
-              !disabledDefaults.contains(source.stableKey));
-
-      for (final category in SourcePriorityCategory.values) {
-        final oldDefault = SourcePriorityPolicy.legacyRecommended(
-          category,
-          snapshot.catalog,
-          supportsRuntime: _engines.supports,
-        ).where(isAvailable).map((source) => source.stableKey).toList();
-        final previousMoviesSeriesDefault =
-            SourcePriorityPolicy.previousMoviesSeriesPrimaryKeys(
-              category,
-              snapshot.catalog,
-              supportsRuntime: _engines.supports,
-              isAvailable: isAvailable,
-            );
-        final currentPrimary = await _priorityManager.getPriorityKeys(category);
-        final matchesUntouchedLegacyDefault =
-            oldDefault.isNotEmpty &&
-            _sameStringOrder(currentPrimary, oldDefault);
-        final matchesUntouchedPreviousDefault =
-            previousMoviesSeriesDefault.isNotEmpty &&
-            _sameStringOrder(currentPrimary, previousMoviesSeriesDefault);
-        if (!matchesUntouchedLegacyDefault &&
-            !matchesUntouchedPreviousDefault) {
-          continue;
-        }
-
-        final newSources = SourcePriorityPolicy.recommended(
-          category,
-          snapshot.catalog,
-          supportsRuntime: _engines.supports,
-        );
-        for (final source in newSources) {
-          if (source.installedByDefault &&
-              disabledDefaults.contains(source.stableKey)) {
-            continue;
-          }
-          if (!installedBeforeMigration.contains(source.stableKey) &&
-              !source.installedByDefault) {
-            try {
-              await _repositories.installSource(source);
-            } catch (_) {
-              // A source that cannot be installed is omitted from the
-              // effective lane below; do not make the migration fail.
-            }
-          }
-        }
-
-        final installedAfterMigration = await _repositories
-            .installedSourceKeys();
-        final desiredPrimary = SourcePriorityPolicy.recommendedPrimaryKeys(
-          category,
-          snapshot.catalog,
-          supportsRuntime: _engines.supports,
-          isAvailable: (source) =>
-              installedAfterMigration.contains(source.stableKey) ||
-              (source.installedByDefault &&
-                  !disabledDefaults.contains(source.stableKey)),
-        );
-        // Default-order migration may replace an exact untouched PRIMARY
-        // fingerprint only. BACKUP belongs to the recovery subsystem and is
-        // never rewritten as a side effect of PRIMARY migration.
-        await _priorityManager.setPriorityKeys(category, desiredPrimary);
-        changed = true;
-      }
-      return changed;
+      if (!alreadyInitialized) await _priorityManager.markInitialized();
+      return false;
     }
 
-    // Do not lock in a partial first-run order while any bundled repository
-    // failed to refresh. The next successful sync will retry initialization.
+    // Do not lock in a partial first-run order while any configured repository
+    // failed to refresh. The startup readiness coordinator will retry instead.
     if (snapshot.catalog.isEmpty || snapshot.errors.isNotEmpty) return false;
+
     final automatic = SourcePriorityPolicy.autoActivationSet(
       snapshot.catalog,
       supportsRuntime: _engines.supports,
@@ -472,8 +432,6 @@ class UnifiedSourceService {
                 !disabledDefaults.contains(source.stableKey)),
       );
       await _priorityManager.setPriorityKeys(category, preferredKeys);
-      // BACKUP remains its independent automatic recovery lane; it is filled
-      // only by sustained real-playback evidence, never by this migration.
     }
     await _priorityManager.markInitialized();
     return true;

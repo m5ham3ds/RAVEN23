@@ -22,6 +22,7 @@ import 'package:raven23/services/external_subtitle_service.dart';
 import 'package:raven23/models/external_subtitles.dart';
 import 'package:raven23/widgets/playback_loading_screen.dart';
 import 'package:raven23/video_providers/provider_loader.dart';
+import 'package:raven23/video_providers/source_catalog_bootstrap_runtime.dart';
 import '../../controllers/recently_watched_database_controller.dart';
 import '../../provider/recently_watched_provider.dart';
 import '../../video_providers/adaptive_quality_scanner.dart';
@@ -142,6 +143,12 @@ class _TVVideoLoaderState extends State<_TVVideoLoader> {
 
   Future<void> _startPlayback() async {
     if (!mounted) return;
+    final startupSync = SourceCatalogBootstrapRuntime.instance;
+    if (startupSync.isConfigured && !startupSync.isReady) {
+      // Do not queue a play/download tap behind startup synchronization.
+      if (mounted) await Navigator.of(context).maybePop();
+      return;
+    }
     if (!await AdBlockGate.instance.allowPlayback(
       context,
       download: widget.download,
@@ -178,19 +185,12 @@ class _TVVideoLoaderState extends State<_TVVideoLoader> {
     // Use the same installed repository sources for playback and offline
     // downloads. The download flow still resolves each source freshly and
     // hands the exact URL, headers and container to OfflineDownloadService.
-    var repositoryProviders = <VideoProvider>[];
-    int? vixSrcIndex;
-    try {
-      final playbackSources =
-          await ProviderLoader.installedPlaybackSourceProviders(
-        mediaIdentity: _playbackMediaIdentity,
-      );
-      repositoryProviders = playbackSources.providers;
-      vixSrcIndex = playbackSources.vixSrcPrimaryIndex;
-    } catch (error) {
-      // A repository outage must not hide independent direct providers.
-      debugPrint('[PlaybackSources][DISCOVERY_FAILED] $error');
-    }
+    final playbackSources =
+        await ProviderLoader.installedPlaybackSourceProviders(
+      mediaIdentity: _playbackMediaIdentity,
+    );
+    final repositoryProviders = playbackSources.providers;
+    final vixSrcIndex = playbackSources.vixSrcPrimaryIndex;
     // `installedSourceProviders` already applies this media's Primary and
     // Backup order, then remaining direct sources and embedded fallbacks.
     // Manually selected sources retain that order even if their upstream

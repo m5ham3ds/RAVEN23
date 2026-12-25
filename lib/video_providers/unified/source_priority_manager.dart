@@ -53,6 +53,17 @@ class SourcePriorityManager {
   Future<void> markInitialized() async =>
       (await _prefs).setBool(_configuredKey, true);
 
+  /// True when any priority lane has already been persisted, including an
+  /// intentionally empty list. Startup migration must never replace such state.
+  Future<bool> get hasAnyStoredLane async {
+    final prefs = await _prefs;
+    return SourcePriorityCategory.values.any(
+      (category) =>
+          prefs.containsKey(_key(category, SourcePriorityLane.primary)) ||
+          prefs.containsKey(_key(category, SourcePriorityLane.backup)),
+    );
+  }
+
   /// Legacy accessor: the original priority list is the primary list.
   Future<List<String>> getPriorityKeys(SourcePriorityCategory category) =>
       getKeys(category, SourcePriorityLane.primary);
