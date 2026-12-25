@@ -24,11 +24,13 @@ class SessionViewModel extends ChangeNotifier {
       GoogleIdentityClient? google,
       Future<void> Function(String owner)? deleteLocalData,
       Future<void> Function(AppUser user)? mergeGuestData,
-      void Function(String? owner)? onOwnerChanged,\n      void Function(String owner)? onAuthenticatedOwnerReady})
+      void Function(String? owner)? onOwnerChanged,
+      void Function(String owner)? onAuthenticatedOwnerReady})
       : google = google ?? PlatformGoogleIdentityClient(),
         _deleteLocalData = deleteLocalData ?? ((_) async {}),
         _mergeGuestData = mergeGuestData,
-        _onOwnerChanged = onOwnerChanged;
+        _onOwnerChanged = onOwnerChanged,
+        _onAuthenticatedOwnerReady = onAuthenticatedOwnerReady;
   final AuthRepository repository;
   final SecureTokenStore tokens;
   final KvStore preferences;
@@ -53,7 +55,8 @@ class SessionViewModel extends ChangeNotifier {
   final bool localGuestOnly;
   final Future<void> Function(String)? _deleteLocalData;
   final Future<void> Function(AppUser)? _mergeGuestData;
-  final void Function(String?)? _onOwnerChanged;\n  final void Function(String owner)? _onAuthenticatedOwnerReady;
+  final void Function(String?)? _onOwnerChanged;
+  final void Function(String owner)? _onAuthenticatedOwnerReady;
   final ValueNotifier<String?> ownerId = ValueNotifier(null);
   final ValueNotifier<String?> gateIdentity = ValueNotifier(null);
 
