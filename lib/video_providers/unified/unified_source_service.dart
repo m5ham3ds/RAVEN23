@@ -889,14 +889,6 @@ class UnifiedSourceService {
     );
   }
 
-  bool _sameStringOrder(List<String> left, List<String> right) {
-    if (left.length != right.length) return false;
-    for (var index = 0; index < left.length; index++) {
-      if (left[index] != right[index]) return false;
-    }
-    return true;
-  }
-
   SourcePriorityCategory _priorityCategoryFor(MediaIdentity media) {
     if (media.isAnimeContent || media.type == UnifiedMediaType.anime) {
       return SourcePriorityCategory.anime;

@@ -62,8 +62,8 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
   /// A failed startup handshake is retried again when the app resumes.
   Future<void> onResume() => _attempt();
 
-  /// Playback and download loaders wait here, rather than scanning a partial
-  /// repository response or displaying a fabricated single-provider list.
+  /// Optional wait seam for callers that must wait instead of rejecting an
+  /// action while the source catalogue is still being initialized.
   Future<void> waitUntilReady() async {
     if (_ready || _synchronize == null) return;
     if (!_started) unawaited(_attempt());
@@ -92,7 +92,7 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
     final request = completed.future;
     _inFlight = request;
 
-    () async {
+    unawaited(() async {
       try {
         await synchronize();
         _ready = true;
@@ -121,7 +121,7 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
         if (identical(_inFlight, request)) _inFlight = null;
         if (!completed.isCompleted) completed.complete();
       }
-    }();
+    }());
 
     return request;
   }
