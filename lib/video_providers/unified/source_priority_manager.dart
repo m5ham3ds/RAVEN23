@@ -2,23 +2,22 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The three independent search lanes used by the unified VOD resolver.
+/// The three independent application-wide search categories used by VOD.
 enum SourcePriorityCategory { movies, series, anime }
 
-/// A source can be placed in exactly one of the two editable lists for a media
-/// category. The same source may intentionally be selected in another media
-/// category (for example, both Movies and Series).
+/// Each media category has a canonical PRIMARY and BACKUP lane. The lanes are
+/// global app policy; account state never owns or transfers their contents.
 enum SourcePriorityLane { primary, backup }
 
-/// Persists stable source identities, not list indexes or repository names.
-/// PRIMARY is the user's fixed, authoritative default/manual execution order.
-/// BACKUP is a separate automatic recovery lane: sustained, real playback
-/// evidence may add a working source and rank automatically-added entries by
-/// reliability/latency, but it must never alter PRIMARY or manual BACKUP picks.
-/// Health scans and extraction-only success are not playback verification.
+/// Reads the app-wide source-priority policy from global preferences. The
+/// production instance is read-only after one-time default seeding; only
+/// explicitly opted-in test instances can exercise legacy mutation helpers.
 class SourcePriorityManager {
-  SourcePriorityManager({SharedPreferences? preferences})
-    : _preferences = preferences;
+  SourcePriorityManager({
+    SharedPreferences? preferences,
+    bool allowMutations = false,
+  }) : _preferences = preferences,
+       _allowMutations = allowMutations;
 
   static const String _configuredKey =
       'raven23.source_priorities.initialized.v1';
@@ -33,6 +32,7 @@ class SourcePriorityManager {
       'raven23.source_playback_metrics.v1.';
 
   final SharedPreferences? _preferences;
+  final bool _allowMutations;
   SharedPreferences? _resolvedPreferences;
 
   Future<SharedPreferences> get _prefs async {
@@ -97,6 +97,7 @@ class SourcePriorityManager {
     SourcePriorityCategory category,
     Iterable<String> keys,
   ) async {
+    if (!_allowMutations) return;
     await setKeys(category, SourcePriorityLane.backup, keys);
     await _pinBackupOrder(category, await getBackupKeys(category));
   }
@@ -156,6 +157,7 @@ class SourcePriorityManager {
     SourcePriorityLane lane,
     Iterable<String> keys,
   ) async {
+    if (!_allowMutations) return;
     final prefs = await _prefs;
     final normalized = _normalize(keys);
     final otherLane = lane == SourcePriorityLane.primary
@@ -174,7 +176,7 @@ class SourcePriorityManager {
   Future<bool> canAddKey(
     SourcePriorityCategory category,
     SourcePriorityLane lane,
-  ) async => true;
+  ) async => _allowMutations;
 
   Future<bool> addPriorityKey(SourcePriorityCategory category, String key) =>
       addKey(category, SourcePriorityLane.primary, key);
@@ -189,6 +191,7 @@ class SourcePriorityManager {
     String stableSourceKey, {
     int? startupMs,
   }) async {
+    if (!_allowMutations) return false;
     final key = stableSourceKey.trim();
     if (key.isEmpty) return false;
 
@@ -230,6 +233,7 @@ class SourcePriorityManager {
     SourcePriorityCategory category,
     String stableSourceKey,
   ) async {
+    if (!_allowMutations) return;
     final key = stableSourceKey.trim();
     if (key.isEmpty) return;
     final metrics = await _readPlaybackMetrics(category);
@@ -326,6 +330,7 @@ class SourcePriorityManager {
     SourcePriorityLane lane,
     String key,
   ) async {
+    if (!_allowMutations) return false;
     final normalizedKey = key.trim();
     if (normalizedKey.isEmpty) return false;
     final current = await getKeys(category, lane);
@@ -362,6 +367,7 @@ class SourcePriorityManager {
     SourcePriorityLane lane,
     String key,
   ) async {
+    if (!_allowMutations) return;
     final current = await getKeys(category, lane);
     current.remove(key);
     await setKeys(category, lane, current);
@@ -380,6 +386,7 @@ class SourcePriorityManager {
     required String firstKey,
     required String secondKey,
   }) async {
+    if (!_allowMutations) return false;
     if (firstKey == secondKey) return false;
     final primary = await getKeys(category, SourcePriorityLane.primary);
     final backup = await getKeys(category, SourcePriorityLane.backup);
@@ -425,6 +432,7 @@ class SourcePriorityManager {
   /// Clears orphaned entries when a whole repository is removed.
   /// Source keys are stored as `<repository-url>::<source-id>`.
   Future<void> removeRepositorySources(String repositoryUrl) async {
+    if (!_allowMutations) return;
     final prefix = '$repositoryUrl::';
     for (final category in SourcePriorityCategory.values) {
       for (final lane in SourcePriorityLane.values) {
@@ -466,6 +474,7 @@ class SourcePriorityManager {
     required int oldIndex,
     required int newIndex,
   }) async {
+    if (!_allowMutations) return;
     final current = await getKeys(category, lane);
     if (oldIndex < 0 || oldIndex >= current.length) return;
     var target = newIndex;

@@ -4,17 +4,17 @@ Status: Mandatory repository invariant
 Applies to: Choose Source Priority, Check Server Status, Movies, Series, Anime, provider playback scans and stream-quality presentation
 Change authority: Only a direct, explicit user request may authorize changing these rules.
 
-## Non-negotiable user source-priority rules
+## Non-negotiable global source-priority rules
 
-1. PRIMARY and BACKUP are two different, intentional parts of the user's source-selection system. Never delete, disable, empty, merge or replace either lane as a cleanup or health-check side effect.
-2. PRIMARY is the fixed user-owned default/manual execution order. Preserve every saved entry and its exact relative position, including the complete tail. Do not auto-rank, auto-sort, append to, promote or demote PRIMARY based on health, speed, quality count, extraction, playback metrics or availability.
-3. BACKUP is a separate automatic recovery lane intentionally designed to help when PRIMARY sources fail. It may automatically add/promote sources only after the existing real-playback verification policy is satisfied; automatically-managed BACKUP entries may be ranked using measured real playback reliability/startup evidence. This must never write to or reorder PRIMARY.
-4. Preserve manually arranged BACKUP entries and their positions. Automatic ranking may affect only the auto-managed BACKUP portion, not user-pinned entries. Do not remove existing BACKUP entries or change its automatic role.
-5. Health checks and extraction-only results are diagnostics; they are not proof of playable video and must not independently add a source to BACKUP. Keep the existing sustained real-playback verification threshold before automatic BACKUP promotion.
-6. The built-in category defaults and their current positions are not tuning targets. Do not alter SourcePriorityPolicy defaults or the user's saved ordering unless explicitly requested.
-7. Do not change StreamHostPriorityManager.defaultOrder, the saved host order or default positions as part of health checks, speed tests or quality filtering.
-8. Check Server Status is diagnostic. It may display each source's result and measured latency, but must not write measured health order into PRIMARY, BACKUP, or the initial source-scan sequence.
-9. Continue excluding sources explicitly blocked by the repository's existing safety policy. This safety filter may remove a blocked source from installed/saved lanes as required, but it is not permission to reorder any remaining safe entries.
+1. Movies, Series and Anime PRIMARY/BACKUP lists are global application policy, not user-owned account data. Their canonical initial positions are defined by `SourcePriorityPolicy`.
+2. Never include these lists, their stable source keys, or their order in account-state sync, account preferences, guest-to-account transfers, user backups, or account exports.
+3. Never rewrite an existing lane during startup, login, logout, account reconciliation, repository refresh, connectivity recovery or health checks. A missing/unavailable catalog entry is skipped at runtime; its saved position remains intact if the source returns.
+4. On a new installation only, seed a missing lane from the canonical application policy. This seed must never replace an existing key, including a deliberately empty list.
+5. The Choose source priority screen displays the global lists read-only. It must not add, remove, swap, reorder or promote sources into either lane.
+6. Automatic playback learning and health ranking must not mutate the global lists. Health and playback telemetry can be diagnostics only; they are not permission to change PRIMARY or BACKUP.
+7. SourcePriorityManager stores these values under app-global preference keys, never under an account owner key. AccountStateLocalStore uses an explicit preference allowlist and discards unknown remote fields before account merge/apply.
+8. Removing a repository does not delete or reorder its global priority identities. If the repository is restored, the source retains its previous category position.
+9. Only a direct owner request may change the canonical application policy. Such a change is an app-wide policy update, never an individual account sync.
 
 ## Scan-order rules
 

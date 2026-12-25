@@ -166,6 +166,39 @@ class AccountStateLocalStore {
     Map<String, dynamic> remote,
     Map<String, dynamic>? lastSynced,
   ) {
+    if (collection == 'account_preferences') {
+      // This is a strict account-owned allowlist, not a generic SharedPreferences
+      // dump. Global application policy (including PRIMARY/BACKUP source order)
+      // must never enter an account payload, even if an older server sends it.
+      Map<String, dynamic> portableSnapshot(Map<String, dynamic> source) => {
+        'schema_version': 1,
+        for (final key in _portablePreferenceKeys.keys)
+          if (source.containsKey(key)) key: source[key],
+      };
+
+      final safeLocal = portableSnapshot(local);
+      final safeRemote = portableSnapshot(remote);
+      final safeBase = lastSynced == null
+          ? const <String, dynamic>{}
+          : portableSnapshot(lastSynced);
+      final result = <String, dynamic>{'schema_version': 1};
+      for (final field in _portablePreferenceKeys.keys) {
+        final localValue = safeLocal[field];
+        final remoteValue = safeRemote[field];
+        final previous = safeBase[field];
+        if (localValue == null) {
+          if (remoteValue != null) result[field] = remoteValue;
+        } else if (remoteValue == null || localValue == previous) {
+          result[field] = remoteValue ?? localValue;
+        } else if (remoteValue == previous) {
+          result[field] = localValue;
+        } else {
+          result[field] = localValue;
+        }
+      }
+      return result;
+    }
+
     if (collection == 'search_history') {
       List<String> normalized(dynamic value) {
         if (value is! List) return <String>[];

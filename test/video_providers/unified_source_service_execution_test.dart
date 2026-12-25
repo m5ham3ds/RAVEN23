@@ -8,6 +8,7 @@ import 'package:raven23/video_providers/unified/source_engine.dart';
 import 'package:raven23/video_providers/unified/source_execution_policy.dart';
 import 'package:raven23/video_providers/unified/source_manifest.dart';
 import 'package:raven23/video_providers/unified/source_priority_manager.dart';
+import 'package:raven23/video_providers/unified/source_priority_policy.dart';
 import 'package:raven23/video_providers/unified/source_repository_manager.dart';
 import 'package:raven23/video_providers/unified/stream_option.dart';
 import 'package:raven23/video_providers/unified/unified_source_service.dart';
@@ -157,7 +158,7 @@ void main() {
     'manual primary and backup lists override declared media tags and order',
     () async {
       final preferences = await SharedPreferences.getInstance();
-      final priorityManager = SourcePriorityManager(preferences: preferences);
+      final priorityManager = SourcePriorityManager(preferences: preferences, allowMutations: true);
       await priorityManager.setPriorityKeys(
         SourcePriorityCategory.movies,
         <String>['https://repo.example/index.json::anime-first'],
@@ -467,10 +468,55 @@ void main() {
   });
 
   test(
+    'partial global lanes seed only missing categories without changing saved order',
+    () async {
+      final preferences = await SharedPreferences.getInstance();
+      const savedMoviesPrimary = <String>[
+        'global::movie-source-second',
+        'global::movie-source-first',
+      ];
+      await preferences.setStringList(
+        'raven23.source_priorities.v1.movies',
+        savedMoviesPrimary,
+      );
+
+      final priorityManager = SourcePriorityManager(preferences: preferences);
+      final engine = _FakeEngine((source, _, __, ___) async => _empty());
+      final service = UnifiedSourceService(
+        repositories: SourceRepositoryManager(),
+        engines: SourceEngineRegistry(engines: <SourceEngine>[engine]),
+        priorityManager: priorityManager,
+      );
+      await service.configureRecommendedSources(
+        _snapshot(<SourceManifest>[
+          _source('catalog-a'),
+          _source('catalog-b'),
+        ]),
+      );
+
+      expect(
+        await priorityManager.getPriorityKeys(SourcePriorityCategory.movies),
+        savedMoviesPrimary,
+      );
+      expect(
+        await priorityManager.getPriorityKeys(SourcePriorityCategory.series),
+        <String>[SourcePriorityPolicy.directVixSrcPriorityKey],
+      );
+      expect(
+        await priorityManager.getPriorityKeys(SourcePriorityCategory.anime),
+        <String>[SourcePriorityPolicy.directVixSrcPriorityKey],
+      );
+      for (final category in SourcePriorityCategory.values) {
+        expect(await priorityManager.getBackupKeys(category), isEmpty);
+      }
+    },
+  );
+
+  test(
     'stored primary and backup lanes survive first startup configuration',
     () async {
       final preferences = await SharedPreferences.getInstance();
-      final priorityManager = SourcePriorityManager(preferences: preferences);
+      final priorityManager = SourcePriorityManager(preferences: preferences, allowMutations: true);
       const category = SourcePriorityCategory.movies;
       const primary = <String>[
         'https://repo.example/index.json::carefully-picked-second',
@@ -508,7 +554,7 @@ void main() {
     'first-run priority setup leaves automatic BACKUP recovery lane untouched',
     () async {
       final preferences = await SharedPreferences.getInstance();
-      final priorityManager = SourcePriorityManager(preferences: preferences);
+      final priorityManager = SourcePriorityManager(preferences: preferences, allowMutations: true);
       const category = SourcePriorityCategory.movies;
       final primary = <String>[
         'https://repo.example/index.json::primary-a',

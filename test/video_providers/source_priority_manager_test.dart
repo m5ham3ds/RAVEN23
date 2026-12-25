@@ -9,8 +9,82 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
+  test(
+    'global source priority lanes are read-only and preserve their original order',
+    () async {
+      final manager = SourcePriorityManager();
+      const category = SourcePriorityCategory.movies;
+      const primary = <String>['repo::primary-a', 'repo::primary-b'];
+      const backup = <String>['repo::backup-a', 'repo::backup-b'];
+
+      await manager.initializeCanonicalLanesIfMissing(
+        category,
+        primaryKeys: primary,
+        backupKeys: backup,
+      );
+
+      expect(await manager.getPriorityKeys(category), primary);
+      expect(await manager.getBackupKeys(category), backup);
+
+      // A later catalog/config refresh with a different proposed order cannot
+      // replace either already-seeded global lane.
+      await manager.initializeCanonicalLanesIfMissing(
+        category,
+        primaryKeys: <String>['repo::replacement-primary'],
+        backupKeys: <String>['repo::replacement-backup'],
+      );
+      await manager.setPriorityKeys(
+        category,
+        <String>['repo::replacement-primary'],
+      );
+      await manager.setBackupKeys(
+        category,
+        <String>['repo::replacement-backup'],
+      );
+      expect(await manager.getPriorityKeys(category), primary);
+      expect(await manager.getBackupKeys(category), backup);
+
+      expect(
+        await manager.canAddKey(category, SourcePriorityLane.primary),
+        isFalse,
+      );
+      expect(
+        await manager.addKey(category, SourcePriorityLane.primary, 'repo::new'),
+        isFalse,
+      );
+      await manager.reorderKey(
+        category,
+        SourcePriorityLane.primary,
+        oldIndex: 0,
+        newIndex: 2,
+      );
+      await manager.removeKey(category, SourcePriorityLane.primary, 'repo::primary-a');
+      expect(
+        await manager.swapKeys(
+          category,
+          firstKey: 'repo::primary-a',
+          secondKey: 'repo::primary-b',
+        ),
+        isFalse,
+      );
+      expect(
+        await manager.promoteVerifiedPlayback(
+          category,
+          'repo::new-backup',
+          startupMs: 100,
+        ),
+        isFalse,
+      );
+      await manager.recordPlaybackFailure(category, 'repo::primary-a');
+      await manager.removeRepositorySources('https://repo');
+
+      expect(await manager.getPriorityKeys(category), primary);
+      expect(await manager.getBackupKeys(category), backup);
+    },
+  );
+
   test('primary and backup lists accept every selected source', () async {
-    final manager = SourcePriorityManager();
+    final manager = SourcePriorityManager(allowMutations: true);
     final primary = List<String>.generate(75, (index) => 'primary-$index');
     final backup = List<String>.generate(85, (index) => 'backup-$index');
 
@@ -45,7 +119,7 @@ void main() {
   test(
     'same source cannot be added to both lanes of one media category',
     () async {
-      final manager = SourcePriorityManager();
+      final manager = SourcePriorityManager(allowMutations: true);
       expect(
         await manager.addKey(
           SourcePriorityCategory.movies,
@@ -74,7 +148,7 @@ void main() {
   );
 
   test('only a verified playback source is promoted to BACKUP', () async {
-    final manager = SourcePriorityManager();
+    final manager = SourcePriorityManager(allowMutations: true);
     await manager.setPriorityKeys(SourcePriorityCategory.movies, <String>[
       'repo::primary-source',
     ]);
@@ -125,7 +199,7 @@ void main() {
   test(
     'verified BACKUP sources rank by metrics without moving manual entries',
     () async {
-      final manager = SourcePriorityManager();
+      final manager = SourcePriorityManager(allowMutations: true);
       await manager.setBackupKeys(SourcePriorityCategory.series, <String>[
         'repo::manual-choice',
         'repo::manual-second',
@@ -166,7 +240,7 @@ void main() {
   );
 
   test('existing curated BACKUP order is pinned during migration', () async {
-    final manager = SourcePriorityManager();
+    final manager = SourcePriorityManager(allowMutations: true);
     await manager.setKeys(
       SourcePriorityCategory.movies,
       SourcePriorityLane.backup,
@@ -207,7 +281,7 @@ void main() {
         'repo::second',
       ],
     });
-    final manager = SourcePriorityManager();
+    final manager = SourcePriorityManager(allowMutations: true);
 
     expect(
       await manager.getPriorityKeys(SourcePriorityCategory.movies),
@@ -217,7 +291,7 @@ void main() {
   });
 
   test('legacy backup migration seeds only missing backup lanes', () async {
-    final manager = SourcePriorityManager();
+    final manager = SourcePriorityManager(allowMutations: true);
     final seeded = await manager.seedBackupKeysIfMissing(
       SourcePriorityCategory.series,
       <String>['repo::legacy-a', 'repo::legacy-b'],
@@ -241,7 +315,7 @@ void main() {
   test(
     'cross-lane swap exchanges positions and maintains uniqueness',
     () async {
-      final manager = SourcePriorityManager();
+      final manager = SourcePriorityManager(allowMutations: true);
       await manager.setPriorityKeys(SourcePriorityCategory.anime, <String>[
         'repo::p1',
         'repo::p2',
@@ -275,7 +349,7 @@ void main() {
   );
 
   test('reordering is isolated to the selected lane', () async {
-    final manager = SourcePriorityManager();
+    final manager = SourcePriorityManager(allowMutations: true);
     await manager.setPriorityKeys(SourcePriorityCategory.series, <String>[
       'repo::p1',
       'repo::p2',
@@ -303,7 +377,7 @@ void main() {
   });
 
   test('repository removal clears primary and backup entries', () async {
-    final manager = SourcePriorityManager();
+    final manager = SourcePriorityManager(allowMutations: true);
     await manager.setPriorityKeys(SourcePriorityCategory.movies, <String>[
       'https://repo.example/index.json::movie-source',
       'other::keep',

@@ -78,6 +78,72 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'global source priority lanes never enter account preference sync',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'raven23.source_priorities.v1.movies': <String>[
+          'repo::movie-first',
+          'repo::movie-second',
+        ],
+        'raven23.source_backups.v1.movies': <String>['repo::movie-backup'],
+        'themeStatusV2': 'dark',
+      });
+      final preferences = await SharedPreferences.getInstance();
+      const primary = <String>['repo::movie-first', 'repo::movie-second'];
+      const backup = <String>['repo::movie-backup'];
+      final localStore = AccountStateLocalStore();
+
+      final local = await localStore.load('user:42', 'account_preferences');
+      expect(local, containsPair('theme_mode', 'dark'));
+      expect(local.keys, isNot(contains('source_priorities')));
+      expect(local.keys, isNot(contains('source_backups')));
+      expect(local.keys, isNot(contains('raven23.source_priorities.v1.movies')));
+
+      final merged = localStore.merge(
+        'account_preferences',
+        <String, dynamic>{
+          ...local,
+          'source_priorities': <String>['attacker::replacement'],
+          'source_backups': <String>['attacker::backup'],
+          'raven23.source_priorities.v1.movies': <String>['attacker::key'],
+        },
+        <String, dynamic>{
+          'schema_version': 1,
+          'theme_mode': 'amoled',
+          'source_priorities': <String>['remote::replacement'],
+          'source_backups': <String>['remote::backup'],
+          'raven23.source_priorities.v1.movies': <String>['remote::key'],
+        },
+        null,
+      );
+      expect(merged['theme_mode'], 'dark');
+      expect(merged.keys, isNot(contains('source_priorities')));
+      expect(merged.keys, isNot(contains('source_backups')));
+      expect(merged.keys, isNot(contains('raven23.source_priorities.v1.movies')));
+
+      await localStore.apply('user:42', 'account_preferences', <String, dynamic>{
+        'schema_version': 1,
+        'theme_mode': 'amoled',
+        'source_priorities': <String>['remote::replacement'],
+        'source_backups': <String>['remote::backup'],
+      });
+      expect(
+        preferences.getStringList('raven23.source_priorities.v1.movies'),
+        primary,
+      );
+      expect(
+        preferences.getStringList('raven23.source_backups.v1.movies'),
+        backup,
+      );
+      expect(AccountStateSyncEngine.collections, <String>[
+        'search_history',
+        'manga_state',
+        'account_preferences',
+      ]);
+    },
+  );
+
+  test(
     'does not advance account-state base after optimistic-lock retries are exhausted',
     () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});

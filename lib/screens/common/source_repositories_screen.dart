@@ -2018,28 +2018,18 @@ class _SourceRepositoriesScreenState extends State<SourceRepositoriesScreen> {
               child: Text(
                 lane == SourcePriorityLane.primary
                     ? (arabic
-                          ? 'القائمة الرئيسية فارغة. أضف السيرفرات التي تريد تجربتها أولًا.'
-                          : 'The primary list is empty. Add the sources you want tried first.')
+                          ? 'قائمة PRIMARY العامة فارغة في الإعداد الحالي.'
+                          : 'The global PRIMARY list is empty in this configuration.')
                     : (arabic
-                          ? 'لا تُضاف المصادر إلى القائمة الاحتياطية تلقائيًا؛ تُضاف بعد نجاح تشغيلها الفعلي لمدة 5 ثوانٍ. وتستمر تجربة المصادر الأخرى المتاحة بعد القائمة الرئيسية.'
-                          : 'Sources are added to BACKUP only after at least five seconds of real playback. Other installed candidates are still tried after PRIMARY.'),
+                          ? 'قائمة BACKUP العامة فارغة في الإعداد الحالي. يواصل التطبيق تجربة بقية المصادر المؤهلة بعد PRIMARY.'
+                          : 'The global BACKUP list is empty in this configuration. Remaining eligible sources are still tried after PRIMARY.'),
                 style: AppType.metadata.copyWith(color: palette.mutedText),
               ),
             )
           else
             for (var index = 0; index < sources.length; index++) ...<Widget>[
               if (index > 0) Divider(height: 1, color: palette.hairline),
-              _PrioritySourceTile(
-                source: sources[index],
-                index: index,
-                onMoveUp: _working || index == 0
-                    ? null
-                    : () => _changePriorityOrder(lane, index, index - 1),
-                onMoveDown: _working || index == sources.length - 1
-                    ? null
-                    : () => _changePriorityOrder(lane, index, index + 2),
-                onSwap: _working ? null : () => _swapPriority(sources[index]),
-              ),
+              _PrioritySourceTile(source: sources[index], index: index),
             ],
         ],
       );
@@ -2064,8 +2054,8 @@ class _SourceRepositoriesScreenState extends State<SourceRepositoriesScreen> {
             children: <Widget>[
               Text(
                 arabic
-                    ? 'ترتيب السيرفرات هنا هو الذي يحدد ترتيب تجربتها لهذا النوع من المحتوى فقط. يمكنك وضع أي سيرفر في الرئيسية أو الاحتياطية دون الاعتماد على تصنيف Movies / Series / Anime الموجود في المستودع.'
-                    : 'The order here determines how sources are tried for this media type. Any catalog source can be placed in either list regardless of its repository Movies / Series / Anime label.',
+                    ? 'هذه قوائم أولوية عامة موحّدة للتطبيق، وليست جزءًا من حساب المستخدم. تُعرض بالترتيب المعتمد كما هي، ولا تُعدّل محليًا أو تُرفع مع بيانات أي حساب.'
+                    : 'These are shared application-wide source-priority lists, not user account data. Their approved order is displayed as-is and is never edited locally or uploaded with an account.',
                 style: AppType.metadata.copyWith(color: palette.mutedText),
               ),
               const SizedBox(height: AppSpace.md),
@@ -2099,13 +2089,6 @@ class _SourceRepositoriesScreenState extends State<SourceRepositoriesScreen> {
                       style: AppType.metadata.copyWith(
                         color: palette.mutedText,
                       ),
-                    ),
-                  ),
-                  AppPressFeedback(
-                    child: OutlinedButton.icon(
-                      onPressed: _working ? null : _addPriority,
-                      icon: const Icon(Icons.add_rounded),
-                      label: Text(arabic ? 'إضافة' : 'Add'),
                     ),
                   ),
                 ],
@@ -2245,16 +2228,10 @@ class _PrioritySourceTile extends StatelessWidget {
   const _PrioritySourceTile({
     required this.source,
     required this.index,
-    required this.onMoveUp,
-    required this.onMoveDown,
-    required this.onSwap,
   });
 
   final SourceManifest source;
   final int index;
-  final VoidCallback? onMoveUp;
-  final VoidCallback? onMoveDown;
-  final VoidCallback? onSwap;
 
   @override
   Widget build(BuildContext context) {
@@ -2315,29 +2292,6 @@ class _PrioritySourceTile extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-          AppPressFeedback(
-            child: IconButton(
-              tooltip: arabic ? 'تحريك لأعلى' : 'Move up',
-              onPressed: onMoveUp,
-              icon: const Icon(Icons.keyboard_arrow_up_rounded),
-            ),
-          ),
-          AppPressFeedback(
-            child: IconButton(
-              tooltip: arabic ? 'تحريك لأسفل' : 'Move down',
-              onPressed: onMoveDown,
-              icon: const Icon(Icons.keyboard_arrow_down_rounded),
-            ),
-          ),
-          AppPressFeedback(
-            child: IconButton(
-              tooltip: arabic
-                  ? 'تبديل مع سيرفر آخر'
-                  : 'Swap with another source',
-              onPressed: onSwap,
-              icon: const Icon(Icons.swap_horiz_rounded),
             ),
           ),
         ],

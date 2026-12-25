@@ -1,5 +1,7 @@
 # PHASE60 — Source Priority Lanes (Movies / Series / Anime)
 
+> **Superseded policy note (2026-12-26):** the historical user-editable lane behavior below no longer describes the current application. The current owner directive makes Movies/Series/Anime PRIMARY and BACKUP global app policy, read-only in the UI, excluded from all account sync/transfer, and seeded only when the corresponding global key is absent. Existing stored lane order is preserved exactly.
+
 ## Goal
 
 Replace repository media-type filtering and the old 15-source repository cap with user-owned, per-media ordered source lanes. A source's `movie`, `series`, `anime`, language, status, and fallback labels are descriptive metadata; they must not prevent the user from placing or attempting that source in another VOD category.

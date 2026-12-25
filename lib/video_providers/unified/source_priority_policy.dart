@@ -1,18 +1,17 @@
 import 'source_manifest.dart';
 import 'source_priority_manager.dart';
 
-/// Shared runtime policy for VOD source discovery and execution.
+/// App-owned canonical policy for VOD source discovery and execution.
 /// Repository labels (media type, language, status, and provider metadata) are
-/// advisory only. Any installed source with a VOD engine in this app may be
-/// placed in and attempted from any user's Movies, Series, or Anime list.
+/// advisory only. The same global category order is applied for every account.
 class SourcePriorityPolicy {
   const SourcePriorityPolicy._();
 
   static const String directVixSrcPriorityKey = 'local::direct-vixsrc';
 
   /// VixSrc is shipped in RAVEN23 itself rather than a source repository.
-  /// A synthetic manifest lets the priority editor persist and display it in
-  /// the same lane while the playback loader inserts the real native provider.
+  /// A synthetic manifest lets the global priority policy display the
+  /// built-in source in the same lane while playback inserts the real provider.
   static const SourceManifest directVixSrcManifest = SourceManifest(
     id: 'direct-vixsrc',
     name: 'VixSrc',

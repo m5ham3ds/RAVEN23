@@ -156,7 +156,7 @@ class UnifiedSourceService {
     }
   }
 
-  /// Orders installed providers by the selected media's editable source lists.
+  /// Orders installed providers by the app-wide, read-only source policy.
   /// The order is: primary, backup, remaining direct providers, then remaining
   /// embedded/fallback providers. Repository media tags never filter this set.
   Future<OrderedInstalledSourceSet> orderedInstalledSourcesFor(
@@ -259,8 +259,11 @@ class UnifiedSourceService {
       _repositories.addDefaultRepositories();
 
   Future<void> removeRepository(String url) async {
+    // Repository availability is independent from the global priority policy.
+    // Keep stable priority identities even while an upstream repository is
+    // temporarily removed or unavailable; missing sources are skipped at scan
+    // time and regain their original slot if the repository is restored.
     await _repositories.removeRepository(url);
-    await _priorityManager.removeRepositorySources(url);
   }
 
   Future<List<SourceRepositoryRevision>> repositoryRevisions(String url) =>
@@ -378,8 +381,8 @@ class UnifiedSourceService {
     }
   }
 
-  /// Applies the audited first-run selection once. Later refreshes never
-  /// overwrite user ordering or manually edited priority lists.
+  /// Applies the app-owned canonical order once on a fresh install. Later
+  /// refreshes and account changes never rewrite a stored lane.
   Future<bool> configureRecommendedSources(
     SourceRepositorySyncResult snapshot,
   ) async {
@@ -389,12 +392,31 @@ class UnifiedSourceService {
     final alreadyInitialized = await _priorityManager.isInitialized;
     final hasStoredLane = await _priorityManager.hasAnyStoredLane;
     if (alreadyInitialized || hasStoredLane) {
-      for (final category in SourcePriorityCategory.values) {
-        await _priorityManager.seedBackupKeysIfMissing(
-          category,
-          const <String>[],
-        );
-        await _priorityManager.preserveExistingBackupOrderIfNeeded(category);
+      // Complete only missing category keys. A saved PRIMARY/BACKUP value,
+      // including an intentionally empty list, is immutable and is never
+      // replaced by account data, a refreshed catalog, or a different default.
+      if (snapshot.catalog.isNotEmpty && snapshot.errors.isEmpty) {
+        final installed = await _repositories.installedSourceKeys();
+        final disabledDefaults =
+            await _repositories.disabledDefaultSourceKeys();
+        for (final category in SourcePriorityCategory.values) {
+          final canonicalPrimary =
+              SourcePriorityPolicy.recommendedPrimaryKeys(
+                category,
+                snapshot.catalog,
+                supportsRuntime: _engines.supports,
+                isAvailable: (source) =>
+                    installed.contains(source.stableKey) ||
+                    (source.installedByDefault &&
+                        !disabledDefaults.contains(source.stableKey)),
+              );
+          await _priorityManager.initializeCanonicalLanesIfMissing(
+            category,
+            primaryKeys: canonicalPrimary,
+            backupKeys: const <String>[],
+          );
+          await _priorityManager.preserveExistingBackupOrderIfNeeded(category);
+        }
       }
       if (!alreadyInitialized) await _priorityManager.markInitialized();
       return false;
@@ -431,7 +453,11 @@ class UnifiedSourceService {
             (source.installedByDefault &&
                 !disabledDefaults.contains(source.stableKey)),
       );
-      await _priorityManager.setPriorityKeys(category, preferredKeys);
+      await _priorityManager.initializeCanonicalLanesIfMissing(
+        category,
+        primaryKeys: preferredKeys,
+        backupKeys: const <String>[],
+      );
     }
     await _priorityManager.markInitialized();
     return true;
