@@ -232,7 +232,7 @@ class MediaLink {
             ? TmdbMovieLink(id: int.parse(value))
             : null;
       case 't':
-        final match = _sharePreviewSeries.firstMatch(value);
+        final match = _raven23Series.firstMatch(value);
         if (match == null) return null;
         final id = int.parse(match.group(1)!);
         final season = match.group(2);
@@ -279,7 +279,7 @@ class MediaLink {
             ? TmdbMovieLink(id: int.parse(value))
             : null;
       case 't':
-        final match = _raven23Series.firstMatch(value);
+        final match = _sharePreviewSeries.firstMatch(value);
         if (match == null) return null;
         final id = int.parse(match.group(1)!);
         final season = match.group(2);
