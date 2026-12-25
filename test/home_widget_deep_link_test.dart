@@ -63,6 +63,11 @@ void main() {
         HomeWidgetDeepLink.parse(HomeWidgetDeepLink.home),
         isA<HomeWidgetHomeTarget>(),
       );
+      expect(HomeWidgetDeepLink.home.toString(), 'raven23://home');
+      expect(
+        HomeWidgetDeepLink.parse(Uri.parse('raven23://home')),
+        isA<HomeWidgetHomeTarget>(),
+      );
     });
 
     test('blank names and artwork are left out rather than written empty', () {

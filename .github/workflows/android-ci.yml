@@ -340,6 +340,7 @@ jobs:
             test/manga_source_matcher_test.dart
             test/app_press_feedback_test.dart
             test/mobile/mobile_nav_bar_test.dart
+            test/home_widget_deep_link_test.dart
             test/pill_button_test.dart
             test/playback_action_test.dart
             test/external_subtitle_service_test.dart

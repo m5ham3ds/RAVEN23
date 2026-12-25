@@ -97,6 +97,14 @@
                 <action android:name="es.antonborri.home_widget.action.LAUNCH" />
             </intent-filter>
 
+            <!-- Official website CTA: open the installed app on its Home destination. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="raven23" android:host="home" />
+            </intent-filter>
+
             <!-- RAVEN23W website links. Android App Links verification remains pending until
                  /.well-known/assetlinks.json is published with the exact release signing SHA-256.
                  Keep this host in a separate filter; do not claim a domain the project does not own. -->

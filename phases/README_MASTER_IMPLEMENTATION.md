@@ -1,3 +1,13 @@
+# PHASE67 — Official RAVEN23 website launch route (2026-12-25)
+
+- The public website CTA resolves to the existing `raven23://home` route through an Android Intent URL and HTTPS fallback.
+- Android MainActivity now accepts VIEW/BROWSABLE `raven23://home` intents.
+- The existing HomeWidget deep-link contract test is part of the routine CI pre-build inventory.
+- No media player, source order, downloads, subtitles, account or cloud-sync runtime was touched.
+- CI and physical-device launch acceptance remain required.
+
+---
+
 # Cross-device account data restoration — 25 December 2026
 
 **App main:** pending this change's CI  \
