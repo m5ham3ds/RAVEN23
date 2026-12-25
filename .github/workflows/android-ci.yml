@@ -313,6 +313,7 @@ jobs:
             test/presentation/session_view_model_test.dart
             test/data/sync_runner_test.dart
             test/data/account_state_sync_engine_test.dart
+            test/account_preferences_hydration_test.dart
             test/data/device_identity_test.dart
             test/data/device_repository_test.dart
             test/presentation/signed_in_devices_screen_test.dart
