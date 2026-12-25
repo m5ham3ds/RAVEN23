@@ -504,11 +504,48 @@ class SourceRepositoryArtifactStore {
     final values = await revisions(repositoryUrl);
     for (final value in values) {
       if (value.id != revisionId) continue;
-      if (value.manifestHash != null &&
-          value.manifestHash != _manifestContentHash(value.manifest)) {
-        throw const FileSystemException(
-          'Repository revision manifest integrity check failed.',
-        );
+      if (value.manifestHash != null) {
+        final root = await _root();
+        final key = repositoryKey(repositoryUrl);
+        final memoryOnly =
+            _providedRoot == null && root.path == Directory.systemTemp.path;
+        String? persistedManifestHash;
+        if (memoryOnly) {
+          // The in-memory revision still holds the original manifest object.
+          persistedManifestHash = _manifestContentHash(value.manifest);
+        } else {
+          final metadataFile = File(
+            p.join(
+              root.path,
+              'repositories',
+              key,
+              value.id,
+              'revision.json',
+            ),
+          );
+          if (await metadataFile.exists()) {
+            try {
+              final decoded = jsonDecode(await metadataFile.readAsString());
+              final rawManifest =
+                  decoded is Map ? decoded['manifest'] : null;
+              if (rawManifest is Map) {
+                // Hash the exact sanitized JSON snapshot written by
+                // saveRevision. Rebuilding it from the typed model can change
+                // legacy engine aliases/defaults and reject a valid revision.
+                persistedManifestHash = _manifestJsonContentHash(
+                  Map<String, dynamic>.from(rawManifest),
+                );
+              }
+            } catch (_) {
+              persistedManifestHash = null;
+            }
+          }
+        }
+        if (persistedManifestHash != value.manifestHash) {
+          throw const FileSystemException(
+            'Repository revision manifest integrity check failed.',
+          );
+        }
       }
       final documents = <RepositoryDocumentCapture>[];
       for (final document in value.documents) {
@@ -638,6 +675,10 @@ class SourceRepositoryArtifactStore {
 
 String _manifestContentHash(SourceRepositoryManifest manifest) => sha256
     .convert(utf8.encode(jsonEncode(_manifestToJson(manifest))))
+    .toString();
+
+String _manifestJsonContentHash(Map<String, dynamic> manifestJson) => sha256
+    .convert(utf8.encode(jsonEncode(manifestJson)))
     .toString();
 
 String? _validCommit(String? value) {
