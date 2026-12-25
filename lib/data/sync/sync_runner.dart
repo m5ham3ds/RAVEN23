@@ -116,18 +116,26 @@ class SyncRunner {
     await sync();
   }
 
-  Future<void> autoSync() async {
-    if (!canSync()) return;
+  /// Runs the periodic pull/push when due. A previous error bypasses the
+  /// interval so a transient outage is retried on the next foreground poll.
+  Future<bool> autoSync() async {
+    if (!canSync()) return false;
+    if (_running != null) return true;
+
     final owner = LibraryScope.owner;
-    if (_lastOwner == owner &&
+    if (status.value != 'error' &&
+        _lastOwner == owner &&
         _autoAt != null &&
         DateTime.now().difference(_autoAt!) < autoInterval) {
-      return;
+      return true;
     }
-    if (await sync()) {
+
+    final success = await sync();
+    if (success) {
       _lastOwner = owner;
       _autoAt = DateTime.now();
     }
+    return success;
   }
 
   Future<bool> sync() {

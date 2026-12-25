@@ -24,7 +24,6 @@ import '../../models/wellness_insights.dart';
 import '../../models/wellness_recap.dart';
 import '../../models/wellness_time_series.dart';
 import '../../provider/wellness_provider.dart';
-import '../../services/wellness_sync_service.dart';
 import '../../ui_components/app_ui_components.dart';
 import '../../widgets/wellness_charts.dart';
 import 'widgets/insights_dashboard.dart';
@@ -1335,20 +1334,22 @@ class _InsightsToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final status = provider.syncService.status.value;
-    final syncing = status == WellnessSyncStatus.syncing;
+    final status = provider.overallSyncStatus;
+    final syncing = status == 'syncing';
+    final failed = status == 'error';
+    final lastSynced = provider.lastAccountSyncAt;
     final statusLabel = !provider.canSync
         ? tr('on_this_device')
         : syncing
         ? tr('ins_syncing')
-        : status == WellnessSyncStatus.error
+        : failed
         ? tr('ins_sync_paused')
-        : provider.syncService.lastSynced.value == null
+        : lastSynced == null
         ? tr('ins_ready_sync')
         : tr(
             'ins_synced',
             namedArgs: {
-              'time': _relativeTime(provider.syncService.lastSynced.value!),
+              'time': _relativeTime(lastSynced),
             },
           );
     return Container(
@@ -1389,9 +1390,7 @@ class _InsightsToolbar extends StatelessWidget {
                     Text(
                       statusLabel,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: status == WellnessSyncStatus.error
-                            ? colors.error
-                            : colors.onSurfaceVariant,
+                        color: failed ? colors.error : colors.onSurfaceVariant,
                       ),
                     ),
                   ],

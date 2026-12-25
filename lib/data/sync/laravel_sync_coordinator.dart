@@ -30,6 +30,7 @@ class LaravelSyncCoordinator {
       required this.authenticatedOwner,
       this.playlistRepository,
       this.accountStateEngine,
+      this.onAccountStateSynchronized,
       WellnessDatabaseController? wellness,
       Future<LocalLibrary> Function(String)? openLibrary,
       Future<PlaylistStore> Function(String)? openPlaylists,
@@ -49,7 +50,7 @@ class LaravelSyncCoordinator {
         _snapshotBuildVersion = snapshotBuildVersion {
     bookmarks = SyncRunner(
         canSync: () => canSync,
-        autoInterval: const Duration(minutes: 10),
+        autoInterval: const Duration(minutes: 2),
         debounce: const Duration(seconds: 3),
         run: (owner, current) async {
           final db = await _openLibrary(owner);
@@ -72,7 +73,7 @@ class LaravelSyncCoordinator {
         });
     playlists = SyncRunner(
         canSync: () => canSync && playlistRepository != null,
-        autoInterval: const Duration(minutes: 10),
+        autoInterval: const Duration(minutes: 2),
         debounce: const Duration(seconds: 2),
         run: (owner, current) async {
           final more = await PlaylistSyncEngine(playlistRepository!)
@@ -99,12 +100,23 @@ class LaravelSyncCoordinator {
         run: (owner, current) =>
             WellnessSyncEngine(wellnessRepository, this.wellness, clock)
                 .sync(owner, isCurrent: current));
+
+    for (final runner in <SyncRunner>[
+      bookmarks,
+      recents,
+      wellnessSync,
+      playlists,
+      accountState,
+    ]) {
+      runner.status.addListener(_onRunnerStatusChanged);
+    }
   }
   final BookmarkRepository bookmarkRepository;
 
   /// Null where the app is built without custom-list sync (some tests).
   final PlaylistRepository? playlistRepository;
   final AccountStateSyncEngine? accountStateEngine;
+  final Future<void> Function(String owner)? onAccountStateSynchronized;
   final RecentlyWatchedRepository recentRepository;
   final WellnessRepository wellnessRepository;
   final KvStore store;
@@ -118,6 +130,50 @@ class LaravelSyncCoordinator {
   final String _snapshotBuildVersion;
   late final SyncRunner bookmarks, recents, wellnessSync, playlists, accountState;
 
+  final ValueNotifier<String> overallStatus =
+      ValueNotifier<String>('idle');
+  final ValueNotifier<DateTime?> lastFullSyncAt =
+      ValueNotifier<DateTime?>(null);
+  int _syncBatchDepth = 0;
+  bool _syncBatchFailed = false;
+  Future<bool>? _manualSyncInFlight;
+  Future<bool>? _automaticSyncInFlight;
+
+  void _beginSyncBatch() {
+    _syncBatchDepth++;
+    overallStatus.value = 'syncing';
+  }
+
+  void _finishSyncBatch(bool success) {
+    if (!success) _syncBatchFailed = true;
+    if (_syncBatchDepth > 0) _syncBatchDepth--;
+    if (_syncBatchDepth == 0) {
+      overallStatus.value = _syncBatchFailed ? 'error' : 'success';
+      _syncBatchFailed = false;
+    }
+  }
+
+  void _onRunnerStatusChanged() {
+    if (_syncBatchDepth > 0) return;
+
+    final statuses = <String>[
+      bookmarks.status.value,
+      recents.status.value,
+      wellnessSync.status.value,
+      playlists.status.value,
+      accountState.status.value,
+    ];
+    if (statuses.contains('syncing')) {
+      overallStatus.value = 'syncing';
+    } else if (statuses.contains('error')) {
+      overallStatus.value = 'error';
+    } else if (statuses.contains('success')) {
+      overallStatus.value = 'success';
+    } else {
+      overallStatus.value = 'idle';
+    }
+  }
+
   /// [owner]'s custom lists on this device.
   Future<PlaylistStore> openPlaylists(String owner) => _openPlaylists(owner);
   bool get canSync =>
@@ -127,6 +183,8 @@ class LaravelSyncCoordinator {
 
   void activateOwner(String? owner) {
     if (LibraryScope.owner != (owner ?? 'guest')) {
+      lastFullSyncAt.value = null;
+      overallStatus.value = 'idle';
       bookmarks.ownerChanged();
       playlists.ownerChanged();
       recents.ownerChanged();
@@ -388,23 +446,132 @@ class LaravelSyncCoordinator {
     }
   }
 
-  Future<bool> syncAll() async {
-    final owner = authenticatedOwner();
-    final bookmarkSuccess = await bookmarks.sync();
-    final recentSuccess = await recents.sync();
-    final wellnessSuccess = await wellnessSync.sync();
-    final accountStateSuccess = accountStateEngine == null ? true : await accountState.sync();
-    final playlistSuccess =
-        playlistRepository == null ? true : await playlists.sync();
-    final success = bookmarkSuccess &&
-        recentSuccess &&
-        wellnessSuccess &&
-        accountStateSuccess &&
-        playlistSuccess;
-    if (success && owner != null && authenticatedOwner() == owner) {
-      await _clearGuestCopy(owner);
+  /// Full, user-requested reconciliation. If an automatic pass is already
+  /// active, wait for it and then force every domain once.
+  Future<bool> syncAll() {
+    final manual = _manualSyncInFlight;
+    if (manual != null) return manual;
+
+    final automatic = _automaticSyncInFlight;
+    if (automatic != null) {
+      return automatic.then<bool>(
+        (_) => syncAll(),
+        onError: (Object _, StackTrace __) => syncAll(),
+      );
     }
-    return success;
+
+    late final Future<bool> shared;
+    shared = _performManualSyncAll().whenComplete(() {
+      if (identical(_manualSyncInFlight, shared)) {
+        _manualSyncInFlight = null;
+      }
+    });
+    _manualSyncInFlight = shared;
+    return shared;
+  }
+
+  Future<bool> _performManualSyncAll() async {
+    final owner = authenticatedOwner();
+    if (owner == null || !canSync) return false;
+
+    _beginSyncBatch();
+    var success = false;
+    try {
+      final bookmarkSuccess = await bookmarks.sync();
+      final recentSuccess = await recents.sync();
+      final wellnessSuccess = await wellnessSync.sync();
+      final accountStateSuccess =
+          accountStateEngine == null ? true : await accountState.sync();
+      final playlistSuccess =
+          playlistRepository == null ? true : await playlists.sync();
+
+      success = bookmarkSuccess &&
+          recentSuccess &&
+          wellnessSuccess &&
+          accountStateSuccess &&
+          playlistSuccess;
+
+      if (success && authenticatedOwner() == owner && canSync) {
+        await _clearGuestCopy(owner);
+        lastFullSyncAt.value = DateTime.now();
+        if (accountStateEngine != null) {
+          try {
+            await onAccountStateSynchronized?.call(owner);
+          } catch (_) {
+            // UI hydration must not turn accepted server data into a sync error.
+          }
+        }
+      }
+      return success;
+    } finally {
+      _finishSyncBatch(success);
+    }
+  }
+
+  /// Periodic foreground pass. Each domain uses its own last-success interval,
+  /// while a previous error is retried on the next foreground poll.
+  Future<bool> autoSyncAll() {
+    final manual = _manualSyncInFlight;
+    if (manual != null) return manual;
+
+    final automatic = _automaticSyncInFlight;
+    if (automatic != null) return automatic;
+
+    late final Future<bool> shared;
+    shared = _performAutomaticSyncAll().whenComplete(() {
+      if (identical(_automaticSyncInFlight, shared)) {
+        _automaticSyncInFlight = null;
+      }
+    });
+    _automaticSyncInFlight = shared;
+    return shared;
+  }
+
+  Future<bool> _performAutomaticSyncAll() async {
+    final owner = authenticatedOwner();
+    if (owner == null || !canSync) return false;
+
+    _beginSyncBatch();
+    var success = false;
+    try {
+      final before = <SyncRunner, DateTime?>{
+        bookmarks: bookmarks.lastSynced.value,
+        recents: recents.lastSynced.value,
+        wellnessSync: wellnessSync.lastSynced.value,
+        playlists: playlists.lastSynced.value,
+        accountState: accountState.lastSynced.value,
+      };
+      final accountStateBefore = accountState.lastSynced.value;
+
+      final results = await Future.wait<bool>(<Future<bool>>[
+        bookmarks.autoSync(),
+        recents.autoSync(),
+        wellnessSync.autoSync(),
+        if (accountStateEngine != null) accountState.autoSync(),
+        if (playlistRepository != null) playlists.autoSync(),
+      ]);
+      success = results.every((result) => result);
+
+      if (success && authenticatedOwner() == owner && canSync) {
+        await _clearGuestCopy(owner);
+        final didAnyDomainSync = before.entries.any(
+          (entry) => entry.key.lastSynced.value != entry.value,
+        );
+        if (didAnyDomainSync) lastFullSyncAt.value = DateTime.now();
+
+        if (accountStateEngine != null &&
+            accountState.lastSynced.value != accountStateBefore) {
+          try {
+            await onAccountStateSynchronized?.call(owner);
+          } catch (_) {
+            // Local UI hydration is separate from server sync acceptance.
+          }
+        }
+      }
+      return success;
+    } finally {
+      _finishSyncBatch(success);
+    }
   }
 
   Future<void> mergeGuest(String owner) => OwnerTransferGate.exclusive(() async {
@@ -604,10 +771,17 @@ class LaravelSyncCoordinator {
       });
 
   void dispose() {
-    bookmarks.dispose();
-    playlists.dispose();
-    recents.dispose();
-    wellnessSync.dispose();
-    accountState.dispose();
+    for (final runner in <SyncRunner>[
+      bookmarks,
+      recents,
+      wellnessSync,
+      playlists,
+      accountState,
+    ]) {
+      runner.status.removeListener(_onRunnerStatusChanged);
+      runner.dispose();
+    }
+    overallStatus.dispose();
+    lastFullSyncAt.dispose();
   }
 }

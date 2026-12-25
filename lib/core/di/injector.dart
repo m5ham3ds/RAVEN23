@@ -145,6 +145,7 @@ Future<AppInjector> buildInjector({
       store: preferences,
       localStore: AccountStateLocalStore(),
     ),
+    onAccountStateSynchronized: onAccountStateSynchronized,
     store: preferences, clock: clock, authenticatedOwner: () => session.token == null ? null : session.ownerId.value);
   session = SessionViewModel(repository: auth, tokens: tokens,
       preferences: preferences, cache: cache,
@@ -163,13 +164,7 @@ Future<AppInjector> buildInjector({
       onAuthenticatedOwnerReady: syncEnabled ? (owner) {
         if (sync.canSync && sync.authenticatedOwner() == owner) {
           unawaited(sync.syncAll().then<void>(
-            (_) async {
-              if (sync.canSync &&
-                  sync.authenticatedOwner() == owner &&
-                  LibraryScope.owner == owner) {
-                await onAccountStateSynchronized?.call(owner);
-              }
-            },
+            (_) {},
             onError: (Object _, StackTrace __) {},
           ));
         }

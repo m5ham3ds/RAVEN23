@@ -1,5 +1,6 @@
 import '../data/sync/library_scope.dart';
 import '../data/sync/sync_runtime.dart';
+import '../data/sync/laravel_sync_coordinator.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -31,6 +32,7 @@ class WellnessProvider extends ChangeNotifier {
       WellnessDatabaseController.instance;
   late final WellnessSyncService _syncService;
   ValueListenable<String?>? _laravelOwner;
+  LaravelSyncCoordinator? _syncCoordinator;
   Timer? _syncDebounce;
   DateTime? _pushDueAt;
   String? _lastAutoSyncOwner;
@@ -48,6 +50,10 @@ class WellnessProvider extends ChangeNotifier {
   bool get loading => _loading;
   bool get canSync => _syncService.canSync;
   WellnessSyncService get syncService => _syncService;
+  String get overallSyncStatus =>
+      _syncCoordinator?.overallStatus.value ?? _syncService.status.value.name;
+  DateTime? get lastAccountSyncAt =>
+      _syncCoordinator?.lastFullSyncAt.value ?? _syncService.lastSynced.value;
   String get activeOwnerId => _ownerId;
   String get deviceId => _deviceId;
   bool get shouldOfferGuestMerge =>
@@ -95,7 +101,24 @@ class WellnessProvider extends ChangeNotifier {
 
   Future<void> autoSyncIfSignedIn() => _autoSync();
 
+  void _bindSyncCoordinator() {
+    final next = SyncRuntime.coordinator;
+    if (identical(next, _syncCoordinator)) return;
+    _syncCoordinator?.overallStatus.removeListener(_onCoordinatorSyncStatus);
+    _syncCoordinator = next;
+    next?.overallStatus.addListener(_onCoordinatorSyncStatus);
+  }
+
+  void _onCoordinatorSyncStatus() {
+    if (_syncCoordinator?.overallStatus.value == 'success') {
+      unawaited(reload());
+    } else {
+      notifyListeners();
+    }
+  }
+
   Future<void> bindLaravelOwner(ValueListenable<String?> owner) async {
+    _bindSyncCoordinator();
     _laravelOwner?.removeListener(_onLaravelOwner);
     _laravelOwner = owner;
     owner.addListener(_onLaravelOwner);
@@ -254,8 +277,13 @@ class WellnessProvider extends ChangeNotifier {
     }
   }
 
+  /// Manual recovery action: reconcile every account-owned data domain,
+  /// not only Viewing Insights history.
   Future<bool> syncNow() async {
-    final success = await _syncService.syncNow();
+    final coordinator = SyncRuntime.coordinator;
+    final success = coordinator == null
+        ? await _syncService.syncNow()
+        : await coordinator.syncAll();
     if (success) await reload();
     return success;
   }
@@ -302,6 +330,8 @@ class WellnessProvider extends ChangeNotifier {
     _laravelOwner?.removeListener(_onLaravelOwner);
     _syncService.status.removeListener(_onSyncStatusChanged);
     _syncService.lastSynced.removeListener(notifyListeners);
+    _syncCoordinator?.overallStatus.removeListener(_onCoordinatorSyncStatus);
+    _syncCoordinator = null;
     _syncService.dispose();
     super.dispose();
   }

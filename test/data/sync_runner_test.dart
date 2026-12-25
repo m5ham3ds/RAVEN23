@@ -104,6 +104,47 @@ void main() {
     LibraryScope.activate(null);
   });
 
+  test(
+      'automatic sync skips a recent success but retries immediately after an error',
+      () async {
+    LibraryScope.activate('user:auto-retry');
+    var runs = 0;
+    final request = RequestOptions(path: '/sync');
+    final runner = SyncRunner(
+      canSync: () => true,
+      run: (_, __) async {
+        runs++;
+        if (runs == 2) {
+          throw DioException(
+            requestOptions: request,
+            response: Response<dynamic>(
+              requestOptions: request,
+              statusCode: 422,
+              data: {'errors': {'payload': ['invalid']}},
+            ),
+            type: DioExceptionType.badResponse,
+          );
+        }
+      },
+      autoInterval: const Duration(minutes: 2),
+      debounce: const Duration(seconds: 1),
+      isRetryable: (_) => false,
+    );
+
+    expect(await runner.autoSync(), isTrue);
+    expect(await runner.autoSync(), isTrue);
+    expect(runs, 1);
+
+    expect(await runner.sync(), isFalse);
+    expect(runner.status.value, 'error');
+    expect(await runner.autoSync(), isTrue);
+    expect(runs, 3);
+    expect(runner.status.value, 'success');
+
+    runner.dispose();
+    LibraryScope.activate(null);
+  });
+
   test('does not retry authentication or validation responses', () async {
     LibraryScope.activate('user:no-retry');
     var runs = 0;
