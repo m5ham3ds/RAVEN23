@@ -64,6 +64,51 @@ class SourcePriorityManager {
     );
   }
 
+  /// Seeds only missing global lanes from the app-owned canonical policy.
+  /// Existing keys are never rewritten, even when their stored value is empty.
+  /// When one lane already exists, its source identities are excluded from the
+  /// missing lane so a source cannot occupy both PRIMARY and BACKUP.
+  Future<bool> initializeCanonicalLanesIfMissing(
+    SourcePriorityCategory category, {
+    required Iterable<String> primaryKeys,
+    Iterable<String> backupKeys = const <String>[],
+  }) async {
+    final prefs = await _prefs;
+    final primaryStorageKey = _key(category, SourcePriorityLane.primary);
+    final backupStorageKey = _key(category, SourcePriorityLane.backup);
+    final hasPrimary = prefs.containsKey(primaryStorageKey);
+    final hasBackup = prefs.containsKey(backupStorageKey);
+    if (hasPrimary && hasBackup) return false;
+
+    final storedPrimary = hasPrimary
+        ? _normalize(
+            prefs.getStringList(primaryStorageKey) ?? const <String>[],
+          )
+        : null;
+    final storedBackup = hasBackup
+        ? _normalize(
+            prefs.getStringList(backupStorageKey) ?? const <String>[],
+          )
+        : null;
+
+    final primaryToPersist = storedPrimary ??
+        _normalize(primaryKeys)
+            .where((key) => !(storedBackup ?? const <String>[]).contains(key))
+            .toList();
+    if (!hasPrimary) {
+      await prefs.setStringList(primaryStorageKey, primaryToPersist);
+    }
+
+    if (!hasBackup) {
+      final primarySet = primaryToPersist.toSet();
+      final backupToPersist = _normalize(
+        backupKeys,
+      ).where((key) => !primarySet.contains(key)).toList();
+      await prefs.setStringList(backupStorageKey, backupToPersist);
+    }
+    return true;
+  }
+
   /// Legacy accessor: the original priority list is the primary list.
   Future<List<String>> getPriorityKeys(SourcePriorityCategory category) =>
       getKeys(category, SourcePriorityLane.primary);
@@ -145,6 +190,7 @@ class SourcePriorityManager {
     SourcePriorityCategory category,
     Iterable<String> keys,
   ) async {
+    if (!_allowMutations) return false;
     final prefs = await _prefs;
     final key = _key(category, SourcePriorityLane.backup);
     if (prefs.containsKey(key)) return false;
