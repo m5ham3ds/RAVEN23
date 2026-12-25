@@ -104,6 +104,24 @@ void main() {
     LibraryScope.activate(null);
   });
 
+  test('a successful direct sync satisfies the next automatic interval', () async {
+    LibraryScope.activate('user:manual-success');
+    var runs = 0;
+    final runner = SyncRunner(
+      canSync: () => true,
+      run: (_, __) async => runs++,
+      autoInterval: const Duration(minutes: 2),
+      debounce: const Duration(seconds: 1),
+    );
+
+    expect(await runner.sync(), isTrue);
+    expect(await runner.autoSync(), isTrue);
+    expect(runs, 1);
+
+    runner.dispose();
+    LibraryScope.activate(null);
+  });
+
   test(
       'automatic sync skips a recent success but retries immediately after an error',
       () async {

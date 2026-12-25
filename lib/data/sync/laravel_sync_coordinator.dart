@@ -514,6 +514,14 @@ class LaravelSyncCoordinator {
     final manual = _manualSyncInFlight;
     if (manual != null) return manual;
 
+    final owner = authenticatedOwner();
+    // A guest-to-account copy is not complete until every domain is accepted.
+    // Never let interval-skipped runners make the local source eligible for
+    // cleanup; force a full pass while the durable transfer marker exists.
+    if (owner != null && store.getString('sync.guest.claimed_by') == owner) {
+      return syncAll();
+    }
+
     final automatic = _automaticSyncInFlight;
     if (automatic != null) return automatic;
 

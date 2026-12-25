@@ -177,6 +177,8 @@ class SyncRunner {
               lastSynced.value = DateTime.now();
               status.value = 'success';
               consecutiveFailures.value = 0;
+              _lastOwner = owner;
+              _autoAt = DateTime.now();
               success = true;
             }
             break;
