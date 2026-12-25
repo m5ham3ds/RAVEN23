@@ -6,6 +6,8 @@ import '../../data/repositories/playlist_repository.dart';
 import '../../data/repositories/recently_watched_repository.dart';
 import '../../data/repositories/wellness_repository.dart';
 import '../../data/sync/laravel_sync_coordinator.dart';
+import '../../data/sync/account_state_sync_engine.dart';
+import '../../data/sync/account_state_local_store.dart';
 import '../../data/sync/library_scope.dart';
 import 'package:raven23/data/repositories/ads_repository.dart';
 import 'package:raven23/data/repositories/auth_repository.dart';
@@ -137,6 +139,11 @@ Future<AppInjector> buildInjector({
     playlistRepository: PlaylistRepository(laravelClient),
     recentRepository: RecentlyWatchedRepository(laravelClient, preferences, clock),
     wellnessRepository: WellnessRepository(laravelClient, preferences, clock),
+    accountStateEngine: AccountStateSyncEngine(
+      api: LaravelApi(laravelClient),
+      store: preferences,
+      localStore: AccountStateLocalStore(),
+    ),
     store: preferences, clock: clock, authenticatedOwner: () => session.token == null ? null : session.ownerId.value);
   session = SessionViewModel(repository: auth, tokens: tokens,
       preferences: preferences, cache: cache,

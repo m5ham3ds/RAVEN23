@@ -17,6 +17,7 @@ import 'playlist_sync_engine.dart';
 import 'recent_sync_engine.dart';
 import 'sync_runner.dart';
 import 'wellness_sync_engine.dart';
+import 'account_state_sync_engine.dart';
 import '../../core/storage/owner_transfer_gate.dart';
 
 class LaravelSyncCoordinator {
@@ -28,6 +29,7 @@ class LaravelSyncCoordinator {
       required this.clock,
       required this.authenticatedOwner,
       this.playlistRepository,
+      this.accountStateEngine,
       WellnessDatabaseController? wellness,
       Future<LocalLibrary> Function(String)? openLibrary,
       Future<PlaylistStore> Function(String)? openPlaylists,
@@ -85,6 +87,11 @@ class LaravelSyncCoordinator {
             }
           }
         });
+    accountState = SyncRunner(
+        canSync: () => canSync && accountStateEngine != null,
+        autoInterval: const Duration(minutes: 2),
+        debounce: const Duration(seconds: 4),
+        run: (owner, current) => accountStateEngine!.sync(owner, current));
     wellnessSync = SyncRunner(
         canSync: () => canSync,
         autoInterval: const Duration(minutes: 2),
@@ -97,6 +104,7 @@ class LaravelSyncCoordinator {
 
   /// Null where the app is built without custom-list sync (some tests).
   final PlaylistRepository? playlistRepository;
+  final AccountStateSyncEngine? accountStateEngine;
   final RecentlyWatchedRepository recentRepository;
   final WellnessRepository wellnessRepository;
   final KvStore store;
@@ -108,7 +116,7 @@ class LaravelSyncCoordinator {
   final bool _usesDefaultStoragePaths;
   final String _snapshotSourceSha;
   final String _snapshotBuildVersion;
-  late final SyncRunner bookmarks, recents, wellnessSync, playlists;
+  late final SyncRunner bookmarks, recents, wellnessSync, playlists, accountState;
 
   /// [owner]'s custom lists on this device.
   Future<PlaylistStore> openPlaylists(String owner) => _openPlaylists(owner);
@@ -123,6 +131,7 @@ class LaravelSyncCoordinator {
       playlists.ownerChanged();
       recents.ownerChanged();
       wellnessSync.ownerChanged();
+      accountState.ownerChanged();
     }
     LibraryScope.activate(owner);
     if (owner != null) {
@@ -138,6 +147,10 @@ class LaravelSyncCoordinator {
           SyncCursor.load(store, owner, 'recent').lastSyncAt;
       wellnessSync.lastSynced.value =
           SyncCursor.load(store, owner, 'wellness').lastSyncAt;
+      final accountStateStamp = store.getInt('sync.$owner.account_state.last_synced');
+      accountState.lastSynced.value = accountStateStamp == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(accountStateStamp, isUtc: true);
     }
   }
 
@@ -380,11 +393,13 @@ class LaravelSyncCoordinator {
     final bookmarkSuccess = await bookmarks.sync();
     final recentSuccess = await recents.sync();
     final wellnessSuccess = await wellnessSync.sync();
+    final accountStateSuccess = accountStateEngine == null ? true : await accountState.sync();
     final playlistSuccess =
         playlistRepository == null ? true : await playlists.sync();
     final success = bookmarkSuccess &&
         recentSuccess &&
         wellnessSuccess &&
+        accountStateSuccess &&
         playlistSuccess;
     if (success && owner != null && authenticatedOwner() == owner) {
       await _clearGuestCopy(owner);
@@ -581,6 +596,7 @@ class LaravelSyncCoordinator {
         await (await _openPlaylists(owner)).clear();
         await wellness.permanentlyDeleteOwner(owner);
         await store.removePrefix('sync.$owner.');
+        await accountStateEngine?.clearLocal(owner);
         if (store.getString('sync.guest.claimed_by') == owner) {
         await _clearGuestCopy(owner);
         await store.remove('sync.guest.claimed_by');
@@ -592,5 +608,6 @@ class LaravelSyncCoordinator {
     playlists.dispose();
     recents.dispose();
     wellnessSync.dispose();
+    accountState.dispose();
   }
 }

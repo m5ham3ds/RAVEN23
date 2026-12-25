@@ -5,6 +5,10 @@ import 'library_scope.dart';
 class SyncRuntime {
   static LaravelSyncCoordinator? coordinator;
   static bool get enabled => LibraryScope.enabled;
+  static void accountStateChanged() {
+    if (enabled) coordinator?.accountState.changed();
+  }
+
   static void configure(LaravelSyncCoordinator value, {required bool enabled}) {
     coordinator = value;
     LibraryScope.enabled = enabled;
