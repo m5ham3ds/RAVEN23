@@ -2,8 +2,6 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../data/sync/library_scope.dart';
-
 /// Persistent source-to-catalogue binding for one AniList work.
 ///
 /// A Mihon source result is not the catalogue identity: the AniList id remains
@@ -172,8 +170,6 @@ class MangaReadingStore {
       'raven.manga.last_good_source.v1';
   static const String _workPreferencesKey = 'raven.manga.work_preferences.v1';
   static const String _pinnedMihonSourcesKey = 'raven.manga.pinned_sources.v1';
-  static const String _cloudProgressKey = 'raven.manga.cloud_progress.v1';
-  static const String _cloudBindingsKey = 'raven.manga.cloud_bindings.v1';
   Future<void> _writeTail = Future<void>.value();
 
   Future<T> _serialized<T>(Future<T> Function() operation) {
@@ -185,35 +181,9 @@ class MangaReadingStore {
     return next;
   }
 
-  String _ownerKey(String key) {
-    if (!LibraryScope.enabled || !LibraryScope.owner.startsWith('user:')) {
-      return key;
-    }
-    return '$key.laravel.${Uri.encodeComponent(LibraryScope.owner)}';
-  }
-
-  Future<String> _resolvedKey(String key) async {
-    final scoped = _ownerKey(key);
-    if (scoped == key) return key;
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.containsKey(scoped)) return scoped;
-
-    // Claim pre-account local Manga state once for the first authenticated
-    // owner, but retain the original value as a recovery copy until cloud ACK.
-    final marker = 'raven.manga.legacy_claimed.${Uri.encodeComponent(key)}';
-    final claimed = prefs.getString(marker);
-    if (claimed == null || claimed == LibraryScope.owner) {
-      final legacy = prefs.getString(key);
-      if (legacy != null) await prefs.setString(scoped, legacy);
-      await prefs.setString(marker, LibraryScope.owner);
-    }
-    return scoped;
-  }
-
   Future<Map<String, dynamic>> _readMap(String key) async {
     final prefs = await SharedPreferences.getInstance();
-    final resolved = await _resolvedKey(key);
-    final raw = prefs.getString(resolved);
+    final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) return <String, dynamic>{};
     try {
       final decoded = jsonDecode(raw);
@@ -227,180 +197,7 @@ class MangaReadingStore {
 
   Future<void> _writeMap(String key, Map<String, dynamic> values) async {
     final prefs = await SharedPreferences.getInstance();
-    final resolved = await _resolvedKey(key);
-    await prefs.setString(resolved, jsonEncode(values));
-  }
-
-  int _nowUtcMs() => LibraryScope.nowUtcMs();
-
-  Future<Map<String, dynamic>> exportAccountState() async {
-    await _writeTail;
-    final bindings = await _readMap(_bindingsKey);
-    final rawProgress = await _readMap(_progressKey);
-    final progress = await _readMap(_cloudProgressKey);
-
-    for (final entry in rawProgress.entries) {
-      if (entry.value is! Map) continue;
-      final first = entry.key.indexOf('::');
-      final second = first < 0 ? -1 : entry.key.indexOf('::', first + 2);
-      if (first < 1 || second < 0) continue;
-      final anilistId = entry.key.substring(0, first);
-      final chapterUrl = entry.key.substring(second + 2);
-      final binding = bindings[anilistId];
-      final sourceName = binding is Map ? (binding['sourceName'] as String? ?? '') : '';
-      final stableKey = '$anilistId::$chapterUrl';
-      final value = Map<String, dynamic>.from(entry.value as Map)
-        ..['anilistId'] = int.tryParse(anilistId)
-        ..['chapterUrl'] = chapterUrl
-        ..['sourceName'] = sourceName
-        ..remove('sourceId')
-        ..remove('localPath');
-      final previous = progress[stableKey];
-      final oldStamp = previous is Map
-          ? ((previous['updatedAt'] as num?)?.toInt() ?? 0)
-          : 0;
-      final newStamp = (value['updatedAt'] as num?)?.toInt() ?? 0;
-      if (newStamp >= oldStamp) progress[stableKey] = value;
-    }
-
-    final savedRaw = await _readMap(_savedWorksKey);
-    final saved = <String, dynamic>{};
-    for (final entry in savedRaw.entries) {
-      final raw = entry.value;
-      saved[entry.key] = raw is Map
-          ? raw
-          : <String, dynamic>{'saved': raw == true, 'updatedAtUtc': _nowUtcMs()};
-    }
-
-    final statusRaw = await _readMap(_readingStatusesKey);
-    final statuses = <String, dynamic>{};
-    for (final entry in statusRaw.entries) {
-      final raw = entry.value;
-      statuses[entry.key] = raw is Map
-          ? raw
-          : <String, dynamic>{'status': raw, 'updatedAtUtc': _nowUtcMs()};
-    }
-
-    final workRaw = await _readMap(_workPreferencesKey);
-    final workPreferences = <String, dynamic>{};
-    for (final entry in workRaw.entries) {
-      if (entry.value is! Map) continue;
-      final wrapper = Map<String, dynamic>.from(entry.value as Map);
-      final rawValue = wrapper['value'];
-      final settings = rawValue is Map
-          ? Map<String, dynamic>.from(rawValue)
-          : wrapper;
-      settings.remove('notificationSourceId');
-      workPreferences[entry.key] = <String, dynamic>{
-        'value': settings,
-        'updatedAtUtc': (wrapper['updatedAtUtc'] as num?)?.toInt() ?? _nowUtcMs(),
-      };
-    }
-
-    final bindingsCloud = <String, dynamic>{};
-    for (final entry in bindings.entries) {
-      if (entry.value is! Map) continue;
-      final binding = Map<String, dynamic>.from(entry.value as Map);
-      final parsed = Uri.tryParse((binding['mangaUrl'] as String?) ?? '');
-      final safeUrl = parsed == null
-          ? ''
-          : Uri(
-              scheme: parsed.scheme,
-              host: parsed.host,
-              port: parsed.hasPort ? parsed.port : null,
-              path: parsed.path,
-            ).toString();
-      bindingsCloud[entry.key] = <String, dynamic>{
-        'sourceName': binding['sourceName'],
-        'mangaTitle': binding['mangaTitle'],
-        'mangaUrl': safeUrl,
-        'thumbnailUrl': binding['thumbnailUrl'],
-        'updatedAtUtc': (binding['updatedAt'] as num?)?.toInt() ?? _nowUtcMs(),
-      };
-    }
-
-    final reader = await _readMap(_readerSettingsKey);
-    reader.removeWhere((key, value) {
-      final normalized = key.toLowerCase();
-      return normalized.contains('path') ||
-          normalized.contains('token') ||
-          normalized.contains('secret') ||
-          normalized.contains('sourceid');
-    });
-
-    return <String, dynamic>{
-      'schema_version': 1,
-      'progress': progress,
-      'saved_works': saved,
-      'reading_statuses': statuses,
-      'work_preferences': workPreferences,
-      'bindings': bindingsCloud,
-      'reader_settings': reader,
-    };
-  }
-
-  Future<void> applyAccountState(Map<String, dynamic> remote) =>
-      _serialized(() async {
-        final rawProgress = remote['progress'];
-        if (rawProgress is Map) {
-          final local = await _readMap(_cloudProgressKey);
-          await _writeMap(
-            _cloudProgressKey,
-            _mergeTimestamped(local, Map<String, dynamic>.from(rawProgress)),
-          );
-        }
-        for (final entry in <String, String>{
-          'saved_works': _savedWorksKey,
-          'reading_statuses': _readingStatusesKey,
-          'work_preferences': _workPreferencesKey,
-        }.entries) {
-          final raw = remote[entry.key];
-          if (raw is Map) {
-            final local = await _readMap(entry.value);
-            await _writeMap(
-              entry.value,
-              _mergeTimestamped(local, Map<String, dynamic>.from(raw)),
-            );
-          }
-        }
-        final reader = remote['reader_settings'];
-        if (reader is Map) {
-          final local = await _readMap(_readerSettingsKey);
-          await _writeMap(
-            _readerSettingsKey,
-            <String, dynamic>{...Map<String, dynamic>.from(reader), ...local},
-          );
-        }
-        final bindingHints = remote['bindings'];
-        if (bindingHints is Map) {
-          final local = await _readMap(_cloudBindingsKey);
-          await _writeMap(
-            _cloudBindingsKey,
-            _mergeTimestamped(local, Map<String, dynamic>.from(bindingHints)),
-          );
-        }
-      });
-
-  Map<String, dynamic> _mergeTimestamped(
-    Map<String, dynamic> local,
-    Map<String, dynamic> remote,
-  ) {
-    final merged = <String, dynamic>{...local};
-    for (final entry in remote.entries) {
-      final old = merged[entry.key];
-      if (old is Map && entry.value is Map) {
-        final oldMap = Map<String, dynamic>.from(old);
-        final newMap = Map<String, dynamic>.from(entry.value as Map);
-        final oldStamp =
-            (oldMap['updatedAtUtc'] ?? oldMap['updatedAt'] ?? 0) as num;
-        final newStamp =
-            (newMap['updatedAtUtc'] ?? newMap['updatedAt'] ?? 0) as num;
-        if (newStamp.toInt() >= oldStamp.toInt()) merged[entry.key] = newMap;
-      } else if (old == null) {
-        merged[entry.key] = entry.value;
-      }
-    }
-    return merged;
+    await prefs.setString(key, jsonEncode(values));
   }
 
   Future<MangaSourceBinding?> bindingFor(int anilistId) async {
@@ -456,24 +253,15 @@ class MangaReadingStore {
     int sourceId,
   ) async {
     final values = await _readMap(_progressKey);
-    final cloud = await _readMap(_cloudProgressKey);
     final result = <String, MangaChapterProgress>{};
     final prefix = '$anilistId::$sourceId::';
     for (final entry in values.entries) {
       if (!entry.key.startsWith(prefix) || entry.value is! Map) continue;
-      result[entry.key.substring(prefix.length)] =
-          MangaChapterProgress.fromJson(Map<String, dynamic>.from(entry.value as Map));
-    }
-    for (final entry in cloud.entries) {
-      if (!entry.key.startsWith('$anilistId::') || entry.value is! Map) continue;
-      final raw = Map<String, dynamic>.from(entry.value as Map);
-      final chapterUrl = raw['chapterUrl'];
-      if (chapterUrl is! String || chapterUrl.isEmpty) continue;
-      final candidate = MangaChapterProgress.fromJson(raw);
-      final old = result[chapterUrl];
-      if (old == null || (candidate.updatedAt ?? 0) >= (old.updatedAt ?? 0)) {
-        result[chapterUrl] = candidate;
-      }
+      result[entry.key.substring(
+        prefix.length,
+      )] = MangaChapterProgress.fromJson(
+        Map<String, dynamic>.from(entry.value as Map),
+      );
     }
     return result;
   }
@@ -485,15 +273,8 @@ class MangaReadingStore {
   ) async {
     final values = await _readMap(_progressKey);
     final raw = values[_progressId(anilistId, sourceId, chapterUrl)];
-    if (raw is Map) {
-      return MangaChapterProgress.fromJson(Map<String, dynamic>.from(raw));
-    }
-    final cloud = await _readMap(_cloudProgressKey);
-    final stable = cloud['$anilistId::$chapterUrl'];
-    if (stable is Map) {
-      return MangaChapterProgress.fromJson(Map<String, dynamic>.from(stable as Map));
-    }
-    return null;
+    if (raw is! Map) return null;
+    return MangaChapterProgress.fromJson(Map<String, dynamic>.from(raw));
   }
 
   Future<void> saveProgress({
@@ -511,21 +292,14 @@ class MangaReadingStore {
             Map<String, dynamic>.from(values[id] as Map),
           )
         : null;
-    final next = MangaChapterProgress(
-      pageIndex: pageIndex.clamp(0, totalPages > 0 ? totalPages - 1 : 0).toInt(),
+    values[id] = MangaChapterProgress(
+      pageIndex: pageIndex
+          .clamp(0, totalPages > 0 ? totalPages - 1 : 0)
+          .toInt(),
       totalPages: totalPages,
       isRead: isRead ?? previous?.isRead ?? false,
-      updatedAt: _nowUtcMs(),
     ).toJson();
-    values[id] = next;
     await _writeMap(_progressKey, values);
-    final cloud = await _readMap(_cloudProgressKey);
-    cloud['$anilistId::$chapterUrl'] = <String, dynamic>{
-      ...next,
-      'anilistId': anilistId,
-      'chapterUrl': chapterUrl,
-    };
-    await _writeMap(_cloudProgressKey, cloud);
   });
 
   Future<void> setRead({
@@ -541,57 +315,43 @@ class MangaReadingStore {
             Map<String, dynamic>.from(values[id] as Map),
           )
         : null;
-    final next = MangaChapterProgress(
+    values[id] = MangaChapterProgress(
       pageIndex: isRead ? (previous?.pageIndex ?? 0) : 0,
       totalPages: previous?.totalPages ?? 0,
       isRead: isRead,
-      updatedAt: _nowUtcMs(),
     ).toJson();
-    values[id] = next;
     await _writeMap(_progressKey, values);
-    final cloud = await _readMap(_cloudProgressKey);
-    cloud['$anilistId::$chapterUrl'] = <String, dynamic>{
-      ...next,
-      'anilistId': anilistId,
-      'chapterUrl': chapterUrl,
-    };
-    await _writeMap(_cloudProgressKey, cloud);
   });
 
   Future<bool> isSaved(int anilistId) async {
     final values = await _readMap(_savedWorksKey);
-    final raw = values['$anilistId'];
-    return raw == true || (raw is Map && raw['saved'] == true);
+    return values['$anilistId'] == true;
   }
 
   /// Toggles the local Manga library entry and returns its new saved state.
   Future<bool> toggleSaved(int anilistId) => _serialized(() async {
     final values = await _readMap(_savedWorksKey);
     final key = '$anilistId';
-    final raw = values[key];
-    final saved = raw == true || (raw is Map && raw['saved'] == true);
-    values[key] = <String, dynamic>{
-      'saved': !saved,
-      'updatedAtUtc': _nowUtcMs(),
-    };
+    final saved = values[key] == true;
+    if (saved) {
+      values.remove(key);
+    } else {
+      values[key] = true;
+    }
     await _writeMap(_savedWorksKey, values);
     return !saved;
   });
 
   Future<String> readingStatusFor(int anilistId) async {
     final values = await _readMap(_readingStatusesKey);
-    final raw = values['$anilistId'];
-    final status = raw is Map ? raw['status'] : raw;
+    final status = values['$anilistId'];
     return status is String && status.isNotEmpty ? status : 'PLANNING';
   }
 
   Future<void> saveReadingStatus(int anilistId, String status) =>
       _serialized(() async {
         final values = await _readMap(_readingStatusesKey);
-        values['$anilistId'] = <String, dynamic>{
-          'status': status,
-          'updatedAtUtc': _nowUtcMs(),
-        };
+        values['$anilistId'] = status;
         await _writeMap(_readingStatusesKey, values);
       });
 
@@ -602,10 +362,7 @@ class MangaReadingStore {
     final values = await _readMap(_workPreferencesKey);
     final raw = values['$anilistId'];
     if (raw is! Map) return const MangaWorkPreferences();
-    final wrapper = Map<String, dynamic>.from(raw);
-    final value = wrapper['value'];
-    final settings = value is Map ? Map<String, dynamic>.from(value) : wrapper;
-    return MangaWorkPreferences.fromJson(settings);
+    return MangaWorkPreferences.fromJson(Map<String, dynamic>.from(raw));
   }
 
   /// Atomically merges a preference change with the latest stored value.
@@ -618,19 +375,11 @@ class MangaReadingStore {
   ) => _serialized(() async {
     final values = await _readMap(_workPreferencesKey);
     final raw = values['$anilistId'];
-    final wrapper = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-    final stored = wrapper['value'] is Map
-        ? Map<String, dynamic>.from(wrapper['value'] as Map)
-        : wrapper;
-    final current = stored.isNotEmpty
-        ? MangaWorkPreferences.fromJson(stored)
+    final current = raw is Map
+        ? MangaWorkPreferences.fromJson(Map<String, dynamic>.from(raw))
         : const MangaWorkPreferences();
     final next = update(current);
-    final portable = next.toJson()..remove('notificationSourceId');
-    values['$anilistId'] = <String, dynamic>{
-      'value': portable,
-      'updatedAtUtc': _nowUtcMs(),
-    };
+    values['$anilistId'] = next.toJson();
     await _writeMap(_workPreferencesKey, values);
     return next;
   });
