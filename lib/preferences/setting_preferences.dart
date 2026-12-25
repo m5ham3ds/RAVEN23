@@ -4,6 +4,9 @@ import 'package:raven23/models/app_mode.dart';
 import 'package:raven23/models/default_home.dart';
 
 import '../functions/subtitle_style.dart';
+import '../data/sync/account_state_local_store.dart';
+import '../data/sync/library_scope.dart';
+import '../data/sync/sync_runtime.dart';
 
 class SettingsPreferences {
   static const APP_MODE = 'app_mode';
@@ -419,7 +422,12 @@ class SettingsPreferences {
   static const RECENT_SEARCHES = 'recent_searches';
 
   Future<List<String>> getRecentSearches() async {
-    return sharedPrefsSingleton.getStringList(RECENT_SEARCHES) ?? [];
+    final key = await AccountStateLocalStore.resolveLegacyKey(
+      sharedPrefsSingleton,
+      LibraryScope.owner,
+      RECENT_SEARCHES,
+    );
+    return sharedPrefsSingleton.getStringList(key) ?? [];
   }
 
   Future<void> addRecentSearch(String searchTerm) async {
@@ -436,16 +444,34 @@ class SettingsPreferences {
       searches = searches.sublist(0, 10);
     }
 
-    await sharedPrefsSingleton.setStringList(RECENT_SEARCHES, searches);
+    final key = await AccountStateLocalStore.resolveLegacyKey(
+      sharedPrefsSingleton,
+      LibraryScope.owner,
+      RECENT_SEARCHES,
+    );
+    await sharedPrefsSingleton.setStringList(key, searches);
+    SyncRuntime.accountStateChanged();
   }
 
   Future<void> removeRecentSearch(String searchTerm) async {
     List<String> searches = await getRecentSearches();
     searches.remove(searchTerm);
-    await sharedPrefsSingleton.setStringList(RECENT_SEARCHES, searches);
+    final key = await AccountStateLocalStore.resolveLegacyKey(
+      sharedPrefsSingleton,
+      LibraryScope.owner,
+      RECENT_SEARCHES,
+    );
+    await sharedPrefsSingleton.setStringList(key, searches);
+    SyncRuntime.accountStateChanged();
   }
 
   Future<void> clearRecentSearches() async {
-    await sharedPrefsSingleton.setStringList(RECENT_SEARCHES, []);
+    final key = await AccountStateLocalStore.resolveLegacyKey(
+      sharedPrefsSingleton,
+      LibraryScope.owner,
+      RECENT_SEARCHES,
+    );
+    await sharedPrefsSingleton.setStringList(key, []);
+    SyncRuntime.accountStateChanged();
   }
 }
