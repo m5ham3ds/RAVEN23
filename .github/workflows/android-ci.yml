@@ -613,7 +613,7 @@ jobs:
 
           APP_BUILD_VERSION="$(sed -n 's/^version: //p' pubspec.yaml | head -n1 | tr -d '\r')"
           test -n "$APP_BUILD_VERSION" || { echo "Unable to read app build version from pubspec.yaml" >&2; exit 2; }
-          flutter build apk "$BUILD_FLAG" --flavor prod --target lib/main.dart --target-platform android-arm64 -PciDevelopmentSigning=true -Pdisable-abi-filtering=true --dart-define=ENABLE_FIREBASE=false --dart-define=LOCAL_DEV_MODE=false --dart-define=RAVEN23_AUTH_ONLY=true --dart-define=LARAVEL_API_URL=https://raven23-backend.onrender.com --dart-define=RAVEN23_SOURCE_SHA="$(git rev-parse HEAD)" --dart-define=RAVEN23_BUILD_VERSION="$APP_BUILD_VERSION" || exit $?
+          # This is the user APK: keep Laravel cloud sync enabled. Auth-only is reserved for isolated tests.\n          flutter build apk "$BUILD_FLAG" --flavor prod --target lib/main.dart --target-platform android-arm64 -PciDevelopmentSigning=true -Pdisable-abi-filtering=true --dart-define=ENABLE_FIREBASE=false --dart-define=LOCAL_DEV_MODE=false --dart-define=RAVEN23_AUTH_ONLY=false --dart-define=LARAVEL_API_URL=https://raven23-backend.onrender.com --dart-define=RAVEN23_SOURCE_SHA="$(git rev-parse HEAD)" --dart-define=RAVEN23_BUILD_VERSION="$APP_BUILD_VERSION" || exit $?
 
           test -s "$APK_OUTPUT" || exit $?
           cp "$APK_OUTPUT" RAVEN23-apk.apk || exit $?
@@ -1050,7 +1050,7 @@ jobs:
               '- Android SDK: `platform-tools`, `platforms;android-36`, `build-tools;36.0.0`, `ndk;28.2.13676358`.',
               '- Flavor: `prod`; target: `lib/main.dart`.',
               '- ABI target: `android-arm64` (expected APK ABI: `arm64-v8a` only).',
-              '- Build defines: `ENABLE_FIREBASE=false`, `LOCAL_DEV_MODE=false`, `RAVEN23_AUTH_ONLY=true`, `LARAVEL_API_URL=https://raven23-backend.onrender.com`.',
+              '- Build defines: `ENABLE_FIREBASE=false`, `LOCAL_DEV_MODE=false`, `RAVEN23_AUTH_ONLY=false`, `LARAVEL_API_URL=https://raven23-backend.onrender.com`.',
               '- Expected application ID: `com.m5ham3ds.raven23`.',
               '',
               '### Run context',

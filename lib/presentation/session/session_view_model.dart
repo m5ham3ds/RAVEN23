@@ -230,6 +230,18 @@ class SessionViewModel extends ChangeNotifier {
             if (mergeGuest && _mergeGuestData != null) {
               await _mergeGuestData(session.user);
             }
+            if (revision == _revision &&
+                ownerId.value == 'user:${session.user.id}') {
+              // Interactive login can happen after app startup. Start the
+              // account's cloud reconciliation only after any guest merge
+              // finishes, so device-local data is not uploaded out of order.
+              try {
+                _onAuthenticatedOwnerReady?.call('user:${session.user.id}');
+              } catch (_) {
+                // Cloud sync scheduling must never turn a valid login into a
+                // failed authentication result.
+              }
+            }
             return Result.ok(session);
           } catch (_) {
             if (revision == _revision) await _clear(const SessionState.guest());

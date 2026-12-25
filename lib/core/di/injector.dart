@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../data/repositories/announcement_repository.dart';
 import '../../data/repositories/device_repository.dart';
 import '../../data/repositories/bookmark_repository.dart';
@@ -150,7 +151,15 @@ Future<AppInjector> buildInjector({
         LibraryScope.store = preferences;
         sync.activateOwner(owner);
       } : null,
-      mergeGuestData: syncEnabled ? (user) => sync.mergeGuest('user:${user.id}') : null);
+      mergeGuestData: syncEnabled ? (user) => sync.mergeGuest('user:${user.id}') : null,
+      onAuthenticatedOwnerReady: syncEnabled ? (owner) {
+        if (sync.canSync && sync.authenticatedOwner() == owner) {
+          unawaited(sync.syncAll().then<void>(
+            (_) {},
+            onError: (Object _, StackTrace __) {},
+          ));
+        }
+      } : null);
   laravelClient.interceptors.insert(0, AuthInterceptor(session, config.laravelApiUrl,
       apiUrlProvider: () => laravelClient.options.baseUrl));
   final billing = BillingRepository(laravelClient);

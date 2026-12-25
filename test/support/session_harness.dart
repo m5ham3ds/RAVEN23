@@ -74,7 +74,7 @@ class SessionHarness {
   static Future<SessionHarness> create(
       {Future<void> Function(String)? deleteLocalData,
       MemoryTokens? tokenStore,
-      bool localGuestOnly = false}) async {
+      bool localGuestOnly = false,\n      void Function(String owner)? onAuthenticatedOwnerReady}) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = KvStore(await SharedPreferences.getInstance());
     final adapter = FakeDioAdapter();

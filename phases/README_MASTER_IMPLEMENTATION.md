@@ -1,3 +1,39 @@
+# Cross-device account data restoration — 25 December 2026
+
+**App main:** pending this change's CI  \
+**Scope:** restore cloud sync in distributed APK builds, trigger reconciliation after interactive authentication, and track missing account-owned data domains.
+
+## Root cause confirmed
+
+The Android APK workflow passed `RAVEN23_AUTH_ONLY=true`. In `MigrationFlags.fromRuntime()`, that preset returns only the `auth` feature, so `SyncRuntime.enabled` is false in the APK even though Laravel provides working sync APIs. This disabled bookmark, recently-watched/progress, custom playlist and wellness/Viewing Insights synchronization in the distributed build.
+
+## Changes in this update
+
+- The Android APK workflow now explicitly builds with `RAVEN23_AUTH_ONLY=false`; auth-only remains reserved for isolated auth tests.
+- `SessionViewModel` now notifies the injector when an interactive account login has fully completed, after any guest-data merge.
+- The injector schedules a best-effort account sync after that callback. A cloud failure cannot invalidate a successful login.
+- A focused session regression test asserts the authenticated owner callback fires for the actual Laravel account.
+
+## Existing cloud domains confirmed in source
+
+- Movie/series bookmarks.
+- Recently watched movies/episodes and elapsed/remaining playback progress.
+- User-created custom playlists and their item/order operations.
+- Wellness viewing sessions and daily aggregates; Viewing Insights are derived from these synchronized sessions.
+
+These engines already exist in app and backend. The build flag prevented them from running in the installed CI APK.
+
+## Remaining domains — not yet cloud-synced
+
+- Mobile and Android TV search history: currently persisted in local SharedPreferences.
+- Manga/manhwa saved works, reading statuses, chapter page progress, reader/work preferences and source bindings: currently in a global SharedPreferences-backed `MangaReadingStore`; provider numeric IDs are device-specific and must not be copied blindly.
+- General app preferences: only locale/timezone currently have a backend sync API. Theme, home selection, subtitle defaults/style and other user-facing preferences need an explicit allowlist; device capability, storage, DND/PiP, source credentials and local file paths must stay device-local.
+- IPTV/local M3U imports need separate treatment: URLs may contain provider credentials and imported files live in device-private storage.
+
+## Safety / acceptance boundary
+
+No local database, SharedPreferences store, downloaded file or user account was deleted or migrated by this change. The source local data remains intact. CI success is required before accepting the APK workflow change. Device acceptance must confirm a second clean install signed into the same account pulls the cloud domains above before UI is considered complete.
+
 # CURRENT PROJECT STATUS — UPDATED 2026-12-24
 
 **Repository:** `m5ham3ds/RAVEN23`  

@@ -51,6 +51,16 @@ void main() {
     expect(h.session.ownerId.value, 'user:7');
     expect(h.preferences.getString('sanctum_token'), null);
   });
+  test('interactive login signals cloud sync only after the account is ready', () async {
+    await h.dispose();
+    final owners = <String>[];
+    h = await SessionHarness.create(onAuthenticatedOwnerReady: owners.add);
+
+    await signIn();
+
+    expect(owners, ['user:7']);
+    expect(h.session.ownerId.value, 'user:7');
+  });
   test('boot validates the stored token with profile and attaches Bearer',
       () async {
     h.tokens.value = 'stored-token';
