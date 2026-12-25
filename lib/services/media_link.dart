@@ -21,13 +21,14 @@ class MediaLink {
   static const String _tmdb = 'themoviedb.org';
   static const String _imdb = 'imdb.com';
   static const String _raven23 = 'raven23w.github.io';
+  static const String _sharePreviewHost = 'raven23-backend.onrender.com';
 
   /// A whole URL sitting in shared text, which is how another app hands one over.
   static final RegExp _schemed = RegExp(r'https?://\S+', caseSensitive: false);
 
   /// The same link with the scheme left off, as it appears in text people typed themselves.
   static final RegExp _bare = RegExp(
-    r'\b(?:[\w-]+\.)*(?:imdb\.com|themoviedb\.org|raven23w\.github\.io)/\S*',
+    r'\b(?:[\w-]+\.)*(?:imdb\.com|themoviedb\.org|raven23w\.github\.io|raven23-backend\.onrender\.com)/\S*',
     caseSensitive: false,
   );
 
@@ -64,6 +65,25 @@ class MediaLink {
         '/t/$seriesId.$seasonNumber.$episodeNumber',
       );
 
+
+  /// Links sent from Share Sheets use Laravel's server-rendered Open Graph page.
+  /// Its visible CTA still points at the official Pages URL for the app handoff.
+  static Uri socialMovieUrl(int movieId) =>
+      Uri.https(_sharePreviewHost, '/share/m/$movieId');
+
+  static Uri socialTvUrl(int seriesId) =>
+      Uri.https(_sharePreviewHost, '/share/t/$seriesId');
+
+  static Uri socialEpisodeUrl(
+    int seriesId,
+    int seasonNumber,
+    int episodeNumber,
+  ) =>
+      Uri.https(
+        _sharePreviewHost,
+        '/share/t/$seriesId.$seasonNumber.$episodeNumber',
+      );
+
   /// A shareable address for a DLHD channel. Returns null for ids that our link parser cannot open.
   static Uri? liveChannelUrl(String channelId, {String? name}) =>
       _raven23Channel.hasMatch(channelId)
@@ -90,13 +110,15 @@ class MediaLink {
   static MediaLinkTarget? parse(String value) {
     for (final uri in _urls(value)) {
       final host = uri.host.toLowerCase();
-      final target = host == _raven23
-          ? _raven23Target(uri)
-          : switch (_registrableDomain(uri)) {
-              _tmdb => _tmdbTarget(uri),
-              _imdb => _imdbTarget(uri),
-              _ => null,
-            };
+      final target = switch (host) {
+        _raven23 => _raven23Target(uri),
+        _sharePreviewHost => _sharePreviewTarget(uri),
+        _ => switch (_registrableDomain(uri)) {
+            _tmdb => _tmdbTarget(uri),
+            _imdb => _imdbTarget(uri),
+            _ => null,
+          },
+      };
       if (target != null) return target;
     }
     return null;
@@ -240,6 +262,42 @@ class MediaLink {
 
   /// IMDb addresses a title under `/title/tt…` and a person under `/name/nm…`, and says nothing more
   /// about either. The one exception is its season view, which puts the season in the query.
+  /// Parses only the exact server-rendered share host and supported share routes.
+  static MediaLinkTarget? _sharePreviewTarget(Uri uri) {
+    final segments =
+        uri.pathSegments.where((segment) => segment.isNotEmpty).toList();
+    if (segments.length != 3 || segments[0].toLowerCase() != 'share') {
+      return null;
+    }
+
+    final value = segments[2];
+    switch (segments[1].toLowerCase()) {
+      case 'm':
+        return _raven23Movie.hasMatch(value)
+            ? TmdbMovieLink(id: int.parse(value))
+            : null;
+      case 't':
+        final match = _raven23Series.firstMatch(value);
+        if (match == null) return null;
+        final id = int.parse(match.group(1)!);
+        final season = match.group(2);
+        final episode = match.group(3);
+        if (season == null) return TmdbTvLink(id: id, name: null);
+        if (episode == null) {
+          return TmdbSeasonLink(
+            seriesId: id,
+            seasonNumber: int.parse(season),
+          );
+        }
+        return TmdbEpisodeLink(
+          seriesId: id,
+          seasonNumber: int.parse(season),
+          episodeNumber: int.parse(episode),
+        );
+    }
+    return null;
+  }
+
   static MediaLinkTarget? _imdbTarget(Uri uri) {
     final segments =
         uri.pathSegments.where((segment) => segment.isNotEmpty).toList();

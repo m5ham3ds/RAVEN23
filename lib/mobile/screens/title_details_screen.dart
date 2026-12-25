@@ -506,8 +506,8 @@ class _TitleDetailsScreenState extends State<TitleDetailsScreen> {
       mediaName: _item.title,
     );
     final url = _isMovie
-        ? MediaLink.movieUrl(_item.id)
-        : MediaLink.tvUrl(_item.id);
+        ? MediaLink.socialMovieUrl(_item.id)
+        : MediaLink.socialTvUrl(_item.id);
     await Share.share(
       tr(
         _isMovie ? 'share_movie' : 'share_tv',

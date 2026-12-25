@@ -292,6 +292,58 @@ void main() {
     });
   });
 
+  group('RAVEN23 server-rendered share preview links', () {
+    test('share builders use the metadata-rendering host for movies, series and episodes', () {
+      expect(
+        MediaLink.socialMovieUrl(550).toString(),
+        'https://raven23-backend.onrender.com/share/m/550',
+      );
+      expect(
+        MediaLink.socialTvUrl(1396).toString(),
+        'https://raven23-backend.onrender.com/share/t/1396',
+      );
+      expect(
+        MediaLink.socialEpisodeUrl(1396, 4, 13).toString(),
+        'https://raven23-backend.onrender.com/share/t/1396.4.13',
+      );
+    });
+
+    test('preview URLs resolve to the exact same app destinations', () {
+      expect(
+        MediaLink.parse('https://raven23-backend.onrender.com/share/m/550'),
+        isA<TmdbMovieLink>().having((link) => link.id, 'id', 550),
+      );
+      expect(
+        MediaLink.parse('https://raven23-backend.onrender.com/share/t/1396'),
+        isA<TmdbTvLink>().having((link) => link.id, 'id', 1396),
+      );
+      expect(
+        MediaLink.parse('https://raven23-backend.onrender.com/share/t/1396.4'),
+        isA<TmdbSeasonLink>()
+            .having((link) => link.seriesId, 'seriesId', 1396)
+            .having((link) => link.seasonNumber, 'seasonNumber', 4),
+      );
+      expect(
+        MediaLink.parse('https://raven23-backend.onrender.com/share/t/1396.4.13'),
+        isA<TmdbEpisodeLink>()
+            .having((link) => link.seriesId, 'seriesId', 1396)
+            .having((link) => link.seasonNumber, 'seasonNumber', 4)
+            .having((link) => link.episodeNumber, 'episodeNumber', 13),
+      );
+    });
+
+    test('bare URLs, malformed paths and look-alike hosts remain strict', () {
+      expect(
+        MediaLink.parse('Shared: raven23-backend.onrender.com/share/m/550'),
+        isA<TmdbMovieLink>(),
+      );
+      expect(MediaLink.parse('https://raven23-backend.onrender.com/share/m/nope'), isNull);
+      expect(MediaLink.parse('https://raven23-backend.onrender.com/share/t/1396.4.5.6'), isNull);
+      expect(MediaLink.parse('https://raven23-backend.onrender.com.evil.test/share/m/550'), isNull);
+      expect(MediaLink.parse('https://api.raven23-backend.onrender.com/share/m/550'), isNull);
+    });
+  });
+
   group('links as they actually arrive', () {
     test('a subdomain in front of either site is still that site', () {
       expect(MediaLink.parse('https://m.themoviedb.org/movie/550'),
