@@ -74,7 +74,8 @@ class SessionHarness {
   static Future<SessionHarness> create(
       {Future<void> Function(String)? deleteLocalData,
       MemoryTokens? tokenStore,
-      bool localGuestOnly = false,\n      void Function(String owner)? onAuthenticatedOwnerReady}) async {
+      bool localGuestOnly = false,
+      void Function(String owner)? onAuthenticatedOwnerReady}) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = KvStore(await SharedPreferences.getInstance());
     final adapter = FakeDioAdapter();
@@ -90,7 +91,8 @@ class SessionHarness {
         cache: cache,
         localGuestOnly: localGuestOnly,
         google: google,
-        deleteLocalData: deleteLocalData,\n        onAuthenticatedOwnerReady: onAuthenticatedOwnerReady);
+        deleteLocalData: deleteLocalData,
+        onAuthenticatedOwnerReady: onAuthenticatedOwnerReady);
     dio.interceptors.add(AuthInterceptor(session, dio.options.baseUrl));
     return SessionHarness._(
         dio, adapter, tokens, prefs, cache, google, session);
