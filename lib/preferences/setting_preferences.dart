@@ -9,6 +9,32 @@ import '../data/sync/library_scope.dart';
 import '../data/sync/sync_runtime.dart';
 
 class SettingsPreferences {
+
+  Future<String> _accountKey(String key) =>
+      AccountStateLocalStore.resolveLegacyKey(
+        sharedPrefsSingleton,
+        LibraryScope.owner,
+        key,
+      );
+
+  Future<void> _saveAccountString(String key, String value) async {
+    final resolved = await _accountKey(key);
+    await sharedPrefsSingleton.setString(resolved, value);
+    SyncRuntime.accountStateChanged();
+  }
+
+  Future<void> _saveAccountBool(String key, bool value) async {
+    final resolved = await _accountKey(key);
+    await sharedPrefsSingleton.setBool(resolved, value);
+    SyncRuntime.accountStateChanged();
+  }
+
+  Future<void> _saveAccountInt(String key, int value) async {
+    final resolved = await _accountKey(key);
+    await sharedPrefsSingleton.setInt(resolved, value);
+    SyncRuntime.accountStateChanged();
+  }
+
   static const APP_MODE = 'app_mode';
 
   Future<void> setAppMode(AppMode mode) async {
@@ -20,22 +46,24 @@ class SettingsPreferences {
 
   static const ADULT_MODE_STATUS = 'adultStatus-v2';
 
-  setAdultMode(bool value) async {
-    sharedPrefsSingleton.setBool(ADULT_MODE_STATUS, value);
+  Future<void> setAdultMode(bool value) async {
+    await _saveAccountBool(ADULT_MODE_STATUS, value);
   }
 
   Future<bool> getAdultMode() async {
-    return sharedPrefsSingleton.getBool(ADULT_MODE_STATUS) ?? false;
+    final key = await _accountKey(ADULT_MODE_STATUS);
+    return sharedPrefsSingleton.getBool(key) ?? false;
   }
 
   static const COUNTRY_STATUS = 'US';
 
-  setCountryName(String countryName) async {
-    sharedPrefsSingleton.setString(COUNTRY_STATUS, countryName);
+  Future<void> setCountryName(String countryName) async {
+    await _saveAccountString(COUNTRY_STATUS, countryName);
   }
 
   Future<String> getCountryName() async {
-    return sharedPrefsSingleton.getString(COUNTRY_STATUS) ?? 'US';
+    final key = await _accountKey(COUNTRY_STATUS);
+    return sharedPrefsSingleton.getString(key) ?? 'US';
   }
 
   setDefaultHome(DefaultHome value) async {
@@ -46,32 +74,35 @@ class SettingsPreferences {
       DefaultHome.load(sharedPrefsSingleton);
 
   static const IMAGE_QUALITY_STATUS = 'w500/';
-  setImageQuality(String imageQuality) async {
-    sharedPrefsSingleton.setString(IMAGE_QUALITY_STATUS, imageQuality);
+  Future<void> setImageQuality(String imageQuality) async {
+    await _saveAccountString(IMAGE_QUALITY_STATUS, imageQuality);
   }
 
   Future<String> getImageQuality() async {
-    return sharedPrefsSingleton.getString(IMAGE_QUALITY_STATUS) ?? 'w500/';
+    final key = await _accountKey(IMAGE_QUALITY_STATUS);
+    return sharedPrefsSingleton.getString(key) ?? 'w500/';
   }
 
   static const MATERIAL3_MODE_STATUS = 'materialStatus';
 
-  setMaterial3Mode(bool value) async {
-    sharedPrefsSingleton.setBool(MATERIAL3_MODE_STATUS, value);
+  Future<void> setMaterial3Mode(bool value) async {
+    await _saveAccountBool(MATERIAL3_MODE_STATUS, value);
   }
 
   Future<bool> getMaterial3Mode() async {
-    return sharedPrefsSingleton.getBool(MATERIAL3_MODE_STATUS) ?? false;
+    final key = await _accountKey(MATERIAL3_MODE_STATUS);
+    return sharedPrefsSingleton.getBool(key) ?? false;
   }
 
   static const THEME_MODE_STATUS = 'themeStatusV2';
 
-  setThemeMode(String value) async {
-    sharedPrefsSingleton.setString(THEME_MODE_STATUS, value);
+  Future<void> setThemeMode(String value) async {
+    await _saveAccountString(THEME_MODE_STATUS, value);
   }
 
   Future<String> getThemeMode() async {
-    return sharedPrefsSingleton.getString(THEME_MODE_STATUS) ?? 'amoled';
+    final key = await _accountKey(THEME_MODE_STATUS);
+    return sharedPrefsSingleton.getString(key) ?? 'amoled';
   }
 
   static const SEEK_PREFERENCE = 'seek';
@@ -139,30 +170,30 @@ class SettingsPreferences {
       'preferred_vidking_audio_language_v1';
 
   Future<void> setPreferredVidkingAudioLanguage(String language) async {
-    await sharedPrefsSingleton.setString(
+    await _saveAccountString(
       PREFERRED_VIDKING_AUDIO_LANGUAGE,
       language.trim().toLowerCase(),
     );
   }
 
-  Future<String> getPreferredVidkingAudioLanguage() async =>
-      (sharedPrefsSingleton.getString(PREFERRED_VIDKING_AUDIO_LANGUAGE) ?? '')
-          .trim()
-          .toLowerCase();
+  Future<String> getPreferredVidkingAudioLanguage() async {
+    final key = await _accountKey(PREFERRED_VIDKING_AUDIO_LANGUAGE);
+    return (sharedPrefsSingleton.getString(key) ?? '').trim().toLowerCase();
+  }
 
   static const DEFAULT_SUBTITLE = 'default_subtitle_v2';
   static const DEFAULT_SUBTITLE_V3 = 'default_subtitle_v3';
 
   Future<void> setDefaultSubtitle(String language) async {
     final value = language.trim().toLowerCase();
-    await sharedPrefsSingleton.setString(DEFAULT_SUBTITLE_V3, value);
-    // Keep the previous key in sync for older app builds that may still be
-    // installed alongside a newer build during an upgrade/rollback.
-    await sharedPrefsSingleton.setString(DEFAULT_SUBTITLE, value);
+    await _saveAccountString(DEFAULT_SUBTITLE_V3, value);
+    final oldKey = await _accountKey(DEFAULT_SUBTITLE);
+    await sharedPrefsSingleton.setString(oldKey, value);
   }
 
   Future<String> getSubLanguage() async {
-    final current = sharedPrefsSingleton.getString(DEFAULT_SUBTITLE_V3);
+    final currentKey = await _accountKey(DEFAULT_SUBTITLE_V3);
+    final current = sharedPrefsSingleton.getString(currentKey);
     if (current != null) {
       return current.trim().toLowerCase();
     }
@@ -170,15 +201,17 @@ class SettingsPreferences {
     // One-time migration: the previous hard-coded default was English. Move
     // users who only inherited that default to Arabic, while preserving any
     // language they explicitly chose (French, Italian, etc.).
-    final previous = sharedPrefsSingleton.getString(DEFAULT_SUBTITLE);
+    final previousKey = await _accountKey(DEFAULT_SUBTITLE);
+    final previous = sharedPrefsSingleton.getString(previousKey);
     final migrated =
         previous == null ||
             previous.trim().isEmpty ||
             previous.trim().toLowerCase() == 'en'
         ? 'ar'
         : previous.trim().toLowerCase();
-    await sharedPrefsSingleton.setString(DEFAULT_SUBTITLE_V3, migrated);
-    await sharedPrefsSingleton.setString(DEFAULT_SUBTITLE, migrated);
+    await _saveAccountString(DEFAULT_SUBTITLE_V3, migrated);
+    final oldKey = await _accountKey(DEFAULT_SUBTITLE);
+    await sharedPrefsSingleton.setString(oldKey, migrated);
     return migrated;
   }
 
@@ -192,33 +225,35 @@ class SettingsPreferences {
   }
 
   static const SUBTITLE_FOREGROUND_COLOR = 'subtitle_foreground_color';
-  setSubtitleForeground(String color) async {
-    sharedPrefsSingleton.setString(SUBTITLE_FOREGROUND_COLOR, color);
+  Future<void> setSubtitleForeground(String color) async {
+    await _saveAccountString(SUBTITLE_FOREGROUND_COLOR, color);
   }
 
   Future<String> subtitleForeground() async {
-    return sharedPrefsSingleton.getString(SUBTITLE_FOREGROUND_COLOR) ??
+    final key = await _accountKey(SUBTITLE_FOREGROUND_COLOR);
+    return sharedPrefsSingleton.getString(key) ??
         serializeSubtitleColor(defaultSubtitleForegroundColor);
   }
 
   static const SUBTITLE_BACKGROUND_COLOR = 'subtitle_background_color';
-  setSubtitleBackground(String color) async {
-    sharedPrefsSingleton.setString(SUBTITLE_BACKGROUND_COLOR, color);
+  Future<void> setSubtitleBackground(String color) async {
+    await _saveAccountString(SUBTITLE_BACKGROUND_COLOR, color);
   }
 
   Future<String> subtitleBackground() async {
-    return sharedPrefsSingleton.getString(SUBTITLE_BACKGROUND_COLOR) ??
+    final key = await _accountKey(SUBTITLE_BACKGROUND_COLOR);
+    return sharedPrefsSingleton.getString(key) ??
         serializeSubtitleColor(defaultSubtitleBackgroundColor);
   }
 
   static const SUBTITLE_FONT_SIZE = 'subtitle_font_size';
-  setSubtitleFont(int size) async {
-    sharedPrefsSingleton.setInt(SUBTITLE_FONT_SIZE, size);
+  Future<void> setSubtitleFont(int size) async {
+    await _saveAccountInt(SUBTITLE_FONT_SIZE, size);
   }
 
   Future<int> subtitleFont() async {
-    return sharedPrefsSingleton.getInt(SUBTITLE_FONT_SIZE) ??
-        defaultSubtitleFontSize;
+    final key = await _accountKey(SUBTITLE_FONT_SIZE);
+    return sharedPrefsSingleton.getInt(key) ?? defaultSubtitleFontSize;
   }
 
   static const SUBTITLE_MODE = 'subtitle_mode';
@@ -253,22 +288,24 @@ class SettingsPreferences {
     await sharedPrefsSingleton.setInt(PLAYER_SUBTITLE_DEFAULTS_VERSION, 2);
   }
 
-  setSubtitleMode(bool mode) async {
-    sharedPrefsSingleton.setBool(SUBTITLE_MODE, mode);
+  Future<void> setSubtitleMode(bool mode) async {
+    await _saveAccountBool(SUBTITLE_MODE, mode);
   }
 
   Future<bool> getSubtitleMode() async {
-    return sharedPrefsSingleton.getBool(SUBTITLE_MODE) ?? false;
+    final key = await _accountKey(SUBTITLE_MODE);
+    return sharedPrefsSingleton.getBool(key) ?? false;
   }
 
   static const APP_LANGUAGE_CODE = 'en';
 
-  setAppLanguage(String lang) async {
-    sharedPrefsSingleton.setString(APP_LANGUAGE_CODE, lang);
+  Future<void> setAppLanguage(String lang) async {
+    await _saveAccountString(APP_LANGUAGE_CODE, lang);
   }
 
   Future<String> getAppLang() async {
-    return sharedPrefsSingleton.getString(APP_LANGUAGE_CODE) ?? 'en';
+    final key = await _accountKey(APP_LANGUAGE_CODE);
+    return sharedPrefsSingleton.getString(key) ?? 'en';
   }
 
   static const APP_COLOR_INDEX = 'appColorIndex';
@@ -283,12 +320,13 @@ class SettingsPreferences {
 
   static const APP_CUSTOM_COLOR = 'appCustomColor';
 
-  setAppCustomColor(int value) async {
-    sharedPrefsSingleton.setInt(APP_CUSTOM_COLOR, value);
+  Future<void> setAppCustomColor(int value) async {
+    await _saveAccountInt(APP_CUSTOM_COLOR, value);
   }
 
   Future<int?> getAppCustomColor() async {
-    return sharedPrefsSingleton.getInt(APP_CUSTOM_COLOR);
+    final key = await _accountKey(APP_CUSTOM_COLOR);
+    return sharedPrefsSingleton.getInt(key);
   }
 
   static const STREAM_PROVIDER_ORDER = 'stream_provider_order_v1';
