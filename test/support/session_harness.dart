@@ -90,7 +90,7 @@ class SessionHarness {
         cache: cache,
         localGuestOnly: localGuestOnly,
         google: google,
-        deleteLocalData: deleteLocalData);
+        deleteLocalData: deleteLocalData,\n        onAuthenticatedOwnerReady: onAuthenticatedOwnerReady);
     dio.interceptors.add(AuthInterceptor(session, dio.options.baseUrl));
     return SessionHarness._(
         dio, adapter, tokens, prefs, cache, google, session);
