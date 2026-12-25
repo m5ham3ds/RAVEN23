@@ -38,11 +38,13 @@ class OrderedInstalledSourceSet {
   OrderedInstalledSourceSet({
     required Iterable<SourceManifest> sources,
     required Iterable<String> userSelectedKeys,
+    this.directVixSrcPrimaryIndex,
   }) : sources = List<SourceManifest>.unmodifiable(sources),
        userSelectedKeys = Set<String>.unmodifiable(userSelectedKeys);
 
   final List<SourceManifest> sources;
   final Set<String> userSelectedKeys;
+  final int? directVixSrcPrimaryIndex;
 }
 
 /// Called as soon as the first source returns at least one playable stream.
@@ -121,15 +123,19 @@ class UnifiedSourceService {
   /// The order is: primary, backup, remaining direct providers, then remaining
   /// embedded/fallback providers. Repository media tags never filter this set.
   Future<OrderedInstalledSourceSet> orderedInstalledSourcesFor(
-    MediaIdentity media,
-  ) async {
-    var snapshot = await _repositories.sync();
+    MediaIdentity media, {
+    bool cacheFirst = false,
+  }) async {
+    var snapshot = await _repositories.sync(cacheFirst: cacheFirst);
     // Also run the lightweight migration when v1 priorities are already
     // initialized: an existing installation may not yet have the new backup
     // keys. `seedBackupKeysIfMissing` never overwrites user-edited lanes.
     final configured = await configureRecommendedSources(snapshot);
     if (configured) {
-      snapshot = await _repositories.sync(forceRefresh: false);
+      snapshot = await _repositories.sync(
+        forceRefresh: false,
+        cacheFirst: cacheFirst,
+      );
     }
 
     final category = _priorityCategoryFor(media);
@@ -192,9 +198,14 @@ class UnifiedSourceService {
       return _compareRankedSources(left, right);
     });
 
+    final vixIndex = SourcePriorityPolicy.directVixSrcInsertionIndex(
+      primaryKeys: primaryKeys,
+      installedPrimaryKeys: primary.map((source) => source.stableKey),
+    );
     return OrderedInstalledSourceSet(
       sources: <SourceManifest>[...primary, ...backup, ...remaining],
       userSelectedKeys: selectedKeys,
+      directVixSrcPrimaryIndex: vixIndex,
     );
   }
 
@@ -202,16 +213,8 @@ class UnifiedSourceService {
   /// Only installed sources that are actually in PRIMARY consume a position;
   /// BACKUP and unclassified catalogue candidates cannot shift the marker.
   Future<int?> directVixSrcPrimaryIndexFor(MediaIdentity media) async {
-    final category = _priorityCategoryFor(media);
     final ordered = await orderedInstalledSourcesFor(media);
-    final primaryKeys = await _priorityManager.getPriorityKeys(category);
-    final installedKeys = ordered.sources
-        .map((source) => source.stableKey)
-        .toSet();
-    return SourcePriorityPolicy.directVixSrcInsertionIndex(
-      primaryKeys: primaryKeys,
-      installedPrimaryKeys: primaryKeys.where(installedKeys.contains),
-    );
+    return ordered.directVixSrcPrimaryIndex;
   }
 
   Future<void> addRepository(String url) => _repositories.addRepository(url);

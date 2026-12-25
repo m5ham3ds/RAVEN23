@@ -86,9 +86,13 @@ class AccountStateSyncEngine {
       var remote = _payload(pull['payload']);
       var merged = localStore.merge(collection, local, remote, lastSynced);
 
+      var converged = false;
       for (var attempt = 0; attempt < 4; attempt++) {
         if (current() == false) return;
-        if (_same(merged, remote)) break;
+        if (_same(merged, remote)) {
+          converged = true;
+          break;
+        }
 
         final push = await api.request(
           '/sync/account-state',
@@ -112,9 +116,18 @@ class AccountStateSyncEngine {
         serverRevision = (push['server_revision'] as num?)?.toInt() ?? serverRevision;
         remote = _payload(push['payload']);
         merged = localStore.merge(collection, merged, remote, merged);
+        converged = true;
         break;
       }
 
+      // A final optimistic-lock conflict is not a successful sync. Do not
+      // advance local base/revision markers or apply an unaccepted snapshot.
+      if (!converged && _same(merged, remote)) converged = true;
+      if (!converged) {
+        throw StateError(
+          'Account-state sync did not converge for $collection after 4 attempts.',
+        );
+      }
       if (current() == false) return;
       await localStore.apply(owner, collection, merged);
       await store.setInt(_revisionKey(owner, collection), serverRevision);

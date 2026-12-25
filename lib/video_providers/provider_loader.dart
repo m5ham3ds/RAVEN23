@@ -541,6 +541,38 @@ abstract final class ProviderLoader {
     return providers;
   }
 
+  /// Resolves playback sources and VixSrc's PRIMARY insertion slot from one
+  /// ordered snapshot, using a verified cached repository revision first.
+  static Future<({
+    List<VideoProvider> providers,
+    int? vixSrcPrimaryIndex,
+  })> installedPlaybackSourceProviders({
+    required MediaIdentity mediaIdentity,
+  }) async {
+    final ordered = await _unifiedSourceService.orderedInstalledSourcesFor(
+      mediaIdentity,
+      cacheFirst: true,
+    );
+    final providers = ordered.sources
+        .map(
+          (source) => VideoProvider.unifiedSource(
+            source,
+            forcePrimary: ordered.userSelectedKeys.contains(source.stableKey),
+          ),
+        )
+        .toList(growable: false);
+    debugPrint(
+      '[PlaybackSources][DISCOVERY] installedRunnable=${providers.length} '
+      'media=${mediaIdentity.normalizedType.name} '
+      'userOrdered=${ordered.userSelectedKeys.length} '
+      'providers=${providers.map((provider) => provider.displayName).join(',')}',
+    );
+    return (
+      providers: providers,
+      vixSrcPrimaryIndex: ordered.directVixSrcPrimaryIndex,
+    );
+  }
+
   /// Position of the built-in VixSrc provider in the persisted Anime
   /// primary lane, or null when the selected media is not Anime / VixSrc was
   /// removed from that lane.

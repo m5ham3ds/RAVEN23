@@ -179,10 +179,14 @@ class _TVVideoLoaderState extends State<_TVVideoLoader> {
     // downloads. The download flow still resolves each source freshly and
     // hands the exact URL, headers and container to OfflineDownloadService.
     var repositoryProviders = <VideoProvider>[];
+    int? vixSrcIndex;
     try {
-      repositoryProviders = await ProviderLoader.installedSourceProviders(
+      final playbackSources =
+          await ProviderLoader.installedPlaybackSourceProviders(
         mediaIdentity: _playbackMediaIdentity,
       );
+      repositoryProviders = playbackSources.providers;
+      vixSrcIndex = playbackSources.vixSrcPrimaryIndex;
     } catch (error) {
       // A repository outage must not hide independent direct providers.
       debugPrint('[PlaybackSources][DISCOVERY_FAILED] $error');
@@ -198,9 +202,6 @@ class _TVVideoLoaderState extends State<_TVVideoLoader> {
         .where((provider) => provider.isFallback)
         .toList(growable: false);
     final providers = <VideoProvider>[...directSources, ...fallbackSources];
-    final vixSrcIndex = await ProviderLoader.directVixSrcPrimaryIndex(
-      _playbackMediaIdentity,
-    );
     // VixSrc follows the persisted category-specific PRIMARY LIST marker for
     // Movies, Series and Anime. If the user removes it from PRIMARY, keep the
     // built-in provider last instead of silently promoting it.

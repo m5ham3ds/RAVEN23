@@ -329,6 +329,90 @@ void main() {
   });
 
   test(
+    'playback uses a verified disk catalogue while repository refresh continues',
+    () async {
+      final preferences = await SharedPreferences.getInstance();
+      const repositoryUrl = 'https://repo.example/index.json';
+      final root = await Directory.systemTemp.createTemp(
+        'raven23-cache-first-playback-',
+      );
+      final firstDio = Dio()
+        ..httpClientAdapter = _JsonAdapter((options) async => <String, dynamic>{
+              'name': 'Cached Playback Repository',
+              'extensions': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'cached-playback-source',
+                  'name': 'Cached Playback Source',
+                  'installedByDefault': true,
+                  'engine': <String, dynamic>{
+                    'type': 'vidking-direct',
+                    'endpoint': 'https://cdn.example/source',
+                  },
+                },
+              ],
+            });
+      final firstManager = SourceRepositoryManager(
+        client: SourceRepositoryClient(
+          dio: firstDio,
+          hostPolicy: const SourceHostPolicy(resolveDns: false),
+        ),
+        preferences: preferences,
+        artifactStore: SourceRepositoryArtifactStore(rootDirectory: root),
+      );
+      await firstManager.addRepository(repositoryUrl);
+      final populated = await firstManager.sync(forceRefresh: true);
+      expect(
+        populated.sources.map((source) => source.id),
+        contains('cached-playback-source'),
+      );
+      firstDio.close(force: true);
+
+      final refreshStarted = Completer<void>();
+      final releaseRefresh = Completer<Map<String, dynamic>>();
+      final refreshDio = Dio()
+        ..httpClientAdapter = _JsonAdapter((options) {
+          refreshStarted.complete();
+          return releaseRefresh.future;
+        });
+      final playbackManager = SourceRepositoryManager(
+        client: SourceRepositoryClient(
+          dio: refreshDio,
+          hostPolicy: const SourceHostPolicy(resolveDns: false),
+        ),
+        preferences: preferences,
+        artifactStore: SourceRepositoryArtifactStore(rootDirectory: root),
+      );
+
+      final playback = await playbackManager
+          .sync(cacheFirst: true)
+          .timeout(const Duration(seconds: 1));
+      expect(
+        playback.sources.map((source) => source.id),
+        contains('cached-playback-source'),
+      );
+      await refreshStarted.future.timeout(const Duration(seconds: 1));
+
+      releaseRefresh.complete(<String, dynamic>{
+        'name': 'Cached Playback Repository',
+        'extensions': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'cached-playback-source',
+            'name': 'Cached Playback Source',
+            'installedByDefault': true,
+            'engine': <String, dynamic>{
+              'type': 'vidking-direct',
+              'endpoint': 'https://cdn.example/source',
+            },
+          },
+        ],
+      });
+      await playbackManager.sync();
+      refreshDio.close(force: true);
+      await root.delete(recursive: true);
+    },
+  );
+
+  test(
     'reuses the source catalogue within its cache window and force refreshes',
     () async {
       var repositoryRequests = 0;

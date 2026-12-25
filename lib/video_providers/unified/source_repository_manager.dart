@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -795,23 +796,144 @@ class SourceRepositoryManager {
     );
   }
 
-  Future<SourceRepositorySyncResult> sync({bool forceRefresh = false}) async {
+  static const Duration _cacheFirstWaitTimeout = Duration(seconds: 4);
+  bool _cacheFirstWaitAttempted = false;
+
+  Future<SourceRepositorySyncResult?> _loadCachedCatalog() async {
+    final urls = await repositoryUrls();
+    final pins = await _storedStringMap(_repositoryPinsKey);
+    final rollbackOverrides = await _storedStringMap(_repositoryRollbackKey);
+    final repositories = <SourceRepositoryManifest>[];
+    final catalog = <SourceManifest>[];
+    final errors = <String, String>{};
+
+    for (final url in urls) {
+      try {
+        final key = _repositoryIdentityKey(url);
+        final rollbackId = rollbackOverrides[key];
+        SourceRepositoryRevision? revision;
+        if (rollbackId != null) {
+          revision = await _artifactStore.loadRevision(url, rollbackId);
+        } else {
+          final pin = pins[key];
+          final revisions = await _artifactStore.revisions(url);
+          final candidates = pin == null
+              ? revisions
+              : revisions
+                  .where((value) =>
+                      value.commitHash == pin || value.versionRef == pin)
+                  .toList(growable: false);
+          for (final candidate in candidates) {
+            revision = await _artifactStore.loadRevision(url, candidate.id);
+            if (revision != null) break;
+          }
+        }
+
+        if (revision == null) {
+          if (rollbackId != null || pins.containsKey(key)) {
+            errors[url] = 'The selected repository revision is not cached.';
+          }
+          continue;
+        }
+        repositories.add(revision.manifest);
+        catalog.addAll(revision.manifest.extensions);
+      } catch (error) {
+        // A damaged cache entry must not hide other verified repositories.
+        errors[url] = error.runtimeType.toString();
+      }
+    }
+
+    if (catalog.isEmpty) return null;
+    return SourceRepositorySyncResult(
+      repositories: List<SourceRepositoryManifest>.unmodifiable(repositories),
+      sources: const <SourceManifest>[],
+      catalog: List<SourceManifest>.unmodifiable(catalog),
+      errors: Map<String, String>.unmodifiable(errors),
+    );
+  }
+
+  void _startBackgroundCatalogRefresh(
+    Future<SourceRepositorySyncResult> refresh,
+    SourceRepositorySyncResult? previous,
+  ) {
+    _catalogRefresh = refresh;
+    unawaited(() async {
+      try {
+        final refreshed = await refresh;
+        final failedWithoutCatalog =
+            refreshed.catalog.isEmpty && refreshed.errors.isNotEmpty;
+        if (failedWithoutCatalog && previous?.catalog.isNotEmpty == true) {
+          _catalogCache = SourceRepositorySyncResult(
+            repositories: previous!.repositories,
+            sources: const <SourceManifest>[],
+            catalog: previous.catalog,
+            errors: refreshed.errors,
+          );
+          // Keep the old timestamp so the next playback retries the refresh.
+        } else {
+          _catalogCache = refreshed;
+          _catalogCachedAt = failedWithoutCatalog
+              ? DateTime.fromMillisecondsSinceEpoch(0)
+              : DateTime.now();
+        }
+      } catch (_) {
+        // A background refresh is best-effort; the verified cache remains usable.
+      } finally {
+        if (identical(_catalogRefresh, refresh)) {
+          _catalogRefresh = null;
+          _cacheFirstWaitAttempted = false;
+        }
+      }
+    }());
+  }
+
+  Future<SourceRepositorySyncResult> sync({
+    bool forceRefresh = false,
+    bool cacheFirst = false,
+  }) async {
     await _seedDefaultRepositoriesIfNeeded();
     var catalogSnapshot = _catalogCache;
+
+    // Playback loads a verified on-disk revision before waiting on community
+    // repositories. Management screens retain their explicit refresh semantics.
+    if (cacheFirst && catalogSnapshot == null) {
+      catalogSnapshot = await _loadCachedCatalog();
+      if (catalogSnapshot != null) {
+        _catalogCache = catalogSnapshot;
+        _catalogCachedAt = DateTime.fromMillisecondsSinceEpoch(0);
+      }
+    }
+
     final cachedAt = _catalogCachedAt;
-    final isFresh =
-        catalogSnapshot != null &&
+    final isFresh = catalogSnapshot != null &&
         cachedAt != null &&
         DateTime.now().difference(cachedAt) < catalogCacheTtl;
 
-    if (forceRefresh || !isFresh) {
+    if (cacheFirst && !forceRefresh) {
+      if (!isFresh) {
+        var pending = _catalogRefresh;
+        if (pending == null) {
+          pending = _fetchCatalog();
+          _startBackgroundCatalogRefresh(pending, catalogSnapshot);
+        }
+        // A cold cache gets a short network head start, never an unbounded wait.
+        if (catalogSnapshot == null && !_cacheFirstWaitAttempted) {
+          _cacheFirstWaitAttempted = true;
+          try {
+            catalogSnapshot = await pending.timeout(_cacheFirstWaitTimeout);
+          } on TimeoutException {
+            catalogSnapshot = _catalogCache;
+          } catch (_) {
+            catalogSnapshot = _catalogCache;
+          }
+        }
+      }
+    } else if (forceRefresh || !isFresh) {
       final pending = _catalogRefresh;
       if (pending != null && !forceRefresh) {
         catalogSnapshot = await pending;
       } else {
         if (pending != null && forceRefresh) {
-          // Do not launch two full repository refreshes at the same time.
-          // Wait for the in-flight one, then perform the requested refresh.
           try {
             catalogSnapshot = await pending;
           } catch (_) {
@@ -825,28 +947,39 @@ class SourceRepositoryManager {
           final previous = catalogSnapshot;
           catalogSnapshot =
               refreshed.catalog.isEmpty &&
-                  refreshed.errors.isNotEmpty &&
-                  previous?.catalog.isNotEmpty == true
-              ? SourceRepositorySyncResult(
-                  repositories: previous!.repositories,
-                  sources: const <SourceManifest>[],
-                  catalog: previous.catalog,
-                  errors: refreshed.errors,
-                )
-              : refreshed;
+                      refreshed.errors.isNotEmpty &&
+                      previous?.catalog.isNotEmpty == true
+                  ? SourceRepositorySyncResult(
+                      repositories: previous!.repositories,
+                      sources: const <SourceManifest>[],
+                      catalog: previous.catalog,
+                      errors: refreshed.errors,
+                    )
+                  : refreshed;
           _catalogCache = catalogSnapshot;
-          _catalogCachedAt = DateTime.now();
+          _catalogCachedAt = refreshed.catalog.isEmpty &&
+                  refreshed.errors.isNotEmpty
+              ? DateTime.fromMillisecondsSinceEpoch(0)
+              : DateTime.now();
         } catch (_) {
-          // Retain the last known catalogue if a refresh fails. The caller
-          // still receives the previous snapshot, preserving offline playback.
           if (catalogSnapshot == null) rethrow;
         } finally {
-          if (identical(_catalogRefresh, refresh)) _catalogRefresh = null;
+          if (identical(_catalogRefresh, refresh)) {
+            _catalogRefresh = null;
+            _cacheFirstWaitAttempted = false;
+          }
         }
       }
     }
 
-    final base = catalogSnapshot;
+    final base = catalogSnapshot ??
+        _catalogCache ??
+        const SourceRepositorySyncResult(
+          repositories: <SourceRepositoryManifest>[],
+          sources: <SourceManifest>[],
+          catalog: <SourceManifest>[],
+          errors: <String, String>{},
+        );
     final installed = await installedSourceKeys();
     final disabledDefaults = await disabledDefaultSourceKeys();
     final activeSources = base.catalog
@@ -856,9 +989,6 @@ class SourceRepositoryManager {
               explicitlyInstalled ||
               (source.installedByDefault &&
                   !disabledDefaults.contains(source.stableKey));
-          // Explicit user installation overrides an upstream `enabled:false`
-          // hint. Default-only disabled entries remain inactive until the user
-          // explicitly adds them.
           return isInstalled && (source.enabled || explicitlyInstalled);
         })
         .toList(growable: false);
