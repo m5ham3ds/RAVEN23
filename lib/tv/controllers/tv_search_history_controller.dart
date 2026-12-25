@@ -1,5 +1,9 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/sync/account_state_local_store.dart';
+import '../../data/sync/library_scope.dart';
+import '../../data/sync/sync_runtime.dart';
+
 /// Persists a small, most-recent-first list of queries for TV remotes.
 class TvSearchHistoryController {
   TvSearchHistoryController(this._preferences);
@@ -9,8 +13,20 @@ class TvSearchHistoryController {
 
   final SharedPreferences _preferences;
 
+  String get _storageKey => AccountStateLocalStore.readableKey(
+        _preferences,
+        LibraryScope.owner,
+        preferenceKey,
+      );
+
+  Future<String> _writeKey() => AccountStateLocalStore.resolveLegacyKey(
+        _preferences,
+        LibraryScope.owner,
+        preferenceKey,
+      );
+
   List<String> load() {
-    final stored = _preferences.getStringList(preferenceKey);
+    final stored = _preferences.getStringList(_storageKey);
     if (stored == null) return const <String>[];
 
     final searches = <String>[];
@@ -37,7 +53,9 @@ class TvSearchHistoryController {
         .toList();
     searches.insert(0, normalized);
     final updated = searches.take(maxEntries).toList(growable: false);
-    await _preferences.setStringList(preferenceKey, updated);
+    final key = await _writeKey();
+    await _preferences.setStringList(key, updated);
+    SyncRuntime.accountStateChanged();
     return updated;
   }
 
@@ -46,11 +64,17 @@ class TvSearchHistoryController {
     final updated = load()
         .where((search) => search.toLowerCase() != normalized)
         .toList(growable: false);
-    await _preferences.setStringList(preferenceKey, updated);
+    final key = await _writeKey();
+    await _preferences.setStringList(key, updated);
+    SyncRuntime.accountStateChanged();
     return updated;
   }
 
-  Future<void> clear() => _preferences.remove(preferenceKey);
+  Future<void> clear() async {
+    final key = await _writeKey();
+    await _preferences.setStringList(key, const <String>[]);
+    SyncRuntime.accountStateChanged();
+  }
 
   static String normalize(String query) =>
       query.trim().replaceAll(RegExp(r'\s+'), ' ');
