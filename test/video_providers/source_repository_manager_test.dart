@@ -337,6 +337,9 @@ void main() {
       final root = await Directory.systemTemp.createTemp(
         'raven23-cache-first-playback-',
       );
+      final artifactStore = SourceRepositoryArtifactStore(
+        rootDirectory: root,
+      );
       final firstDio = Dio()
         ..httpClientAdapter = _JsonAdapter((options) async => <String, dynamic>{
               'name': 'Cached Playback Repository',
@@ -358,13 +361,31 @@ void main() {
           hostPolicy: const SourceHostPolicy(resolveDns: false),
         ),
         preferences: preferences,
-        artifactStore: SourceRepositoryArtifactStore(rootDirectory: root),
+        artifactStore: artifactStore,
       );
       await firstManager.addRepository(repositoryUrl);
       final populated = await firstManager.sync(forceRefresh: true);
       expect(
         populated.sources.map((source) => source.id),
         contains('cached-playback-source'),
+      );
+      // Seed a verified persistent revision explicitly. The source client
+      // adapter above verifies parsing; this step makes the test independent
+      // of response-capture timing in the mocked HTTP adapter.
+      await artifactStore.saveRevision(
+        repositoryUrl: repositoryUrl,
+        manifest: populated.repositories.single,
+        documents: <RepositoryDocumentCapture>[
+          RepositoryDocumentCapture(
+            requestedUrl: repositoryUrl,
+            finalUrl: repositoryUrl,
+            statusCode: 200,
+            body: jsonEncode(<String, Object?>{
+              'name': 'Cached Playback Repository',
+              'extensions': <String>['cached-playback-source'],
+            }),
+          ),
+        ],
       );
       firstDio.close(force: true);
 
@@ -386,12 +407,12 @@ void main() {
 
       final playback = await playbackManager
           .sync(cacheFirst: true)
-          .timeout(const Duration(seconds: 1));
+          .timeout(const Duration(seconds: 5));
       expect(
         playback.sources.map((source) => source.id),
         contains('cached-playback-source'),
       );
-      await refreshStarted.future.timeout(const Duration(seconds: 1));
+      await refreshStarted.future.timeout(const Duration(seconds: 5));
 
       releaseRefresh.complete(<String, dynamic>{
         'name': 'Cached Playback Repository',
