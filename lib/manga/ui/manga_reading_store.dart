@@ -244,7 +244,9 @@ class MangaReadingStore {
   String _portableUrl(String value) {
     final uri = Uri.tryParse(value.trim());
     if (uri == null) return '';
-    // Provider URLs can carry transient credentials in query parameters.
+    // Preserve a relative path exactly (including its leading slash) while
+    // dropping query and fragment data that may contain provider credentials.
+    if (!uri.hasScheme && !uri.hasAuthority) return uri.path;
     return Uri(
       scheme: uri.scheme,
       host: uri.host,
@@ -252,6 +254,13 @@ class MangaReadingStore {
       path: uri.path,
     ).toString();
   }
+
+  String _portableProgressId(
+    int anilistId,
+    String sourceName,
+    String chapterUrl,
+  ) =>
+      '$anilistId::${Uri.encodeComponent(sourceName.trim())}::$chapterUrl';
 
   Map<String, dynamic> _mergeTimestamped(
     Map<String, dynamic> local,
@@ -308,7 +317,11 @@ class MangaReadingStore {
             normalized == 'path';
       });
 
-      final stableKey = '$anilistId::$chapterUrl';
+      final stableKey = _portableProgressId(
+        int.tryParse(anilistId) ?? 0,
+        sourceName,
+        chapterUrl,
+      );
       final previous = progress[stableKey];
       final oldStamp = previous is Map
           ? ((previous['updatedAt'] ?? previous['updatedAtUtc'] ?? 0) as num)
@@ -515,11 +528,20 @@ class MangaReadingStore {
         Map<String, dynamic>.from(entry.value as Map),
       );
     }
+
+    // A source-independent cloud snapshot can only be applied to the source
+    // with the same stable name. Numeric Mihon IDs are device-local and are
+    // deliberately never part of the portable identity.
+    final binding = await bindingFor(anilistId);
+    final sourceName = binding?.sourceName.trim() ?? '';
+    if (sourceName.isEmpty) return result;
+
     for (final entry in cloud.entries) {
       if (!entry.key.startsWith('$anilistId::') || entry.value is! Map) {
         continue;
       }
       final raw = Map<String, dynamic>.from(entry.value as Map);
+      if ((raw['sourceName'] as String? ?? '').trim() != sourceName) continue;
       final chapterUrl = raw['chapterUrl'];
       if (chapterUrl is! String || chapterUrl.isEmpty) continue;
       final candidate = MangaChapterProgress.fromJson(raw);
@@ -542,10 +564,21 @@ class MangaReadingStore {
     final local = raw is Map
         ? MangaChapterProgress.fromJson(Map<String, dynamic>.from(raw))
         : null;
+
+    final binding = await bindingFor(anilistId);
+    final sourceName = binding?.sourceName.trim() ?? '';
+    if (sourceName.isEmpty) return local;
+
     final cloud = await _readMap(_cloudProgressKey);
-    final stableKey = '$anilistId::${_portableUrl(chapterUrl)}';
+    final safeChapterUrl = _portableUrl(chapterUrl);
+    final stableKey = _portableProgressId(
+      anilistId,
+      sourceName,
+      safeChapterUrl,
+    );
     final stable = cloud[stableKey];
-    final remote = stable is Map
+    final remote = stable is Map &&
+            (stable['sourceName'] as String? ?? '').trim() == sourceName
         ? MangaChapterProgress.fromJson(Map<String, dynamic>.from(stable))
         : null;
     if (local == null) return remote;
@@ -584,12 +617,18 @@ class MangaReadingStore {
 
     final safeChapterUrl = _portableUrl(chapterUrl);
     if (safeChapterUrl.isNotEmpty) {
+      final bindings = await _readMap(_bindingsKey);
+      final binding = bindings['$anilistId'];
+      final sourceName =
+          binding is Map ? (binding['sourceName'] as String? ?? '').trim() : '';
       final cloud = await _readMap(_cloudProgressKey);
-      cloud['$anilistId::$safeChapterUrl'] = <String, dynamic>{
-        ...next,
-        'anilistId': anilistId,
-        'chapterUrl': safeChapterUrl,
-      };
+      cloud[_portableProgressId(anilistId, sourceName, safeChapterUrl)] =
+          <String, dynamic>{
+            ...next,
+            'anilistId': anilistId,
+            'chapterUrl': safeChapterUrl,
+            'sourceName': sourceName,
+          };
       await _writeMap(_cloudProgressKey, cloud);
     }
   });
