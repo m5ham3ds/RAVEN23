@@ -22,6 +22,8 @@ class AccountStateLocalStore {
     'subtitle_foreground': 'subtitle_foreground_color',
     'subtitle_background': 'subtitle_background_color',
     'custom_app_color': 'appCustomColor',
+    'app_color_index': 'appColorIndex',
+    'video_resolution': 'video_quality',
     'preferred_audio_language': 'preferred_vidking_audio_language_v1',
   };
 

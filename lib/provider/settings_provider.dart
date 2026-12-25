@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../functions/subtitle_style.dart';
+import '../data/sync/library_scope.dart';
 import '../models/app_mode.dart';
 import '../models/default_home.dart';
 import '../preferences/setting_preferences.dart';
@@ -108,6 +109,66 @@ class SettingsProvider with ChangeNotifier {
   /// Prevent persisted values loaded at startup from being reported as user
   /// changes. Call once all settings have been hydrated.
   void completeHydration() => _isHydrating = false;
+
+  /// Reloads only portable preferences for the active account. Values are
+  /// assigned directly so a cloud restore does not echo back as a new edit.
+  Future<void> reloadAccountScopedValues({String? expectedOwner}) async {
+    final owner = LibraryScope.owner;
+    if (expectedOwner != null && expectedOwner != owner) return;
+
+    final values = await Future.wait<Object?>(<Future<Object?>>[
+      _settingsPreferences.getAppLang(),
+      _settingsPreferences.getAdultMode(),
+      _settingsPreferences.getCountryName(),
+      _settingsPreferences.getImageQuality(),
+      _settingsPreferences.getMaterial3Mode(),
+      _settingsPreferences.getThemeMode(),
+      _settingsPreferences.getSubLanguage(),
+      _settingsPreferences.getSubtitleMode(),
+      _settingsPreferences.getSubtitleStyle(),
+      _settingsPreferences.subtitleFont(),
+      _settingsPreferences.subtitleForeground(),
+      _settingsPreferences.subtitleBackground(),
+      _settingsPreferences.getAppCustomColor(),
+      _settingsPreferences.getAppColorIndex(),
+      _settingsPreferences.getDefaultVideoQuality(),
+      _settingsPreferences.getPreferredVidkingAudioLanguage(),
+    ]);
+
+    if (LibraryScope.owner != owner ||
+        (expectedOwner != null && expectedOwner != owner)) {
+      return;
+    }
+
+    _appLanguage = values[0] as String;
+    _isAdult = values[1] as bool;
+    _defaultCountry = values[2] as String;
+    _imageQuality = values[3] as String;
+    _isMaterial3Enabled = values[4] as bool;
+    _appTheme = values[5] as String;
+    _defaultSubtitleLanguage = values[6] as String;
+    _fetchSpecificLangSubs = values[7] as bool;
+    _subtitleTextStyle = normalizeSubtitleTextStyle(values[8] as String);
+    _subtitleFontSize = normalizeSubtitleFontSize(values[9] as int);
+    _subtitleForegroundColor = serializeSubtitleColor(
+      parseStoredSubtitleColor(
+        values[10] as String,
+        fallback: defaultSubtitleForegroundColor,
+      ),
+    );
+    _subtitleBackgroundColor = serializeSubtitleColor(
+      parseStoredSubtitleColor(
+        values[11] as String,
+        fallback: defaultSubtitleBackgroundColor,
+      ),
+    );
+    _customAppColor = values[12] as int? ?? 0;
+    _appColorIndex = values[13] as int;
+    _defaultVideoResolution = values[14] as int;
+    _preferredVidkingAudioLanguage =
+        (values[15] as String).trim().toLowerCase();
+    notifyListeners();
+  }
 
   void _trackSetting(String name, Object value) {
     if (!_isHydrating && _analytics?.isInitialized == true) {

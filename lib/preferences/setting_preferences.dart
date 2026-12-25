@@ -157,12 +157,13 @@ class SettingsPreferences {
   }
 
   static const DEFAULT_VIDEO_QUALITY = 'video_quality';
-  setDefaultVideoQuality(int videoQuality) async {
-    sharedPrefsSingleton.setInt(DEFAULT_VIDEO_QUALITY, videoQuality);
+  Future<void> setDefaultVideoQuality(int videoQuality) async {
+    await _saveAccountInt(DEFAULT_VIDEO_QUALITY, videoQuality);
   }
 
   Future<int> getDefaultVideoQuality() async {
-    return sharedPrefsSingleton.getInt(DEFAULT_VIDEO_QUALITY) ?? 0;
+    final key = await _accountKey(DEFAULT_VIDEO_QUALITY);
+    return sharedPrefsSingleton.getInt(key) ?? 0;
   }
 
   /// Independent VidKing Direct audio preference. An empty value means Auto.
@@ -310,12 +311,13 @@ class SettingsPreferences {
 
   static const APP_COLOR_INDEX = 'appColorIndex';
 
-  setAppColorIndex(int index) async {
-    sharedPrefsSingleton.setInt(APP_COLOR_INDEX, index);
+  Future<void> setAppColorIndex(int index) async {
+    await _saveAccountInt(APP_COLOR_INDEX, index);
   }
 
   Future<int> getAppColorIndex() async {
-    return sharedPrefsSingleton.getInt(APP_COLOR_INDEX) ?? -1;
+    final key = await _accountKey(APP_COLOR_INDEX);
+    return sharedPrefsSingleton.getInt(key) ?? -1;
   }
 
   static const APP_CUSTOM_COLOR = 'appCustomColor';
@@ -391,13 +393,13 @@ class SettingsPreferences {
 
   static const SUBTITLE_TEXT_STYLE = 'subtitle_text_style';
 
-  setSubtitleStyle(String value) {
-    sharedPrefsSingleton.setString(SUBTITLE_TEXT_STYLE, value);
+  Future<void> setSubtitleStyle(String value) async {
+    await _saveAccountString(SUBTITLE_TEXT_STYLE, value);
   }
 
   Future<String> getSubtitleStyle() async {
-    return sharedPrefsSingleton.getString(SUBTITLE_TEXT_STYLE) ??
-        defaultSubtitleTextStyle;
+    final key = await _accountKey(SUBTITLE_TEXT_STYLE);
+    return sharedPrefsSingleton.getString(key) ?? defaultSubtitleTextStyle;
   }
 
   static const ENABLE_NEXT_EPISODE_BUTTON = 'enable_next_episode_button';

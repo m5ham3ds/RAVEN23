@@ -107,6 +107,7 @@ Future<AppInjector> buildInjector({
   CacheStore? responseCacheStore,
   GoogleIdentityClient? googleIdentity,
   Future<void> Function(String)? deleteLocalData,
+  Future<void> Function(String owner)? onAccountStateSynchronized,
 }) async {
   if (publicDio != null && identical(publicDio, laravelDio)) {
     throw ArgumentError(
@@ -162,7 +163,13 @@ Future<AppInjector> buildInjector({
       onAuthenticatedOwnerReady: syncEnabled ? (owner) {
         if (sync.canSync && sync.authenticatedOwner() == owner) {
           unawaited(sync.syncAll().then<void>(
-            (_) {},
+            (_) async {
+              if (sync.canSync &&
+                  sync.authenticatedOwner() == owner &&
+                  LibraryScope.owner == owner) {
+                await onAccountStateSynchronized?.call(owner);
+              }
+            },
             onError: (Object _, StackTrace __) {},
           ));
         }

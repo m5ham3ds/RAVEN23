@@ -4,6 +4,7 @@ import 'presentation/notifications/in_app_message_controller.dart';
 import 'presentation/notifications/notification_controller.dart';
 import 'services/in_app_messaging_service.dart';
 import 'data/sync/sync_runtime.dart';
+import 'data/sync/library_scope.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'data/ads/ad_events_controller.dart';
 import 'services/hosted_ads_repository.dart';
@@ -187,6 +188,8 @@ void main() async {
   HttpOverrides.global = httpOverrides;
   final injector = await buildInjector(
     environment: environment,
+    onAccountStateSynchronized: (owner) =>
+        settingsProvider.reloadAccountScopedValues(expectedOwner: owner),
     deleteLocalData: (owner) async {
       await LocalAccountData.delete(owner);
       await bookmarkProvider.fetchBookmarks();
@@ -256,6 +259,12 @@ void main() async {
       bookmarkProvider.resetForOwner();
       playlistProvider.resetForOwner();
       recentProvider.resetForOwner();
+      final owner = injector.session.ownerId.value ?? 'guest';
+      unawaited(
+        settingsProvider
+            .reloadAccountScopedValues(expectedOwner: owner)
+            .catchError((Object _) {}),
+      );
       unawaited(bookmarkProvider.fetchBookmarks());
       unawaited(playlistProvider.load());
       unawaited(recentProvider.fetchMovies());
@@ -283,6 +292,9 @@ void main() async {
       : null;
   {
     await injector.session.restore();
+    await settingsProvider.reloadAccountScopedValues(
+      expectedOwner: LibraryScope.owner,
+    );
     // Costs one round trip on the first launch after upgrading from 4.2.x,
     // which keeps those users out of the sign-in screen. A slow network lets
     // the app start while the exchange finishes in the background.
@@ -304,7 +316,21 @@ void main() async {
       await bookmarkProvider.fetchBookmarks();
       await recentProvider.fetchMovies();
       await recentProvider.fetchEpisodes();
-      unawaited(injector.syncCoordinator.syncAll());
+      final startupOwner = injector.session.ownerId.value;
+      unawaited(
+        injector.syncCoordinator.syncAll().then<void>(
+          (_) async {
+            if (startupOwner != null &&
+                injector.session.ownerId.value == startupOwner &&
+                LibraryScope.owner == startupOwner) {
+              await settingsProvider.reloadAccountScopedValues(
+                expectedOwner: startupOwner,
+              );
+            }
+          },
+          onError: (Object _, StackTrace __) {},
+        ),
+      );
     }
     // Read after the owner is known, so the first frame shows this account's.
     await playlistProvider.load();
