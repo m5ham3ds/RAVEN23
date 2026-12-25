@@ -487,11 +487,12 @@ void main() {
         engines: SourceEngineRegistry(engines: <SourceEngine>[engine]),
         priorityManager: priorityManager,
       );
+      final catalog = <SourceManifest>[
+        _source('catalog-a'),
+        _source('catalog-b'),
+      ];
       await service.configureRecommendedSources(
-        _snapshot(<SourceManifest>[
-          _source('catalog-a'),
-          _source('catalog-b'),
-        ]),
+        _snapshot(catalog, catalog: catalog),
       );
 
       expect(
@@ -652,12 +653,15 @@ SourceManifest _source(
   ),
 );
 
-SourceRepositorySyncResult _snapshot(List<SourceManifest> sources) =>
-    SourceRepositorySyncResult(
-      repositories: const <SourceRepositoryManifest>[],
-      sources: sources,
-      errors: const <String, String>{},
-    );
+SourceRepositorySyncResult _snapshot(
+  List<SourceManifest> sources, {
+  List<SourceManifest>? catalog,
+}) => SourceRepositorySyncResult(
+  repositories: const <SourceRepositoryManifest>[],
+  sources: sources,
+  catalog: catalog ?? const <SourceManifest>[],
+  errors: const <String, String>{},
+);
 
 UnifiedSourceResult _playable(String id) =>
     UnifiedSourceResult(streams: <UnifiedStreamOption>[_stream(id)]);
