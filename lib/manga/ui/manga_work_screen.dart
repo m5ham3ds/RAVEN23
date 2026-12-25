@@ -288,10 +288,12 @@ class _MangaWorkScreenState extends State<MangaWorkScreen>
         _store.readingStatusFor(_title.id),
         _store.lastGoodMangaSourceId(),
         _store.workPreferencesFor(_title.id),
+        _store.portableBindingHintFor(_title.id),
       ]);
       final binding = results[0] as MangaSourceBinding?;
       final lastGoodSourceId = results[3] as int?;
       final workPreferences = results[4] as MangaWorkPreferences;
+      final portableBindingHint = results[5] as Map<String, dynamic>?;
       if (!mounted) return;
       setState(() {
         _binding = binding;
@@ -310,7 +312,11 @@ class _MangaWorkScreenState extends State<MangaWorkScreen>
         await _loadInstalledSources(reload: true);
         if (mounted) await _loadBoundWork(binding);
       } else {
-        await _autoResolveInstalledSource(lastGoodSourceId: lastGoodSourceId);
+        await _autoResolveInstalledSource(
+          lastGoodSourceId: lastGoodSourceId,
+          preferredSourceName:
+              portableBindingHint?['sourceName'] as String?,
+        );
       }
     } catch (error) {
       if (mounted) setState(() => _boundError = error.toString());
@@ -613,6 +619,7 @@ class _MangaWorkScreenState extends State<MangaWorkScreen>
 
   Future<void> _autoResolveInstalledSource({
     int? lastGoodSourceId,
+    String? preferredSourceName,
     bool forceSweep = false,
   }) async {
     final request = ++_sourceRequest;
@@ -652,6 +659,16 @@ class _MangaWorkScreenState extends State<MangaWorkScreen>
       // every installed source until an exact match for one of AniList's title
       // aliases is found. A per-work binding remains authoritative and bypasses
       // this sweep entirely in _initialize.
+      final portableSourceName =
+          preferredSourceName?.trim().toLowerCase() ?? '';
+      final cloudPreferred = portableSourceName.isEmpty
+          ? <MihonSourceInfo>[]
+          : installed
+              .where(
+                (source) =>
+                    source.name.trim().toLowerCase() == portableSourceName,
+              )
+              .toList(growable: false);
       MihonSourceInfo? remembered;
       if (lastGoodSourceId != null) {
         for (final source in installed) {
@@ -661,9 +678,16 @@ class _MangaWorkScreenState extends State<MangaWorkScreen>
           }
         }
       }
+      final preferredIds = <int>{for (final source in cloudPreferred) source.id};
       final candidates = <MihonSourceInfo>[
-        if (remembered != null) remembered,
-        ...installed.where((source) => source.id != remembered?.id),
+        ...cloudPreferred,
+        if (remembered != null && !preferredIds.contains(remembered.id))
+          remembered,
+        ...installed.where(
+          (source) =>
+              !preferredIds.contains(source.id) &&
+              source.id != remembered?.id,
+        ),
       ];
       final suggestions = <_MangaSourceMatch>[];
       if (mounted && request == _sourceRequest) {

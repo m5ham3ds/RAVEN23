@@ -474,16 +474,44 @@ class MangaReadingStore {
     return binding;
   }
 
+  /// Portable cross-device binding hint. It deliberately contains no Mihon
+  /// numeric source ID; the receiving installation resolves the name against
+  /// its own installed-source catalogue and still requires an exact title hit.
+  Future<Map<String, dynamic>?> portableBindingHintFor(int anilistId) async {
+    final values = await _readMap(_cloudBindingsKey);
+    final raw = values['$anilistId'];
+    if (raw is! Map) return null;
+    final hint = Map<String, dynamic>.from(raw);
+    final sourceName = (hint['sourceName'] as String? ?? '').trim();
+    final mangaUrl = (hint['mangaUrl'] as String? ?? '').trim();
+    if (sourceName.isEmpty || mangaUrl.isEmpty) return null;
+    return Map<String, dynamic>.unmodifiable(hint);
+  }
+
   Future<void> saveBinding(MangaSourceBinding binding) => _serialized(() async {
     final values = await _readMap(_bindingsKey);
     values['${binding.anilistId}'] = binding.toJson();
     await _writeMap(_bindingsKey, values);
+
+    final cloud = await _readMap(_cloudBindingsKey);
+    cloud['${binding.anilistId}'] = <String, dynamic>{
+      'sourceName': binding.sourceName.trim(),
+      'mangaTitle': binding.mangaTitle.trim(),
+      'mangaUrl': _portableUrl(binding.mangaUrl),
+      'thumbnailUrl': _portableUrl(binding.thumbnailUrl ?? ''),
+      'updatedAtUtc': binding.updatedAt ?? _nowUtcMs(),
+    };
+    await _writeMap(_cloudBindingsKey, cloud);
   });
 
   Future<void> removeBinding(int anilistId) => _serialized(() async {
     final values = await _readMap(_bindingsKey);
     values.remove('$anilistId');
     await _writeMap(_bindingsKey, values);
+
+    final cloud = await _readMap(_cloudBindingsKey);
+    cloud.remove('$anilistId');
+    await _writeMap(_cloudBindingsKey, cloud);
   });
 
   /// Last successfully used manga source. New unbound works try it first,
@@ -658,12 +686,18 @@ class MangaReadingStore {
 
     final safeChapterUrl = _portableUrl(chapterUrl);
     if (safeChapterUrl.isNotEmpty) {
+      final bindings = await _readMap(_bindingsKey);
+      final binding = bindings['$anilistId'];
+      final sourceName =
+          binding is Map ? (binding['sourceName'] as String? ?? '').trim() : '';
       final cloud = await _readMap(_cloudProgressKey);
-      cloud['$anilistId::$safeChapterUrl'] = <String, dynamic>{
-        ...next,
-        'anilistId': anilistId,
-        'chapterUrl': safeChapterUrl,
-      };
+      cloud[_portableProgressId(anilistId, sourceName, safeChapterUrl)] =
+          <String, dynamic>{
+            ...next,
+            'anilistId': anilistId,
+            'chapterUrl': safeChapterUrl,
+            'sourceName': sourceName,
+          };
       await _writeMap(_cloudProgressKey, cloud);
     }
   });

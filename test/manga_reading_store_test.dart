@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:raven23/data/sync/library_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:raven23/manga/ui/manga_reading_store.dart';
 
@@ -9,6 +10,8 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    LibraryScope.enabled = false;
+    LibraryScope.activate('guest');
     store = MangaReadingStore.instance;
   });
 
@@ -28,6 +31,81 @@ void main() {
       expect(restored?.mangaUrl, binding.mangaUrl);
       expect(restored?.mangaTitle, 'Solo Leveling');
     });
+
+    test(
+      'stores a portable source hint without copying the local Mihon ID',
+      () async {
+        LibraryScope.enabled = true;
+        LibraryScope.activate('user:42');
+        await store.saveBinding(
+          const MangaSourceBinding(
+            anilistId: 101,
+            sourceId: 9001,
+            sourceName: 'Example Manga',
+            mangaUrl: 'https://source.example/title/solo-leveling?token=private',
+            mangaTitle: 'Solo Leveling',
+          ),
+        );
+
+        final preferences = await SharedPreferences.getInstance();
+        await preferences.remove('raven.manga.source_bindings.v1');
+
+        expect(await store.bindingFor(101), isNull);
+        final hint = await store.portableBindingHintFor(101);
+        expect(hint?['sourceName'], 'Example Manga');
+        expect(hint?['mangaTitle'], 'Solo Leveling');
+        expect(hint?['mangaUrl'], 'https://source.example/title/solo-leveling');
+        expect(hint, isNot(contains('sourceId')));
+
+        LibraryScope.activate('user:77');
+        await store.applyAccountState(<String, dynamic>{
+          'schema_version': 1,
+          'bindings': <String, dynamic>{
+            '101': <String, dynamic>{
+              'sourceName': 'Manga Provider',
+              'mangaTitle': 'Solo Leveling',
+              'mangaUrl': '/series/solo-leveling',
+              'thumbnailUrl': '/cover.jpg',
+              'updatedAtUtc': 1766620801000,
+            },
+          },
+        });
+        final otherOwnerHint = await store.portableBindingHintFor(101);
+        expect(otherOwnerHint?['sourceName'], 'Manga Provider');
+        expect(otherOwnerHint, isNot(contains('sourceId')));
+      },
+    );
+
+    test(
+      'marking read writes the same portable progress key as page progress',
+      () async {
+        await store.saveBinding(
+          const MangaSourceBinding(
+            anilistId: 101,
+            sourceId: 9001,
+            sourceName: 'Example Manga',
+            mangaUrl: '/title/solo-leveling',
+            mangaTitle: 'Solo Leveling',
+          ),
+        );
+        await store.setRead(
+          anilistId: 101,
+          sourceId: 9001,
+          chapterUrl: '/chapter/1',
+          isRead: true,
+        );
+
+        final snapshot = await store.exportAccountState();
+        final progress = Map<String, dynamic>.from(snapshot['progress'] as Map);
+        expect(progress, contains('101::Example%20Manga::/chapter/1'));
+        expect(progress, isNot(contains('101::/chapter/1')));
+        final chapter = Map<String, dynamic>.from(
+          progress['101::Example%20Manga::/chapter/1'] as Map,
+        );
+        expect(chapter['sourceName'], 'Example Manga');
+        expect(chapter['isRead'], isTrue);
+      },
+    );
 
     test('scopes chapter progress by work, source and chapter URL', () async {
       await store.saveProgress(
