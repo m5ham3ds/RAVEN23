@@ -405,9 +405,35 @@ void main() {
         artifactStore: SourceRepositoryArtifactStore(rootDirectory: root),
       );
 
+      // Verify the persisted artifact in a fresh store instance before testing
+      // the manager's disk-cache bootstrap path.
+      expect(await playbackManager.repositoryUrls(), contains(repositoryUrl));
+      final reopenedArtifactStore = SourceRepositoryArtifactStore(
+        rootDirectory: root,
+      );
+      final diskRevisions =
+          await reopenedArtifactStore.revisions(repositoryUrl);
+      expect(diskRevisions, isNotEmpty);
+      final verifiedRevision = await reopenedArtifactStore.loadRevision(
+        repositoryUrl,
+        diskRevisions.first.id,
+      );
+      expect(
+        verifiedRevision?.manifest.extensions.map((source) => source.id),
+        contains('cached-playback-source'),
+      );
+      expect(
+        verifiedRevision?.manifest.extensions.single.installedByDefault,
+        isTrue,
+      );
+
       final playback = await playbackManager
           .sync(cacheFirst: true)
           .timeout(const Duration(seconds: 5));
+      expect(
+        playback.catalog.map((source) => source.id),
+        contains('cached-playback-source'),
+      );
       expect(
         playback.sources.map((source) => source.id),
         contains('cached-playback-source'),
