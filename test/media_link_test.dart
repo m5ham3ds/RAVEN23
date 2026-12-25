@@ -339,6 +339,9 @@ void main() {
       );
       expect(MediaLink.parse('https://raven23-backend.onrender.com/share/m/nope'), isNull);
       expect(MediaLink.parse('https://raven23-backend.onrender.com/share/t/1396.4.5.6'), isNull);
+      expect(MediaLink.parse('https://raven23-backend.onrender.com/share/t/1234567890123'), isNull);
+      expect(MediaLink.parse('https://raven23-backend.onrender.com/share/t/1396.1000'), isNull);
+      expect(MediaLink.parse('https://raven23-backend.onrender.com/share/t/1396.4.10000'), isNull);
       expect(MediaLink.parse('https://raven23-backend.onrender.com.evil.test/share/m/550'), isNull);
       expect(MediaLink.parse('https://api.raven23-backend.onrender.com/share/m/550'), isNull);
     });
