@@ -155,8 +155,18 @@ class SyncRuntime {
     _uploadOwner = owner;
     _lastAttemptAtUtc = now;
     unawaited(active.uploadPendingLocalOnly().then<void>(
-      (_) {},
-      onError: (Object _, StackTrace __) {},
+      (success) {
+        if (!success) {
+          // Start the retry window after the failed request has completed,
+          // even when the upload itself took longer than 15 minutes.
+          _lastAttemptAtUtc = active.clock.nowUtcMs();
+        } else {
+          _lastAttemptAtUtc = null;
+        }
+      },
+      onError: (Object _, StackTrace __) {
+        _lastAttemptAtUtc = active.clock.nowUtcMs();
+      },
     ).whenComplete(() {
       if (_uploadOwner == owner) {
         _uploadInFlight = false;
