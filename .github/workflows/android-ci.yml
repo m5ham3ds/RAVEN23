@@ -318,6 +318,7 @@ jobs:
             test/data/device_repository_test.dart
             test/presentation/signed_in_devices_screen_test.dart
             test/data/laravel_sync_coordinator_test.dart
+            test/data/sync_service_binding_test.dart
             test/data/recent_sync_engine_test.dart
             test/data/bookmark_sync_engine_test.dart
             test/data/wellness_repository_test.dart

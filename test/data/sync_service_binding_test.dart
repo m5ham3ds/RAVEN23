@@ -56,6 +56,13 @@ void main() {
     LibraryScope.activate(null);
   });
 
+  test('signed-out and guest sessions do not start foreground cloud polling',
+      () async {
+    expect(SyncRuntime.isForegroundPolling, isFalse);
+    SyncRuntime.sessionChanged();
+    expect(SyncRuntime.isForegroundPolling, isFalse);
+  });
+
   test('guests keep local libraries without initializing a Firebase account',
       () async {
     expect(bookmarks.canSync, isFalse);

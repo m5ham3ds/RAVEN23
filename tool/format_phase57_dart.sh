@@ -68,6 +68,11 @@ files=(
   lib/video_providers/unified/unified_source_service.dart
   lib/tv/screens/tv_settings_screen.dart
   lib/raven23_main.dart
+  lib/main.dart
+  lib/screens/user/user_state.dart
+  lib/presentation/session/session_gate.dart
+  lib/video_providers/source_catalog_bootstrap_runtime.dart
+  lib/data/sync/sync_runtime.dart
   lib/services/app_network_state.dart
   lib/services/playback_stream_cache.dart
   lib/services/minimum_loading_visibility.dart
@@ -197,6 +202,8 @@ files=(
   lib/data/sync/local_library.dart
   lib/data/sync/device_snapshot_manifest.dart
   test/data/laravel_sync_coordinator_test.dart
+  test/data/sync_service_binding_test.dart
+  test/video_providers/source_catalog_bootstrap_runtime_test.dart
   lib/controllers/bookmark_database_controller.dart
   lib/controllers/wellness_database_controller.dart
   lib/data/playlists/playlist_store.dart

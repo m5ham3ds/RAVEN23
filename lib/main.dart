@@ -258,6 +258,7 @@ void main() async {
     await RecentlyWatchedSyncService.instance.init();
     wellnessProvider.syncService.bind();
     injector.session.ownerId.addListener(() {
+      SyncRuntime.sessionChanged();
       bookmarkProvider.resetForOwner();
       playlistProvider.resetForOwner();
       recentProvider.resetForOwner();

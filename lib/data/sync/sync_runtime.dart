@@ -6,7 +6,7 @@ import 'laravel_sync_coordinator.dart';
 import 'library_scope.dart';
 
 /// Compatibility seam for existing providers and player lifecycle callbacks.
-/// Sync is resumed automatically whenever the signed-in app is active.
+/// Cloud sync is polled only while a verified user account owns this session.
 class SyncRuntime {
   static LaravelSyncCoordinator? coordinator;
   static AppLifecycleListener? _lifecycleListener;
@@ -17,8 +17,17 @@ class SyncRuntime {
 
   static bool get enabled => _enabled && LibraryScope.enabled;
 
+  @visibleForTesting
+  static bool get isForegroundPolling => _foregroundPoll != null;
+
   static void accountStateChanged() {
     if (enabled) coordinator?.accountState.changed();
+  }
+
+  /// Re-evaluates the authenticated owner after login, logout, or account
+  /// replacement. Guest and signed-out sessions keep their data local.
+  static void sessionChanged() {
+    _startForegroundPolling();
   }
 
   static void configure(
@@ -60,6 +69,18 @@ class SyncRuntime {
 
   static void _startForegroundPolling() {
     _foregroundPoll?.cancel();
+    _foregroundPoll = null;
+
+    final active = coordinator;
+    final lifecycleState = WidgetsBinding.instance.lifecycleState;
+    if (!enabled ||
+        active == null ||
+        !active.canSync ||
+        (lifecycleState != null &&
+            lifecycleState != AppLifecycleState.resumed)) {
+      return;
+    }
+
     _runAutomaticSync();
     _foregroundPoll = Timer.periodic(_pollInterval, (_) {
       _runAutomaticSync();

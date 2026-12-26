@@ -453,11 +453,6 @@ class _Raven23AppState extends State<Raven23App>
                                       appDependencyProvider
                                           .shouldShowOccasionalEffects,
                                 ),
-                                SourceCatalogSyncBanner(
-                                  television:
-                                      devicePresentation ==
-                                      DevicePresentation.television,
-                                ),
                               ],
                             ),
                           ),

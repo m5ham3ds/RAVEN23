@@ -2,12 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../mobile/widgets/home_header.dart';
-
 enum SourceCatalogSyncPhase { idle, syncing, success }
 
 /// Coordinates the first complete source-catalog load before playback or
-/// download can start, and keeps retrying while the app is foregrounded.
+/// download can start. It remains dormant until a person chooses an account
+/// or explicitly enters guest browsing.
 class SourceCatalogBootstrapRuntime extends ChangeNotifier {
   SourceCatalogBootstrapRuntime({
     this.retryDelay = const Duration(seconds: 15),
@@ -30,42 +29,91 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
   bool _ready = false;
   bool _started = false;
   bool _visible = false;
+  bool _browsingEnabled = false;
+  int _sessionGeneration = 0;
   String? _lastError;
 
   SourceCatalogSyncPhase get phase => _phase;
   bool get isReady => _ready;
   bool get isConfigured => _synchronize != null;
   bool get isVisible => _visible;
+  bool get isBrowsingEnabled => _browsingEnabled;
   String? get lastError => _lastError;
 
-  /// Installs the app-specific startup handshake after session restoration.
+  /// Installs the app-specific startup handshake without starting network work.
+  /// [setBrowsingEnabled] is the only way to activate it.
   void configure(Future<void> Function() synchronize) {
+    _sessionGeneration++;
     _retryTimer?.cancel();
+    _retryTimer = null;
     _hideTimer?.cancel();
+    _hideTimer = null;
+    final previousCompleter = _readyCompleter;
+    if (previousCompleter != null && !previousCompleter.isCompleted) {
+      previousCompleter.complete();
+    }
     _synchronize = synchronize;
     _readyCompleter = Completer<void>();
-    _inFlight = null;
-    _phase = SourceCatalogSyncPhase.syncing;
+    _phase = SourceCatalogSyncPhase.idle;
     _ready = false;
     _started = false;
-    _visible = true;
+    _visible = false;
+    _browsingEnabled = false;
     _lastError = null;
     notifyListeners();
   }
 
+  /// A signed-in account or an explicitly browsing guest may initialize the
+  /// shared catalog. Returning to the sign-in gate hides the status and stops
+  /// all scheduled retries until browsing is enabled again.
+  Future<void> setBrowsingEnabled(bool enabled) async {
+    if (_browsingEnabled == enabled) return;
+
+    _browsingEnabled = enabled;
+    _sessionGeneration++;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _hideTimer?.cancel();
+    _hideTimer = null;
+
+    if (!enabled) {
+      _started = false;
+      _phase = SourceCatalogSyncPhase.idle;
+      _visible = false;
+      _lastError = null;
+      final completer = _readyCompleter;
+      if (completer != null && !completer.isCompleted) {
+        completer.complete();
+      }
+      notifyListeners();
+      return;
+    }
+
+    if (_readyCompleter?.isCompleted ?? false) {
+      _readyCompleter = Completer<void>();
+    }
+    if (_ready) {
+      _phase = SourceCatalogSyncPhase.idle;
+      _visible = false;
+      _lastError = null;
+      notifyListeners();
+      return;
+    }
+    await _attempt();
+  }
+
   Future<void> start() => _attempt();
 
-  /// Connectivity events call this immediately when a network interface
-  /// returns; the request itself still decides whether Internet is reachable.
+  /// Connectivity events are retry hints, but may not bypass the session gate.
   Future<void> onNetworkAvailable() => _attempt();
 
-  /// A failed startup handshake is retried again when the app resumes.
+  /// Resume retries only while the user is inside the browsing experience.
   Future<void> onResume() => _attempt();
 
   /// Optional wait seam for callers that must wait instead of rejecting an
   /// action while the source catalogue is still being initialized.
   Future<void> waitUntilReady() async {
-    if (_ready || _synchronize == null) return;
+    if (_ready || !_browsingEnabled || _synchronize == null) return;
     if (!_started) unawaited(_attempt());
     final completer = _readyCompleter;
     if (completer == null) return;
@@ -74,10 +122,13 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
 
   Future<void> _attempt() {
     final synchronize = _synchronize;
-    if (_ready || synchronize == null) return Future<void>.value();
+    if (!_browsingEnabled || _ready || synchronize == null) {
+      return Future<void>.value();
+    }
     final active = _inFlight;
     if (active != null) return active;
 
+    final sessionGeneration = _sessionGeneration;
     _started = true;
     _retryTimer?.cancel();
     _retryTimer = null;
@@ -95,6 +146,9 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
     unawaited(() async {
       try {
         await synchronize();
+        if (!_browsingEnabled || sessionGeneration != _sessionGeneration) {
+          return;
+        }
         _ready = true;
         _phase = SourceCatalogSyncPhase.success;
         _visible = true;
@@ -105,20 +159,38 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
         }
         notifyListeners();
         _hideTimer = Timer(successVisibleDuration, () {
+          if (!_browsingEnabled ||
+              sessionGeneration != _sessionGeneration) {
+            return;
+          }
           _visible = false;
           _phase = SourceCatalogSyncPhase.idle;
           notifyListeners();
         });
       } catch (error) {
+        if (!_browsingEnabled || sessionGeneration != _sessionGeneration) {
+          return;
+        }
         _lastError = error.toString();
         _phase = SourceCatalogSyncPhase.syncing;
         _visible = true;
         notifyListeners();
         _retryTimer = Timer(retryDelay, () {
+          _retryTimer = null;
           unawaited(_attempt());
         });
       } finally {
-        if (identical(_inFlight, request)) _inFlight = null;
+        if (identical(_inFlight, request)) {
+          _inFlight = null;
+          // If the session changed while an old request was in flight and a
+          // new browsing session is already active, run a fresh handshake for
+          // that session rather than accepting stale completion.
+          if (_browsingEnabled &&
+              !_ready &&
+              sessionGeneration != _sessionGeneration) {
+            scheduleMicrotask(() => unawaited(_attempt()));
+          }
+        }
         if (!completed.isCompleted) completed.complete();
       }
     }());
@@ -128,88 +200,110 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
 
   @override
   void dispose() {
+    _sessionGeneration++;
     _retryTimer?.cancel();
     _hideTimer?.cancel();
+    final completer = _readyCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
     super.dispose();
   }
 }
 
-/// App-wide status strip. It is overlaid by the root MaterialApp so it remains
-/// visible on every page rather than being owned by Viewing Insights.
-class SourceCatalogSyncBanner extends StatelessWidget {
-  const SourceCatalogSyncBanner({
-    this.television = false,
+/// Presents source-catalog activity through ScaffoldMessenger rather than an
+/// absolute-position overlay. MaterialBanner reserves layout space and follows
+/// the active route without covering buttons, app bars, or navigation controls.
+class SourceCatalogSyncNotice extends StatefulWidget {
+  const SourceCatalogSyncNotice({
+    required this.child,
     super.key,
   });
 
-  final bool television;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final runtime = SourceCatalogBootstrapRuntime.instance;
-    return AnimatedBuilder(
-      animation: runtime,
-      builder: (context, _) {
-        if (!runtime.isVisible) return const SizedBox.shrink();
-        final complete = runtime.phase == SourceCatalogSyncPhase.success;
-        final color = complete ? Colors.green.shade700 : Colors.red.shade700;
-        final top = MediaQuery.of(context).padding.top +
-            (television ? 72.0 : HomeHeader.barHeight + 4.0);
+  State<SourceCatalogSyncNotice> createState() =>
+      _SourceCatalogSyncNoticeState();
+}
 
-        return Positioned(
-          top: top,
-          left: television ? 28 : 16,
-          right: television ? 28 : 16,
-          child: IgnorePointer(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              height: television ? 42 : 36,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: const <BoxShadow>[
-                  BoxShadow(
-                    color: Color(0x33000000),
-                    blurRadius: 12,
-                    offset: Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  if (complete)
-                    const Icon(
-                      Icons.check_circle_rounded,
-                      color: Colors.white,
-                      size: 18,
+class _SourceCatalogSyncNoticeState extends State<SourceCatalogSyncNotice> {
+  final SourceCatalogBootstrapRuntime _runtime =
+      SourceCatalogBootstrapRuntime.instance;
+  ScaffoldMessengerState? _messenger;
+  bool _bannerShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _runtime.addListener(_schedulePresentationUpdate);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.maybeOf(context);
+    _schedulePresentationUpdate();
+  }
+
+  void _schedulePresentationUpdate() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context) ?? _messenger;
+      if (messenger == null) return;
+      _messenger = messenger;
+
+      final shouldShow = _runtime.isBrowsingEnabled &&
+          _runtime.isVisible &&
+          _runtime.phase == SourceCatalogSyncPhase.syncing;
+      if (shouldShow && !_bannerShown) {
+        final theme = Theme.of(context);
+        messenger.showMaterialBanner(
+          MaterialBanner(
+            backgroundColor: theme.colorScheme.surfaceContainerLow,
+            surfaceTintColor: theme.colorScheme.surfaceTint,
+            dividerColor: theme.colorScheme.outlineVariant,
+            elevation: 1,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
+            leadingPadding: const EdgeInsetsDirectional.only(end: 12),
+            leading: SizedBox(
+              width: 18,
+              height: 18,
+              child: _runtime.lastError == null
+                  ? CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: theme.colorScheme.primary,
                     )
-                  else
-                    const SizedBox(
-                      width: 17,
-                      height: 17,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
+                  : Icon(
+                      Icons.cloud_sync_outlined,
+                      size: 19,
+                      color: theme.colorScheme.primary,
                     ),
-                  const SizedBox(width: 9),
-                  Text(
-                    complete ? 'اكتملت المزامنة' : 'جاري المزامنة',
-                    textDirection: TextDirection.rtl,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
             ),
+            content: Text(
+              _runtime.lastError == null
+                  ? 'جارٍ تحديث مصادر التشغيل'
+                  : 'تعذّر تحديث المصادر؛ ستتم إعادة المحاولة تلقائيًا',
+              style: theme.textTheme.bodyMedium,
+            ),
+            actions: const <Widget>[],
           ),
         );
-      },
-    );
+        _bannerShown = true;
+      } else if (!shouldShow && _bannerShown) {
+        messenger.hideCurrentMaterialBanner();
+        _bannerShown = false;
+      }
+    });
   }
+
+  @override
+  void dispose() {
+    _runtime.removeListener(_schedulePresentationUpdate);
+    if (_bannerShown) _messenger?.hideCurrentMaterialBanner();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
