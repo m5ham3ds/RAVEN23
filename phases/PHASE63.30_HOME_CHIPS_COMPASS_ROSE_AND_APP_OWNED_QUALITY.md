@@ -57,3 +57,12 @@ The existing formatter inventory already includes all modified Dart source and t
 ## Validation status
 
 Static source review and project packaging checks only. The editing environment has no Dart or Flutter executable, so `dart format`, `flutter analyze`, the focused Flutter tests and Android Release/APK build were not run here. No post-PHASE63.30 build success is claimed. Run the existing GitHub Actions gate and test on a real Android device before accepting this phase. In particular, verify that an adaptive VixSrc stream exposes each concrete rendition, that changing resolution switches to the chosen rendition without reverting to provider Auto, and that the download file's actual resolution matches the selected row.
+
+ 
+---
+
+## 2026-12-26 — PHASE72 supersedes cross-server startup Auto
+
+The earlier implementation allowed startup Auto to choose a concrete resolution from another provider when the active source exposed only one fixed quality. That behavior could reinitialize playback after the video had started. It is now superseded by [PHASE72](PHASE72_PLAYBACK_SOURCE_LOCK_AND_EXACT_RENDITION_SELECTION.md): startup Auto is restricted to the exact active provider/source key/URL and may only pin a native rendition of that stream. It cannot activate a different source. Manual source/quality choices cancel pending Auto work. The source recovery callback no longer performs automatic link/provider failover. HLS/DASH download selection is now an exact Media3 rendition override, not only a maximum-height ceiling.
+
+The catalogue, provider Auto filtering and bounded manifest-discovery behavior in this phase remain applicable. Validation and physical-device acceptance are tracked in PHASE72.
