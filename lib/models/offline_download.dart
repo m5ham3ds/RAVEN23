@@ -276,6 +276,7 @@ class OfflineDownloadRequest {
     this.subtitle,
     this.posterUrl,
     this.maxVideoHeight,
+    this.selectedVideoHeight,
     this.headers = const {},
     this.contentId,
     this.seasonNumber,
@@ -307,6 +308,8 @@ class OfflineDownloadRequest {
   final String quality;
   final String? posterUrl;
   final int? maxVideoHeight;
+  /// Exact video rendition requested by the quality picker; never a ceiling.
+  final int? selectedVideoHeight;
   final Map<String, String> headers;
   final int? contentId;
   final int? seasonNumber;
@@ -345,6 +348,7 @@ class OfflineDownloadRequest {
         'quality': quality,
         'posterUrl': posterUrl,
         'maxVideoHeight': maxVideoHeight,
+        'selectedVideoHeight': selectedVideoHeight,
         'headers': headers,
         'audioTrack': audioTrack?.selection,
         'audioTrackName': audioTrack?.name,
