@@ -597,6 +597,38 @@ void main() {
   );
 
   test(
+    'concrete HLS and DASH labels still require exact track selection',
+    () {
+      final links = <RegularVideoLinks>[
+        RegularVideoLinks(
+          url: 'https://jett.example/master.m3u8',
+          quality: '1080p',
+          server: 'Jett',
+          providerCode: 'jett',
+          isM3U8: true,
+        ),
+        RegularVideoLinks(
+          url: 'https://sova.example/movie.mp4',
+          quality: '1080p',
+          server: 'Sova',
+          providerCode: 'sova',
+        ),
+      ];
+      final entries = PlaybackQualityCatalog.collect(
+        linksByProvider: <String, List<RegularVideoLinks>>{
+          'jett': <RegularVideoLinks>[links.first],
+          'sova': <RegularVideoLinks>[links.last],
+        },
+        now: now,
+      );
+
+      expect(entries, hasLength(2));
+      expect(PlaybackQualityCatalog.requiresTrackPin(entries.first), isTrue);
+      expect(PlaybackQualityCatalog.requiresTrackPin(entries.last), isFalse);
+    },
+  );
+
+  test(
     'startup auto quality cannot borrow a higher resolution from another server',
     () {
       final activeLinks = <RegularVideoLinks>[
