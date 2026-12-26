@@ -1,3 +1,13 @@
+# PHASE72 — Playback source lock and exact rendition selection
+
+- Date: 26 December 2026
+- Status: implementation committed; CI and physical-device acceptance pending.
+- Report: [PHASE72_PLAYBACK_SOURCE_LOCK_AND_EXACT_RENDITION_SELECTION.md](PHASE72_PLAYBACK_SOURCE_LOCK_AND_EXACT_RENDITION_SELECTION.md)
+
+This phase restricts startup Auto to the active stream, blocks automatic source/provider failover, cancels pending Auto on manual changes, pins a concrete rendition after manual server changes, and enforces exact HLS/DASH download track selection rather than a maximum-height ceiling. It supersedes PHASE63.30's cross-server Auto source-switch behavior.
+
+---
+
 # PHASE71 — Verify persisted source manifests without typed-model drift
 
 - Date: 25 December 2026
