@@ -2190,6 +2190,29 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _stopAdaptiveStreamWithoutSelectableTracks({
+    required String expectedUrl,
+  }) async {
+    if (!mounted || _activeStreamUrl != expectedUrl) return;
+    try {
+      await _betterPlayerController.pause();
+    } catch (error) {
+      debugPrint('[PlaybackAdaptive][STOP_UNPINNABLE_FAILED] $error');
+    }
+    if (!mounted || _activeStreamUrl != expectedUrl) return;
+    debugPrint(
+      '[PlaybackAdaptive][STOPPED_UNPINNABLE_SOURCE] '
+      'provider=$_currentProviderCode sourceKey=$_activeStreamQualityKey',
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'This server does not expose selectable video qualities. Playback was paused to prevent automatic quality changes. Choose another server.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _pinAdaptiveQualityAfterManualSourceSwitch({
     required int? preferredHeight,
   }) async {
@@ -2272,15 +2295,9 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
       '[PlaybackAdaptive][MANUAL_SOURCE_SWITCH_NO_TRACKS] '
       'provider=$_currentProviderCode urlUnchanged=true',
     );
-    if (mounted && _activeStreamUrl == expectedUrl) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'This server did not expose selectable video qualities. Choose another server or quality.',
-          ),
-        ),
-      );
-    }
+    await _stopAdaptiveStreamWithoutSelectableTracks(
+      expectedUrl: expectedUrl,
+    );
   }
 
   RegularVideoLinks? _activeRawVideoLink() {
@@ -2298,10 +2315,16 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
   bool _activeSourceIsAdaptiveMaster() {
     final key = _activeStreamQualityKey;
     final format = key == null ? null : _activeVideoFormats?[key];
+    final link = _activeRawVideoLink();
+    final quality = link?.quality?.trim().toLowerCase() ?? '';
+    final autoLabel =
+        quality.startsWith('auto') ||
+        quality.startsWith('adaptive') ||
+        quality.startsWith('master');
     if (format == BetterPlayerVideoFormat.hls ||
         format == BetterPlayerVideoFormat.dash) {
-      final link = _activeRawVideoLink();
-      return link?.isAdaptive == true ||
+      return autoLabel ||
+          link?.isAdaptive == true ||
           (link?.availableHeights.length ?? 0) > 1 ||
           _betterPlayerController.betterPlayerAsmsTracks
                   .map((track) => track.height)
@@ -2310,8 +2333,9 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
                   .length >
               1;
     }
-    final link = _activeRawVideoLink();
-    return link?.isAdaptive == true || (link?.availableHeights.length ?? 0) > 1;
+    return autoLabel ||
+        link?.isAdaptive == true ||
+        (link?.availableHeights.length ?? 0) > 1;
   }
 
   List<QualityCatalogEntry> _appAutomaticQualityEntries() =>
@@ -2391,7 +2415,9 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
 
     if (heights.length < 2 &&
         activeAdaptiveMaster &&
-        (adaptiveScanRunning || activeCatalogHeights.length > 1) &&
+        (tracks.isEmpty ||
+            adaptiveScanRunning ||
+            activeCatalogHeights.length > 1) &&
         now.difference(queuedAt) < const Duration(seconds: 18)) {
       // Wait only for the active stream's own adaptive tracks. Catalogue
       // entries from other providers are never candidates for startup Auto.
@@ -2421,6 +2447,16 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
                 : 'no_native_tracks_exposed'
             : 'fixed_active_source',
       );
+      if (activeAdaptiveMaster && tracks.isEmpty) {
+        final expectedUrl = _activeStreamUrl;
+        if (expectedUrl != null && expectedUrl.isNotEmpty) {
+          unawaited(
+            _stopAdaptiveStreamWithoutSelectableTracks(
+              expectedUrl: expectedUrl,
+            ),
+          );
+        }
+      }
       return;
     }
 
