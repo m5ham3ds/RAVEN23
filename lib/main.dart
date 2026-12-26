@@ -258,7 +258,8 @@ void main() async {
     await RecentlyWatchedSyncService.instance.init();
     wellnessProvider.syncService.bind();
     injector.session.ownerId.addListener(() {
-      SyncRuntime.sessionChanged();
+      // The new identity is published before guest/Firebase transfer finishes.
+      // The upload scheduler is triggered by the post-transfer callback below.
       bookmarkProvider.resetForOwner();
       playlistProvider.resetForOwner();
       recentProvider.resetForOwner();
@@ -285,6 +286,9 @@ void main() async {
             if (!moved) {
               throw StateError('Local Firebase owner transfer is not yet synchronized.');
             }
+            // The one-off owner transfer is complete; now schedule the
+            // destination account's upload-only work.
+            SyncRuntime.sessionChanged();
             await bookmarkProvider.fetchBookmarks();
             await recentProvider.fetchMovies();
             await recentProvider.fetchEpisodes();
@@ -320,9 +324,9 @@ void main() async {
       await recentProvider.fetchMovies();
       await recentProvider.fetchEpisodes();
     }
-    // Run source-catalog readiness and signed-in account reconciliation in
-    // parallel. Guest sessions still initialize all source priority lanes.
-    String? startupAccountSyncedOwner;
+    // Run source-catalog readiness and account upload scheduling in parallel.
+    // This startup hook never downloads account snapshots or hydrates them.
+    String? startupAccountScheduledOwner;
     SourceCatalogBootstrapRuntime.instance.configure(() async {
       final sourceSync = ProviderLoader.initializeSourceCatalog();
       final accountSync = () async {
@@ -332,16 +336,11 @@ void main() async {
             !injector.syncCoordinator.canSync) {
           return true;
         }
-        if (startupAccountSyncedOwner == owner) return true;
+        if (startupAccountScheduledOwner == owner) return true;
+        if (LibraryScope.owner != owner) return true;
 
-        final synchronized = await injector.syncCoordinator.syncAll();
-        if (!synchronized ||
-            injector.session.ownerId.value != owner ||
-            LibraryScope.owner != owner) {
-          return false;
-        }
-        await settingsProvider.reloadAccountScopedValues(expectedOwner: owner);
-        startupAccountSyncedOwner = owner;
+        SyncRuntime.sessionChanged();
+        startupAccountScheduledOwner = owner;
         return true;
       }();
 

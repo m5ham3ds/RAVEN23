@@ -6,6 +6,7 @@ import '../../data/repositories/playlist_repository.dart';
 import '../../data/repositories/recently_watched_repository.dart';
 import '../../data/repositories/wellness_repository.dart';
 import '../../data/sync/laravel_sync_coordinator.dart';
+import '../../data/sync/sync_runtime.dart';
 import '../../data/sync/account_state_sync_engine.dart';
 import '../../data/sync/account_state_local_store.dart';
 import '../../data/sync/library_scope.dart';
@@ -163,10 +164,9 @@ Future<AppInjector> buildInjector({
       mergeGuestData: syncEnabled ? (user) => sync.mergeGuest('user:${user.id}') : null,
       onAuthenticatedOwnerReady: syncEnabled ? (owner) {
         if (sync.canSync && sync.authenticatedOwner() == owner) {
-          unawaited(sync.syncAll().then<void>(
-            (_) {},
-            onError: (Object _, StackTrace __) {},
-          ));
+          // Login has completed the guest-to-account transfer. Schedule the
+          // regular upload-only pass instead of starting a full account pull.
+          SyncRuntime.sessionChanged();
         }
       } : null);
   laravelClient.interceptors.insert(0, AuthInterceptor(session, config.laravelApiUrl,

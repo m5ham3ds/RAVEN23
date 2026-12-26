@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart';
 import 'package:raven23/core/time/server_clock.dart';
 import 'package:raven23/data/repositories/bookmark_repository.dart';
 import 'package:raven23/data/repositories/recently_watched_repository.dart';
@@ -12,6 +13,36 @@ import 'package:raven23/services/wellness_sync_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fakes.dart';
+
+class _UploadCountingCoordinator extends LaravelSyncCoordinator {
+  _UploadCountingCoordinator({
+    required Dio dio,
+    required FakeKvStore store,
+    required ServerClock clock,
+    required String owner,
+  })  : _owner = owner,
+        super(
+          bookmarkRepository: BookmarkRepository(dio, store),
+          recentRepository: RecentlyWatchedRepository(dio, store, clock),
+          wellnessRepository: WellnessRepository(dio, store, clock),
+          store: store,
+          clock: clock,
+          authenticatedOwner: () => owner,
+        );
+
+  final String _owner;
+  int uploadCalls = 0;
+
+  @override
+  Future<bool> uploadPendingLocalOnly() async {
+    uploadCalls++;
+    await store.setInt(
+      'sync.$_owner.upload_only.last_success_utc',
+      clock.nowUtcMs(),
+    );
+    return true;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -73,6 +104,60 @@ void main() {
     expect(await wellness.syncNow(), isFalse);
     expect(LibraryScope.owner, 'guest');
   });
+
+  testWidgets(
+    'automatic upload runs once initially and again only after twelve hours',
+    (tester) async {
+      var now = DateTime.utc(2026, 12, 26);
+      final store = FakeKvStore();
+      final clock = ServerClock(store, now: () => now);
+      final scheduled = _UploadCountingCoordinator(
+        dio: dio,
+        store: store,
+        clock: clock,
+        owner: 'user:42',
+      );
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      SyncRuntime.configure(scheduled, enabled: true);
+      await tester.pump();
+
+      expect(scheduled.uploadCalls, 1);
+      expect(
+        store.getInt('sync.user:42.upload_only.last_success_utc'),
+        now.millisecondsSinceEpoch,
+      );
+
+      // Repeated startup/owner notifications do not create another upload.
+      SyncRuntime.sessionChanged();
+      await tester.pump();
+      expect(scheduled.uploadCalls, 1);
+
+      now = now.add(const Duration(hours: 11));
+      await tester.pump(const Duration(hours: 11));
+      expect(scheduled.uploadCalls, 1);
+
+      // No work runs in the background, even after the due time passes.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      now = now.add(const Duration(hours: 2));
+      await tester.pump(const Duration(hours: 2));
+      expect(scheduled.uploadCalls, 1);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(scheduled.uploadCalls, 2);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(scheduled.uploadCalls, 2);
+
+      SyncRuntime.configure(second, enabled: false);
+      scheduled.dispose();
+    },
+  );
 
   test('replacing the coordinator detaches old status and timestamp listeners',
       () async {
