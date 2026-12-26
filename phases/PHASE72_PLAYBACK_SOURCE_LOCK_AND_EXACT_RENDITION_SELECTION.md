@@ -16,11 +16,12 @@
 
 - The first app-owned Auto decision is limited to the exact active source identity: provider bucket, source key and stream URL. It can select a concrete native rendition exposed by that active adaptive stream, but it cannot choose a different catalogue provider or call a source-switch operation.
 - Background provider and manifest discovery remains catalogue-only. A new 1080p result from another server cannot alter the active source.
-- The one-time startup measurement may pin a single active-stream rendition. The pin is applied only to the active BetterPlayer track group and leaves the stream URL unchanged.
+- The one-time startup measurement may pin a single active-stream rendition. The pin is applied only to the active BetterPlayer track group and leaves the stream URL unchanged. If the transfer counter is unavailable, the player uses a deterministic rendition from that same active stream after a bounded wait; it never searches another provider.
 - Manual quality/source selection cancels any pending or in-flight startup Auto generation before changing the active stream. A stale Auto callback cannot overwrite the user's new choice.
 - Manual quality selection continues to resolve the exact catalogue row's provider/source key, URL, headers and format. For an adaptive entry, the player waits for the exact requested height; if the active manifest does not expose it, the action reports that the rendition is unavailable instead of silently selecting another quality.
-- A manual server change cancels the old Auto generation and pins the previously selected (or configured) height on the new adaptive source when available. If that height is absent, a deterministic rendition from that new source is pinned; no second provider/server is consulted.
+- A manual server change cancels the old Auto generation and pins the previously selected (or configured) height on the new adaptive source when available. If that height is absent, a deterministic rendition from that new source is pinned; no second provider/server is consulted. If the new adaptive source does not expose any selectable native tracks, playback is paused with an explanation instead of leaving the provider's Auto mode active.
 - Playback recovery no longer replaces the failed stream, selects another link, or hops providers automatically. It reports the blocked automatic switch and returns control to the viewer. The user can choose another server or quality explicitly.
+- HLS/DASH links marked Auto/Master are recognized even before manifest scanning has completed. The startup policy waits for native renditions; if none become available within the bounded window, it pauses that source rather than accepting server-owned adaptive selection.
 
 ## Exact offline quality contract
 
