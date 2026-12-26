@@ -191,6 +191,7 @@ void main() {
       tester.element(find.byType(Scaffold)),
     ).clearMaterialBanners();
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
 
     expect(find.byType(MaterialBanner), findsOneWidget);

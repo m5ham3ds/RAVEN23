@@ -234,6 +234,7 @@ class _SourceCatalogSyncNoticeState extends State<SourceCatalogSyncNotice> {
   final SourceCatalogBootstrapRuntime _runtime =
       SourceCatalogBootstrapRuntime.instance;
   ScaffoldMessengerState? _messenger;
+  Timer? _identityRefreshTimer;
   bool _bannerShown = false;
 
   @override
@@ -265,12 +266,12 @@ class _SourceCatalogSyncNoticeState extends State<SourceCatalogSyncNotice> {
   /// following frame, after that cleanup has completed.
   void _onIdentityChanged() {
     _bannerShown = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    _identityRefreshTimer?.cancel();
+    // SessionGate clears private banners in its next-frame callback. Delay
+    // the public source notice until that cleanup has left the messenger.
+    _identityRefreshTimer = Timer(const Duration(milliseconds: 80), () {
       if (!mounted) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _presentNotice();
-      });
+      _schedulePresentationUpdate();
     });
   }
 
@@ -339,6 +340,7 @@ class _SourceCatalogSyncNoticeState extends State<SourceCatalogSyncNotice> {
 
   @override
   void dispose() {
+    _identityRefreshTimer?.cancel();
     widget.identity.removeListener(_onIdentityChanged);
     _runtime.removeListener(_schedulePresentationUpdate);
     if (_bannerShown) _messenger?.hideCurrentMaterialBanner();
