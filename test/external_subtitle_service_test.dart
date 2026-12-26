@@ -701,4 +701,97 @@ void main() {
     });
 
   });
+
+  group('Laravel subtitle provider proxy', () {
+    test('search and download use Laravel without sending provider credentials', () async {
+      final requests = <http.Request>[];
+      const subtitleText =
+          '1\n00:00:01,000 --> 00:00:02,000\nمرحبا بالعالم\n';
+      final client = MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/v1/public/subtitles/search') {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {
+                  'id': 'raven23_opensubtitles_4567',
+                  'url': 'raven23-api://opensubtitles/4567',
+                  'flagUrl': '',
+                  'format': 'srt',
+                  'encoding': 'UTF-8/auto',
+                  'display': 'Arabic',
+                  'language': 'ar',
+                  'media': 'movie',
+                  'isHearingImpaired': false,
+                  'release': 'Example.Movie.2025.1080p.WEB-DL',
+                  'source': 'OpenSubtitles',
+                  'translationType': 'human',
+                  'isExactIdentity': true,
+                  'downloadCount': 55,
+                  'uploaderName': 'Arabic uploader',
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (request.url.path ==
+            '/api/v1/public/subtitles/opensubtitles/4567/download') {
+          return http.Response.bytes(
+            utf8.encode(subtitleText),
+            200,
+            headers: {'content-type': 'application/octet-stream'},
+          );
+        }
+        return http.Response('not found', 404);
+      });
+      final resolver = MediaIdentityResolver(
+        lookup: (UnifiedMediaType type, int tmdbId) async => 'tt1234567',
+      );
+      final service = ExternalSubtitleService(
+        '',
+        client: client,
+        identityResolver: resolver,
+        apiBaseUrl: 'https://api.example.test',
+        openSubtitlesApiKey: 'must-not-leave-device',
+        subSourceApiKey: 'must-not-leave-device-either',
+      );
+
+      final results = await service.fetchMovieSubtitles(
+        550,
+        title: 'Example Movie',
+        year: 2025,
+        preferredLanguageCode: 'ar',
+      );
+      expect(results, hasLength(1));
+      expect(results.single.source, 'OpenSubtitles');
+      expect(results.single.translationType, 'human');
+
+      final normalized = await service.downloadAndNormalizeForPlayback(
+        results.single,
+      );
+      expect(normalized, contains('WEBVTT'));
+      expect(normalized, contains('مرحبا بالعالم'));
+
+      expect(requests, hasLength(2));
+      expect(
+        requests.map((request) => request.url.path),
+        containsAllInOrder([
+          '/api/v1/public/subtitles/search',
+          '/api/v1/public/subtitles/opensubtitles/4567/download',
+        ]),
+      );
+      for (final request in requests) {
+        expect(request.url.host, 'api.example.test');
+        expect(_headerValue(request, 'Api-Key'), isNull);
+        expect(_headerValue(request, 'X-API-Key'), isNull);
+        expect(_headerValue(request, 'Authorization'), isNull);
+      }
+      expect(requests.first.url.queryParameters['tmdb_id'], '550');
+      expect(requests.first.url.queryParameters['language'], 'ar');
+    });
+  });
+
 }

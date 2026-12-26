@@ -13,6 +13,27 @@ import '../video_providers/unified/media_identity.dart';
 import '../video_providers/unified/media_identity_resolver.dart';
 import 'subtitle_file_normalizer.dart';
 
+
+String _resolveLaravelApiBaseUrl(String? configured) {
+  final dartDefine = const String.fromEnvironment('LARAVEL_API_URL').trim();
+  final dotenvValue = (dotenv.env['LARAVEL_API_URL'] ?? '').trim();
+  final raw = configured?.trim().isNotEmpty == true
+      ? configured!.trim()
+      : (dartDefine.isNotEmpty ? dartDefine : dotenvValue);
+  if (raw.isEmpty) return '';
+  final uri = Uri.tryParse(raw);
+  if (uri == null ||
+      (uri.scheme != 'https' && uri.scheme != 'http') ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) return '';
+  var path = uri.path.replaceFirst(RegExp(r'/+$'), '');
+  if (!path.endsWith('/api/v1')) {
+    path = path.endsWith('/api') ? '$path/v1' : '$path/api/v1';
+  }
+  return uri.replace(path: path, query: null, fragment: null).toString();
+}
+
+
 /// Aggregates the subtitle sources used by OpenStream (OpenSubtitles and
 /// SubSource) while retaining RAVEN23's existing Scraper API as an
 /// additional provider/fallback.
@@ -31,17 +52,15 @@ class ExternalSubtitleService {
     String? openSubtitlesApiKey,
     String? subSourceApiKey,
     String? arabicSubsProxyUrl,
+    String? apiBaseUrl,
   }) : _client = client ?? _sharedClient,
        _identityResolver = identityResolver ?? _sharedIdentityResolver,
-       _openSubtitlesApiKey =
-           (openSubtitlesApiKey ?? dotenv.env['OPENSUBTITLES_API_KEY'] ?? '')
-               .trim(),
-       _subSourceApiKey =
-           (subSourceApiKey ?? dotenv.env['SUBSOURCE_API_KEY'] ?? '').trim(),
-       _arabicSubsProxyUrl =
-           (arabicSubsProxyUrl ?? dotenv.env['ARABICSUBS_PROXY_URL'] ?? '')
-               .trim()
-               .replaceAll(RegExp(r'/+$'), '');
+       _openSubtitlesApiKey = (openSubtitlesApiKey ?? '').trim(),
+       _subSourceApiKey = (subSourceApiKey ?? '').trim(),
+       _arabicSubsProxyUrl = (arabicSubsProxyUrl ?? '')
+           .trim()
+           .replaceAll(RegExp(r'/+$'), ''),
+       _laravelApiBaseUrl = _resolveLaravelApiBaseUrl(apiBaseUrl);
 
   final String scraperApiUrl;
   final http.Client _client;
@@ -49,6 +68,7 @@ class ExternalSubtitleService {
   final String _openSubtitlesApiKey;
   final String _subSourceApiKey;
   final String _arabicSubsProxyUrl;
+  final String _laravelApiBaseUrl;
 
   static final http.Client _sharedClient = http.Client();
   static final MediaIdentityResolver _sharedIdentityResolver =
@@ -131,9 +151,24 @@ class ExternalSubtitleService {
     final enriched = await enrichedFuture;
     final imdbId = enriched.imdbId;
     final providerFutures = <Future<List<ExternalSubtitle>>>[
-      // OpenSubtitles searches use the documented API v1 only. Do not
-      // silently fall back to the legacy REST service when the key is missing.
-      if (_openSubtitlesApiKey.isNotEmpty)
+      // The production client uses the Laravel proxy. Provider keys remain
+      // server-side and are never loaded from the packaged mobile dotenv asset.
+      if (_laravelApiBaseUrl.isNotEmpty)
+        _searchLaravelBackend(
+          tmdbId: tmdbId,
+          isMovie: isMovie,
+          title: title,
+          year: year,
+          season: season,
+          episode: episode,
+          imdbId: imdbId,
+          preferredLanguageCode: preferredLanguageCode,
+        ).catchError((Object error) {
+          debugPrint('[Subtitle][LaravelProxy] Search failed: $error');
+          return const <ExternalSubtitle>[];
+        }),
+      // Explicitly injected credentials remain available for isolated adapter tests.
+      if (_laravelApiBaseUrl.isEmpty && _openSubtitlesApiKey.isNotEmpty)
         _searchOpenSubtitlesV1(
           tmdbId: tmdbId,
           isMovie: isMovie,
@@ -144,7 +179,7 @@ class ExternalSubtitleService {
           debugPrint('[Subtitle][OpenSubtitlesV1] Search failed: $error');
           return const <ExternalSubtitle>[];
         }),
-      if (imdbId != null)
+      if (_laravelApiBaseUrl.isEmpty && imdbId != null && _subSourceApiKey.isNotEmpty)
         _searchSubSource(
           imdbId: imdbId,
           isMovie: isMovie,
@@ -155,7 +190,7 @@ class ExternalSubtitleService {
           debugPrint('[Subtitle][SubSource] Search failed: $error');
           return const <ExternalSubtitle>[];
         }),
-      if (_arabicSubsProxyUrl.isNotEmpty)
+      if (_laravelApiBaseUrl.isEmpty && _arabicSubsProxyUrl.isNotEmpty)
         _searchArabicSubsProxy(
           tmdbId: tmdbId,
           title: title,
@@ -181,6 +216,48 @@ class ExternalSubtitleService {
       timeout: const Duration(seconds: 48),
     );
     return _mergeAndSort(results, preferredLanguageCode);
+  }
+
+  Future<List<ExternalSubtitle>> _searchLaravelBackend({
+    required int tmdbId,
+    required bool isMovie,
+    required String? title,
+    required int? year,
+    required int? season,
+    required int? episode,
+    required String? imdbId,
+    required String? preferredLanguageCode,
+  }) async {
+    final query = <String, String>{
+      'tmdb_id': '$tmdbId',
+      'media_type': isMovie ? 'movie' : 'tv',
+      'title': title?.trim().isNotEmpty == true ? title!.trim() : 'TMDB $tmdbId',
+      'language': _normaliseLanguageCode(preferredLanguageCode),
+      if (year != null) 'year': '$year',
+      if (season != null) 'season': '$season',
+      if (episode != null) 'episode': '$episode',
+      if (imdbId?.trim().isNotEmpty == true) 'imdb_id': imdbId!.trim(),
+    };
+    final uri = Uri.parse('$_laravelApiBaseUrl/public/subtitles/search')
+        .replace(queryParameters: query);
+    final response = await _client
+        .get(uri, headers: const <String, String>{'Accept': 'application/json'})
+        .timeout(_searchTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw http.ClientException(
+        'Laravel subtitle search returned HTTP $response.statusCode.',
+        uri,
+      );
+    }
+    final body = jsonDecode(response.body);
+    if (body is! Map || body['success'] != true || body['data'] is! List) {
+      throw const FormatException('Laravel subtitle response is invalid.');
+    }
+    return (body['data'] as List)
+        .whereType<Map>()
+        .map((row) => ExternalSubtitle.fromJson(Map<String, dynamic>.from(row)))
+        .where((subtitle) => subtitle.id.isNotEmpty && subtitle.url.isNotEmpty)
+        .toList(growable: false);
   }
 
   Future<List<ExternalSubtitle>> _searchScraper({
@@ -725,7 +802,49 @@ class ExternalSubtitleService {
       'Accept': '*/*',
     };
 
-    if (subtitle.source == 'OpenSubtitles' &&
+    if (subtitle.url.startsWith('raven23-api://')) {
+      if (_laravelApiBaseUrl.isEmpty) {
+        throw StateError('Laravel subtitle proxy is not configured.');
+      }
+      final internalUri = Uri.parse(subtitle.url);
+      final provider = internalUri.host;
+      final allowedProviders = const <String>{
+        'opensubtitles',
+        'subsource',
+        'arabicsubs',
+      };
+      final expectedProvider = switch (subtitle.source) {
+        'OpenSubtitles' => 'opensubtitles',
+        'SubSource' => 'subsource',
+        'ArabicSubs' => 'arabicsubs',
+        _ => '',
+      };
+      final fileId = internalUri.pathSegments.length == 1
+          ? int.tryParse(internalUri.pathSegments.single)
+          : null;
+      if (!allowedProviders.contains(provider) ||
+          provider != expectedProvider ||
+          fileId == null ||
+          fileId <= 0) {
+        throw const FormatException('Invalid Laravel subtitle download reference.');
+      }
+      final uri = Uri.parse(
+        '$_laravelApiBaseUrl/public/subtitles/$provider/$fileId/download',
+      );
+      final response = await client
+          .get(uri, headers: const <String, String>{'Accept': '*/*'})
+          .timeout(_downloadTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw http.ClientException(
+          'Laravel subtitle download returned HTTP $response.statusCode.',
+          uri,
+        );
+      }
+      if (response.bodyBytes.length > _maxSubtitleDownloadBytes) {
+        throw const FormatException('Subtitle download exceeds the size limit.');
+      }
+      return SubtitleFileNormalizer.normalizeBytes(response.bodyBytes);
+    } else if (subtitle.source == 'OpenSubtitles' &&
         subtitle.url.startsWith('opensubtitles-v1://')) {
       if (_openSubtitlesApiKey.isEmpty) {
         throw StateError('OpenSubtitles API key is not configured.');
