@@ -2133,7 +2133,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
           .where((track) => (track.height ?? 0) > 0)
           .toList();
       if (tracks.isEmpty) {
-        if (_activeSourceIsAdaptiveMaster()) {
+        if (_activeSourceRequiresRenditionPin()) {
           unawaited(
             _pinAdaptiveQualityForCurrentSource(
               preferredHeight: preferredHeight,
@@ -2228,7 +2228,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     final expectedUrl = _activeStreamUrl;
     if (expectedUrl == null ||
         expectedUrl.isEmpty ||
-        !_activeSourceIsAdaptiveMaster()) {
+        !_activeSourceRequiresRenditionPin()) {
       return;
     }
 
@@ -2321,7 +2321,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     return links[index];
   }
 
-  bool _activeSourceIsAdaptiveMaster() {
+  bool _activeSourceRequiresRenditionPin() {
     final key = _activeStreamQualityKey;
     final format = key == null ? null : _activeVideoFormats?[key];
     final link = _activeRawVideoLink();
@@ -2330,21 +2330,29 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         quality.startsWith('auto') ||
         quality.startsWith('adaptive') ||
         quality.startsWith('master');
-    if (format == BetterPlayerVideoFormat.hls ||
-        format == BetterPlayerVideoFormat.dash) {
-      return autoLabel ||
-          link?.isAdaptive == true ||
-          (link?.availableHeights.length ?? 0) > 1 ||
-          _betterPlayerController.betterPlayerAsmsTracks
-                  .map((track) => track.height)
-                  .whereType<int>()
-                  .toSet()
-                  .length >
-              1;
-    }
-    return autoLabel ||
+    final url = Uri.tryParse(_activeStreamUrl ?? '');
+    final path = url?.path.toLowerCase() ?? '';
+    final isManifest =
+        format == BetterPlayerVideoFormat.hls ||
+        format == BetterPlayerVideoFormat.dash ||
+        link?.isM3U8 == true ||
+        link?.isDash == true ||
+        path.endsWith('.m3u8') ||
+        path.endsWith('.mpd');
+
+    // A manifest labeled "1080p" can still be a master playlist. Treat every
+    // HLS/DASH source as requiring a concrete track pin, not just links whose
+    // provider admits that the URL is adaptive.
+    return isManifest ||
+        autoLabel ||
         link?.isAdaptive == true ||
-        (link?.availableHeights.length ?? 0) > 1;
+        (link?.availableHeights.length ?? 0) > 1 ||
+        _betterPlayerController.betterPlayerAsmsTracks
+                .map((track) => track.height)
+                .whereType<int>()
+                .toSet()
+                .length >
+            1;
   }
 
   List<QualityCatalogEntry> _appAutomaticQualityEntries() =>
@@ -2401,7 +2409,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         return;
       }
 
-      if (_activeSourceIsAdaptiveMaster() &&
+      if (_activeSourceRequiresRenditionPin() &&
           elapsedSinceQueue >= const Duration(seconds: 18)) {
         _finishAppAutomaticQualityWithoutChange('no_native_tracks_exposed');
         final expectedUrl = _activeStreamUrl;
@@ -2412,7 +2420,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
             ),
           );
         }
-      } else if (!_activeSourceIsAdaptiveMaster()) {
+      } else if (!_activeSourceRequiresRenditionPin()) {
         _finishAppAutomaticQualityWithoutChange('fixed_active_source');
       }
       return;
@@ -2447,7 +2455,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         .map((entry) => entry.height ?? entry.adaptiveTargetHeight)
         .whereType<int>()
         .toSet();
-    final activeAdaptiveMaster = _activeSourceIsAdaptiveMaster();
+    final activeAdaptiveMaster = _activeSourceRequiresRenditionPin();
     final adaptiveScanRunning = _adaptiveQualityScansInProgress.isNotEmpty;
 
     if (heights.length < 2 &&
@@ -2517,7 +2525,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     try {
       if (generation != _appAutomaticQualityGeneration ||
           !mounted ||
-          !_activeSourceIsAdaptiveMaster()) {
+          !_activeSourceRequiresRenditionPin()) {
         return;
       }
 
@@ -4300,12 +4308,15 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     required VoidCallback closeMenu,
   }) async {
     final url = entry.link.url;
-    final targetHeight = entry.adaptiveTargetHeight;
+    final targetHeight = entry.height ?? entry.adaptiveTargetHeight;
+    final requiresTrackPin = PlaybackQualityCatalog.requiresTrackPin(entry);
     _cancelAppAutomaticQualitySelection();
-    if (entry.isAdaptive && url != null && _isActiveQualitySource(entry)) {
-      if (targetHeight == null) return false;
+    if (requiresTrackPin && (url == null || targetHeight == null)) {
+      return false;
+    }
+    if (requiresTrackPin && url != null && _isActiveQualitySource(entry)) {
       final selected = await _selectAdaptiveTrackHeight(
-        targetHeight,
+        targetHeight!,
         expectedUrl: url,
       );
       if (selected) closeMenu();
@@ -4320,8 +4331,11 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
       closeMenu: closeMenu,
     );
     if (!switched) return false;
-    if (entry.isAdaptive && targetHeight != null) {
-      return _selectAdaptiveTrackHeight(targetHeight, expectedUrl: url);
+    if (requiresTrackPin) {
+      return _selectAdaptiveTrackHeight(
+        targetHeight!,
+        expectedUrl: url,
+      );
     }
     return true;
   }
@@ -4361,7 +4375,13 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     debugPrint(
       '[PlaybackQuality][VARIANT_NOT_EXPOSED] height=${height}p url=$expectedUrl',
     );
-    if (mounted) {
+    if (expectedUrl != null &&
+        expectedUrl == _activeStreamUrl &&
+        _activeSourceRequiresRenditionPin()) {
+      await _stopAdaptiveStreamWithoutSelectableTracks(
+        expectedUrl: expectedUrl,
+      );
+    } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
