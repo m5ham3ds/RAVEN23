@@ -493,6 +493,8 @@ jobs:
               'com.m5ham3ds.raven23.downloads.StreamDownloadStorePlayerContractTest': {
                   'progressiveContainersMapToMedia3ProgressiveMimeTypes',
                   'refreshedLinksRespectDeclaredContainerForOpaqueSignedUrls',
+                  'selectedVideoHeightUsesExactAdvertisedRendition',
+                  'missingSelectedVideoHeightFailsInsteadOfChoosingLowerRendition',
                   'unsupportedProgressiveContainerIsRejected',
                   'offlineExportRejectsShortSegmentsButAllowsSmallRuntimeDifferences',
                   'offlineExportWatchdogHasABoundedDeadline',
