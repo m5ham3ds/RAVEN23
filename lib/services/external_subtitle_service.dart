@@ -932,7 +932,7 @@ class ExternalSubtitleService {
         subtitle.url.startsWith('arabicsubs-proxy://')) {
       final id = Uri.parse(subtitle.url).pathSegments.last;
       final proxyUri = Uri.parse(
-        '$_arabicSubsProxyUrl/subtitles/\${Uri.encodeComponent(id)}/download',
+        '$_arabicSubsProxyUrl/subtitles/' + Uri.encodeComponent(id) + '/download',
       );
       final response = await client
           .get(proxyUri, headers: const {'Accept': '*/*'})
