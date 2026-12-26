@@ -546,3 +546,54 @@ No provider integration or player change is authorized by this proposal alone. P
 - SubtitleCenter free API, current paused status, human/machine filtering, exact-release and hash lookup: https://subtitlecenter.com/api/docs
 - SubF2M and Sub-Scene language coverage evidence in the independent Bazarr+ provider catalog: https://github.com/LavX/bazarr-provider-catalog
 - AnimeTosho Arabic language support in the Bazarr Subliminal provider implementation: https://github.com/morpheus65535/bazarr/blob/master/custom_libs/subliminal_patch/providers/animetosho.py
+
+
+---
+
+## 2026-12-26 — Laravel server-side provider proxy and client credential removal
+
+**Implementation status:** provider proxy and Flutter client routing have been added; production provider activation and PHASE64 acceptance remain open.
+
+### Implemented code path
+
+- RAVEN23-BACKEND now contains PublicSubtitleController, with read-only search and download routes for OpenSubtitles, SubSource and ArabicSubs.
+- Provider credentials are read only from Laravel services configuration (OPENSUBTITLES_API_KEY, SUBSOURCE_API_KEY, ARABICSUBS_API_KEY). No provider credential is included in the backend API response.
+- Download references returned by Laravel use an HMAC-SHA256 capability scoped to the provider and file ID, expiring after 30 minutes. The download route rejects absent, forged and expired signatures before contacting an upstream provider.
+- Provider downloads are proxied through Laravel, limited to 24 MiB, and redirects are restricted to HTTPS hosts under the selected provider domain.
+- SubSource episode matching now rejects a candidate whose explicit season differs from the requested season, and rejects multi-episode packs/ranges from automatic selection.
+- RAVEN23 now routes PHASE64 search and download requests through LARAVEL_API_URL when configured. The client forwards only media identity, language, and the signed download capability; it does not send Api-Key, X-API-Key, or Authorization provider credentials.
+- OPENSUBTITLES_API_KEY and SUBSOURCE_API_KEY values have been blanked in the app .env.example. ARABICSUBS_PROXY_URL remains blank; ArabicSubs is called from the backend directly.
+
+### Credential and deployment disposition
+
+- The latest audited Render deployment for this addendum is db2c2ef (dep-dcnj8m15efls73dqf850, LIVE). This is deployment evidence only, not live provider acceptance.
+- The Render service currently lists TMDB_API_KEY but does not list OPENSUBTITLES_API_KEY, SUBSOURCE_API_KEY, or ARABICSUBS_API_KEY. Therefore, the proxy intentionally fails closed for those sources and returns an empty provider result until fresh credentials are configured.
+- The old OpenSubtitles and SubSource values were exposed in public Git history. Do not reuse them. Revoke/rotate them at the provider and configure newly issued values directly in Render's Environment page. Never paste the values into chat, Git, phase documents, CI logs or diagnostics.
+- TMDB remains a separate migration: the app still has a direct TMDB client path and its public development value has not been removed by this PHASE64 change. Do not claim all app API credentials have been migrated.
+- Ad-network keys and ad configuration were intentionally left untouched.
+
+### Phase state — no acceptance gate is silently closed
+
+| Subphase | State after this implementation slice | Remaining evidence |
+|---|---|---|
+| 64.0 | Partial; proxy route implemented | Fresh provider credentials, quota/status validation and real live-provider requests |
+| 64.1 | Public mobile values removed for OpenSubtitles/SubSource; server migration pending | Revoke old exposed values; add and verify fresh keys in Render; verify no subtitle provider credentials in APK artifact |
+| 64.2 | Existing provider adapters proxied; no replacement anime-only source accepted | Validate anime coverage via permitted movie/series/episode APIs; AnimeTosho is not a viable new integration |
+| 64.3 | Laravel proxy and caching added | Independently bounded provider deadlines, true incremental result delivery and quota protections |
+| 64.4 | Existing selector retained | Accepted confidence classes, thresholds and benchmark |
+| 64.5 | Existing normalizer retained | Explicit UTF-16/Windows-1256 Arabic decoding, RTL and timing acceptance on a physical Android device |
+| 64.6 | Still blocked | Frozen movie/series/anime corpus, repeatable selector scorecard and physical-device PASS |
+| 64.7 | Still blocked | Do not implement shared publication/cache until 64.0–64.6 and all backend staging prerequisites pass |
+
+### Current verification snapshot
+
+- Flutter-to-Laravel HTTP E2E: passed on the current app integration run.
+- Flutter analyze and focused pre-build tests: passed after removal of a duplicated source tail; Android ABI/offline-download checks and ARM64 APK build remain in progress.
+- Backend Authentication regression: passed on the latest provider-proxy revision.
+- Backend Security Scan: passed on the earlier signed-proxy revision; the newest Pint-corrected revision is being revalidated.
+- Backend full Docker/Pint validation: pending the newest CI run. A prior Docker test run recorded 267 passing tests and 2,811 assertions, but its job did not pass overall because Pint failed. Do not treat that run as a complete gate pass.
+- No live provider acceptance is claimed while the three new server-side keys are absent.
+
+### Anime source correction
+
+AnimeTosho's API/feed/download shutdown makes it unsuitable for a new integration. The current implementation maps anime episodes to the normal TMDB TV/episode identity path where the upstream provider supports it. This is not proof of complete anime coverage; record coverage only after live corpus measurements.

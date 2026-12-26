@@ -1,8 +1,8 @@
 # RAVEN23 — Temporary Public API-Key Testing Exception
 
-**Status:** ACTIVE — explicitly owner-authorized temporary development exception  
+**Status:** PARTIALLY SUPERSEDED — TMDB development value remains under the temporary exception; OpenSubtitles/SubSource client-side exception is retired by the owner's 2026-12-26 migration instruction  
 **Authorized:** 2026-11-22  
-**Applies to:** the existing TMDB v3, OpenSubtitles API v1, and SubSource API v1 test values in the tracked `.env.example` file.
+**Current scope:** the remaining TMDB v3 development value in `.env.example`. The previous OpenSubtitles API v1 and SubSource API v1 client-side exception has been retired; those values have been blanked in the app template and the app no longer reads those keys from dotenv.
 
 ## 1. Owner authorization
 
@@ -50,3 +50,20 @@ No automated cleanup, CI job, refactor, security sweep, or unrelated phase may s
 ## 5. Relationship to Phase64
 
 This policy is binding for `PHASE64.0–64.6` provider research, adapters, testing, and selector validation. It does not relax provider terms, quotas, the ArabicSubs server-only restriction, the protected-feature guardrails, or the acceptance gates for Phase64.4–64.7.
+
+
+---
+
+## 6. Owner-directed PHASE64 credential migration update — 2026-12-26
+
+The owner has explicitly redirected PHASE64 provider authentication to the Laravel backend and away from mobile-bundled provider keys.
+
+- The OpenSubtitles and SubSource values have been removed from the current app .env.example template (both variables remain declared with empty values).
+- The app's PHASE64 service no longer reads OPENSUBTITLES_API_KEY, SUBSOURCE_API_KEY, or ARABICSUBS_PROXY_URL from the packaged dotenv file. With LARAVEL_API_URL configured, it uses Laravel search and signed-download routes.
+- ArabicSubs remains server-only; its Bearer key is configured as ARABICSUBS_API_KEY on the backend, never in the mobile app.
+- The old OpenSubtitles/SubSource values remain visible in historical public Git commits. This cleanup does not erase that history. Revoke/rotate those old keys and do not reuse them for production.
+- Newly issued OpenSubtitles, SubSource and ArabicSubs credentials must be entered directly in the Render Dashboard's Environment page. The verified Render environment-name inventory on 2026-12-26 did not yet include these three variables, so the server-side migration is not live-complete.
+- This change supersedes the earlier instruction in Sections 1 and 2 to keep OpenSubtitles/SubSource values in the public app template during testing. The TMDB development exception remains separate and active until its own app-to-server migration is authorized and verified.
+- Do not record actual secret values in Git, chat, test fixtures, CI logs, phase reports or screenshots.
+
+The exception is therefore only partially retired: the mobile OpenSubtitles/SubSource values are removed, but full provider activation awaits new server credentials and live-provider acceptance. This update does not close PHASE64.0–64.6 or unlock PHASE64.7.
