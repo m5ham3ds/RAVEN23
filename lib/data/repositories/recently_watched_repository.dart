@@ -126,6 +126,36 @@ class RecentlyWatchedRepository {
     );
   }
 
+  Future<Map<String, dynamic>> uploadOnly(
+    String owner, {
+    List<Map<String, dynamic>> movies = const [],
+    List<Map<String, dynamic>> episodes = const [],
+  }) async {
+    final response = await _transport.post(
+      'sync/recently-watched',
+      <String, dynamic>{
+        'sync_contract_version': _contractVersion,
+        'upload_only': true,
+        'movies': movies.map((row) => Map<String, dynamic>.from(row)).toList(),
+        'episodes':
+            episodes.map((row) => Map<String, dynamic>.from(row)).toList(),
+      },
+      owner: owner,
+    );
+    if (response['success'] != true ||
+        response['upload_only'] != true ||
+        response['sync_contract_version'] != _contractVersion ||
+        response['uploads'] is! Map) {
+      throw const FormatException('Invalid recently-watched upload-only response.');
+    }
+    final uploads = response['uploads'] as Map;
+    return <String, dynamic>{
+      'movies': _mapRows(uploads['movies']),
+      'episodes': _mapRows(uploads['episodes']),
+    };
+  }
+
+
   Future<Map<String, dynamic>> _collectSnapshot({
     required String owner,
     required Map<String, dynamic> first,

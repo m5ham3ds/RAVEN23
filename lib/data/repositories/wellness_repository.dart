@@ -35,7 +35,8 @@ class WellnessRepository {
 
   Future<WellnessSyncResult> sync(String owner,
       {List<Map<String, dynamic>> sessions = const [],
-      List<Map<String, dynamic>> daily = const []}) async {
+      List<Map<String, dynamic>> daily = const [],
+      bool uploadOnly = false}) async {
     final baseline = SyncCursor.load(store, owner, 'wellness');
     var full = baseline.needsFullPull(
         DateTime.fromMillisecondsSinceEpoch(clock.nowUtcMs(), isUtc: true));
@@ -59,14 +60,35 @@ class WellnessRepository {
             .map((op) => Map<String, dynamic>.from(op.row))
             .toList(),
         'limit': 450,
+        'upload_only': true,
       };
-      await _transport.post('sync/wellness', payload, owner: owner);
+      final response =
+          await _transport.post('sync/wellness', payload, owner: owner);
+      if (uploadOnly &&
+          (response['upload_only'] != true ||
+              response['sessions'] != null ||
+              response['daily'] != null)) {
+        throw const FormatException('The wellness server did not confirm upload-only mode.');
+      }
       uploaded
           .addAll((payload['sessions'] as List).cast<Map<String, dynamic>>());
       for (final row in payload['daily'] as List) {
         ledger[row['local_day'] as String] = row['updated_at_utc'] as int;
       }
     }
+    if (uploadOnly) {
+      return WellnessSyncResult(
+        sessions: const <Map<String, dynamic>>[],
+        daily: const <Map<String, dynamic>>[],
+        uploadedSessions: uploaded,
+        full: false,
+        save: () async {
+          await store.setJson('sync.$owner.wellness.daily', ledger);
+        },
+      );
+    }
+
+
     final pulled = <Map<String, dynamic>>[];
     final days = <String, Map<String, dynamic>>{};
     final seen = <String>{};

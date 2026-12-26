@@ -144,6 +144,66 @@ void main() {
   );
 
   test(
+    'upload-only account-state sends local differences without a pull or local apply',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final preferences = await SharedPreferences.getInstance();
+      final store = KvStore(preferences);
+      final localStore = _LocalStore();
+      final requests = <RequestOptions>[];
+      final dio = Dio(BaseOptions(baseUrl: 'https://backend.example/api/v1/'));
+      dio.httpClientAdapter = _JsonAdapter((request) async {
+        requests.add(request);
+        final body = Map<String, dynamic>.from(request.data as Map);
+        expect(body, containsPair('upload_only', true));
+        expect(body, contains('base_payload'));
+        expect(body, contains('payload'));
+        expect(body, isNot(contains('since_revision')));
+        return <String, dynamic>{
+          'success': true,
+          'upload_only': true,
+          'collection': body['collection'],
+          'server_revision': 4,
+          'server_time_utc': 1766620800000,
+          'payload': null,
+          'changed': true,
+          'full': false,
+          'conflict': true,
+          'replayed': false,
+        };
+      });
+
+      final engine = AccountStateSyncEngine(
+        api: LaravelApi(dio),
+        store: store,
+        localStore: localStore,
+      );
+
+      await engine.uploadOnly('user:42', () => true);
+
+      expect(requests, hasLength(AccountStateSyncEngine.collections.length));
+      expect(
+        requests.every((request) =>
+            request.method == 'POST' &&
+            request.path.endsWith('/sync/account-state')),
+        isTrue,
+      );
+      expect(localStore.applyCalls, 0);
+      for (final collection in AccountStateSyncEngine.collections) {
+        expect(
+          store.getInt('sync.user:42.account_state.$collection.revision'),
+          4,
+        );
+        expect(
+          store.getJson('sync.user:42.account_state.$collection.base'),
+          isNotNull,
+        );
+      }
+      dio.close(force: true);
+    },
+  );
+
+  test(
     'does not advance account-state base after optimistic-lock retries are exhausted',
     () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});

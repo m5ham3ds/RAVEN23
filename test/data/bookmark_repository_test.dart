@@ -102,4 +102,28 @@ void main() {
     expect(adapter.requests.last.data['deleted_media'], isEmpty);
     dio.close();
   });
+
+  test('upload-only bookmarks accept an acknowledgement without consuming the remote union',
+      () async {
+    final adapter = FakeDioAdapter()
+      ..enqueueJson({'success': true, 'upload_only': true});
+    final dio = Dio(BaseOptions(baseUrl: 'https://backend.test/api/v1/'))
+      ..httpClientAdapter = adapter;
+    final store = FakeKvStore();
+    final repository = BookmarkRepository(dio, store);
+
+    await repository.uploadOnly(
+      'user:1',
+      [Movie(id: 88, title: 'Local only')],
+      <TV>[],
+    );
+
+    expect(adapter.requests, hasLength(1));
+    expect(adapter.requests.single.data['upload_only'], true);
+    expect(adapter.requests.single.data['movies'], hasLength(1));
+    expect(adapter.requests.single.data['movies'].single['id'], 88);
+    expect(store.getJson('sync.user:1.bookmarks.known'), ['movie:88']);
+    dio.close();
+  });
+
 }

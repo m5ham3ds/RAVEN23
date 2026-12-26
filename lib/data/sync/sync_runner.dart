@@ -99,21 +99,16 @@ class SyncRunner {
     status.value = 'idle';
   }
 
+  /// Marks that local data changed. Cloud uploads are deferred to the
+  /// persisted 12-hour upload-only schedule.
   void changed() {
     if (!canSync()) return;
-    if (_running != null) _followUp = true;
-    _timer?.cancel();
-    _timer = Timer(debounce, () {
-      _timer = null;
-      unawaited(sync());
-    });
   }
 
+  /// No eager debounce remains. Manual syncAll() still invokes sync directly.
   Future<void> flush() async {
-    if (_timer == null) return;
     _timer?.cancel();
     _timer = null;
-    await sync();
   }
 
   /// Runs the periodic pull/push when due. A previous error bypasses the

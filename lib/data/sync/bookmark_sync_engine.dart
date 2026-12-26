@@ -29,6 +29,16 @@ class BookmarkSyncEngine {
   
   });
 
+  Future<void> uploadOnly(String owner, Database movies, Database tv,
+      {bool Function()? isCurrent}) => OwnerTransferGate.write(() async {
+    const movieTable = 'movie_bookmark_table';
+    const tvTable = 'tv_bookmark_table';
+    final localMovies =
+        (await movies.query(movieTable)).map(Movie.fromMapObject).toList();
+    final localTv = (await tv.query(tvTable)).map(TV.fromMapObject).toList();
+    if (isCurrent != null && !isCurrent()) return;
+    await repository.uploadOnly(owner, localMovies, localTv);
+  });
   Future<void> _apply(Database db, String table, Set<int?> original,
       List<Map<String, dynamic>> remote) async {
     final remoteIds = remote.map((row) => row['id']).toSet();

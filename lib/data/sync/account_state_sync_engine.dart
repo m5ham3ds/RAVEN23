@@ -139,6 +139,52 @@ class AccountStateSyncEngine {
     }
   }
 
+  Future<void> uploadOnly(String owner, bool Function() current) async {
+    if (!owner.startsWith('user:') || !current()) return;
+
+    for (final collection in collections) {
+      if (!current()) return;
+      final local = await localStore.load(owner, collection);
+      if (!current()) return;
+      final baseRaw = store.getJson(_baseKey(owner, collection));
+      final base = baseRaw is Map
+          ? Map<String, dynamic>.from(baseRaw)
+          : <String, dynamic>{};
+      if (_same(local, base)) continue;
+
+      final revision = store.getInt(_revisionKey(owner, collection)) ?? 0;
+      final result = await api.request(
+        '/sync/account-state',
+        method: 'POST',
+        data: <String, dynamic>{
+          'collection': collection,
+          'base_revision': revision,
+          'operation_id': _newOperationId(),
+          'base_payload': base,
+          'payload': local,
+          'upload_only': true,
+        },
+      );
+      if (!current()) return;
+      if (result['success'] != true ||
+          result['upload_only'] != true ||
+          result['server_revision'] is! num ||
+          result['payload'] != null) {
+        throw FormatException('Invalid upload-only account-state response for $collection.');
+      }
+
+      await store.setInt(
+          _revisionKey(owner, collection),
+          (result['server_revision'] as num).toInt());
+      await store.setJson(_baseKey(owner, collection), local);
+      await store.setInt(
+        'sync.$owner.account_state.$collection.last_synced',
+        DateTime.now().toUtc().millisecondsSinceEpoch,
+      );
+    }
+  }
+
+
   Future<void> clearLocal(String owner) async {
     await store.removePrefix('sync.$owner.account_state.');
   }

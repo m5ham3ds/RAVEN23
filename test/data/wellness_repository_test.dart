@@ -82,4 +82,43 @@ void main() {
     expect(repository.dailyLedger('user:1'), isEmpty);
     dio.close();
   });
+
+  test('upload-only wellness returns after upload and does not request a server snapshot',
+      () async {
+    final store = FakeKvStore();
+    final clock = ServerClock(
+      store,
+      now: () => DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
+    );
+    final adapter = FakeDioAdapter()
+      ..enqueueJson({
+        'success': true,
+        'upload_only': true,
+        'server_revision': 3,
+        'server_time_utc': 1000,
+      });
+    final dio = Dio(BaseOptions(baseUrl: 'https://backend.test/api/v1/'))
+      ..httpClientAdapter = adapter;
+    final repository = WellnessRepository(dio, store, clock);
+
+    final result = await repository.sync(
+      'user:1',
+      sessions: [
+        {'id': 'local-session', 'updated_at_utc': 900},
+      ],
+      uploadOnly: true,
+    );
+
+    expect(result.sessions, isEmpty);
+    expect(result.daily, isEmpty);
+    expect(result.full, isFalse);
+    expect(adapter.requests, hasLength(1));
+    expect(adapter.requests.single.data['upload_only'], true);
+    expect(adapter.requests.single.data.containsKey('since_revision'), isFalse);
+    expect(adapter.requests.single.data.containsKey('cursor'), isFalse);
+    await result.save();
+    expect(SyncCursor.load(store, 'user:1', 'wellness').serverRevision, isNull);
+    dio.close();
+  });
+
 }

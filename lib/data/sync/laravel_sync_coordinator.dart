@@ -508,6 +508,89 @@ class LaravelSyncCoordinator {
     }
   }
 
+  Future<bool>? _uploadOnlyInFlight;
+
+  Future<bool> uploadPendingLocalOnly() {
+    final inFlight = _uploadOnlyInFlight;
+    if (inFlight != null) return inFlight;
+    late final Future<bool> shared;
+    shared = _performUploadPendingLocalOnly().whenComplete(() {
+      if (identical(_uploadOnlyInFlight, shared)) {
+        _uploadOnlyInFlight = null;
+      }
+    });
+    _uploadOnlyInFlight = shared;
+    return shared;
+  }
+
+  Future<bool> _performUploadPendingLocalOnly() async {
+    final owner = authenticatedOwner();
+    if (owner == null || !canSync) return false;
+
+    // Guest claims and owner re-keys use their existing full transfer protocol.
+    if (store.getString('sync.guest.claimed_by') == owner ||
+        store.getJson('sync.$owner.owner_rekey') != null) {
+      // Ownership transfers are explicit one-off transactions. Never turn
+      // the periodic upload-only timer into an implicit pull/reconciliation.
+      return false;
+    }
+
+    final generation = LibraryScope.generation;
+    bool current() =>
+        canSync &&
+        authenticatedOwner() == owner &&
+        LibraryScope.owner == owner &&
+        LibraryScope.generation == generation;
+
+    Future<void> retryTransient(Future<void> Function() action) async {
+      for (var attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await action();
+          return;
+        } catch (error) {
+          if (attempt >= 3 || !SyncRunner.isTransientFailure(error)) rethrow;
+          await Future<void>.delayed(Duration(seconds: attempt));
+        }
+      }
+    }
+
+    final local = await _openLibrary(owner);
+    if (!current()) return false;
+    await retryTransient(() => BookmarkSyncEngine(bookmarkRepository)
+        .uploadOnly(owner, local.movies, local.tv, isCurrent: current));
+    if (!current()) return false;
+
+    await retryTransient(() => RecentSyncEngine(recentRepository, clock)
+        .uploadOnly(owner, local.recentMovies, local.recentEpisodes,
+            isCurrent: current));
+    if (!current()) return false;
+
+    await retryTransient(() => WellnessSyncEngine(wellnessRepository, wellness, clock)
+        .uploadOnly(owner, isCurrent: current));
+    if (!current()) return false;
+
+    if (accountStateEngine != null) {
+      await retryTransient(() => accountStateEngine!.uploadOnly(owner, current));
+      if (!current()) return false;
+    }
+
+    if (playlistRepository != null) {
+      final playlistStore = await _openPlaylists(owner);
+      if (!current()) return false;
+      await retryTransient(() => PlaylistSyncEngine(playlistRepository!)
+          .uploadOnly(owner, playlistStore, isCurrent: current));
+      if (!current()) return false;
+    }
+
+    if (!current()) return false;
+    await store.setInt(
+      'sync.$owner.upload_only.last_success_utc',
+      clock.nowUtcMs(),
+    );
+    return true;
+  }
+
+
   /// Periodic foreground pass. Each domain uses its own last-success interval,
   /// while a previous error is retried on the next foreground poll.
   Future<bool> autoSyncAll() {

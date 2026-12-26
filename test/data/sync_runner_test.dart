@@ -12,31 +12,29 @@ DioException connectionFailure() => DioException(
 
 void main() {
   test(
-      'coalesces requests and schedules one follow-up after an in-flight local write',
+      'local data changes do not start an eager cloud sync',
       () async {
     LibraryScope.activate('user:1');
-    final first = Completer<void>();
-    final second = Completer<void>();
     var runs = 0;
     final runner = SyncRunner(
-        canSync: () => true,
-        run: (_, __) async {
-          runs++;
-          if (runs == 1) {
-            await first.future;
-          } else {
-            second.complete();
-          }
-        },
-        autoInterval: const Duration(minutes: 2),
-        debounce: const Duration(seconds: 5));
-    final started = runner.sync();
+      canSync: () => true,
+      run: (_, __) async {
+        runs++;
+      },
+      autoInterval: const Duration(minutes: 2),
+      debounce: const Duration(seconds: 5),
+    );
+
     runner.changed();
-    first.complete();
-    expect(await started, isTrue);
-    await second.future;
-    expect(runs, 2);
-    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(runs, 0);
+
+    // Explicit/manual reconciliation remains an available operation.
+    expect(await runner.sync(), isTrue);
+    expect(runs, 1);
+
+    await runner.flush();
+    expect(runs, 1);
     runner.dispose();
     LibraryScope.activate(null);
   });

@@ -102,6 +102,76 @@ class RecentSyncEngine {
     }
   });
 
+  Future<void> uploadOnly(
+      String owner, Database movies, Database episodes,
+      {bool Function()? isCurrent}) => OwnerTransferGate.write(() async {
+    const movieTable = 'recently_watched_movies_table';
+    const episodeTable = 'recently_watched_tv_shows_table';
+    final movieRows = await movies.query(movieTable, where: 'synced = 0');
+    final episodeRows = await episodes.query(episodeTable, where: 'synced = 0');
+    final operations = <({bool movie, Map<String, dynamic> row})>[
+      for (final row in movieRows) (movie: true, row: row),
+      for (final row in episodeRows) (movie: false, row: row),
+    ];
+
+    for (var start = 0; start < operations.length; start += 450) {
+      if (isCurrent != null && !isCurrent()) return;
+      final chunk = operations.skip(start).take(450).toList();
+      final sentMovies =
+          chunk.where((op) => op.movie).map((op) => op.row).toList();
+      final sentEpisodes =
+          chunk.where((op) => !op.movie).map((op) => op.row).toList();
+      final acknowledgements = await repository.uploadOnly(
+        owner,
+        movies: sentMovies
+            .map((row) => RecentMovie.fromMapObject(row).toLaravelMap())
+            .toList(),
+        episodes: sentEpisodes
+            .map((row) => RecentEpisode.fromMapObject(row).toLaravelMap())
+            .toList(),
+      );
+      if (isCurrent != null && !isCurrent()) return;
+      await _acknowledgeOnly(
+          movies, movieTable, sentMovies, acknowledgements['movies'] as List);
+      await _acknowledgeOnly(episodes, episodeTable, sentEpisodes,
+          acknowledgements['episodes'] as List);
+    }
+  });
+
+  static Future<void> _acknowledgeOnly(
+    Database db,
+    String table,
+    List<Map<String, dynamic>> originals,
+    List corrected,
+  ) async {
+    final acknowledgements = <int, Map<String, dynamic>>{};
+    for (final value in corrected) {
+      if (value is! Map) continue;
+      final row = Map<String, dynamic>.from(value);
+      final id = row['movie_id'] ?? row['episode_id'] ?? row['id'];
+      if (id is int) acknowledgements[id] = row;
+    }
+    await db.transaction((txn) async {
+      for (final original in originals) {
+        final id = original['id'];
+        if (id is! int) continue;
+        final accepted = acknowledgements[id];
+        if (accepted == null) continue;
+        await txn.update(
+          table,
+          <String, Object?>{
+            'synced': 1,
+            'updated_at_utc': accepted['updated_at_utc'],
+            'deleted_at_utc': accepted['deleted_at_utc'],
+          },
+          where: 'id = ? AND updated_at_utc = ? AND synced = 0',
+          whereArgs: <Object?>[id, original['updated_at_utc']],
+        );
+      }
+    });
+  }
+
+
   static int _acknowledgedCount(
     List<Map<String, dynamic>> originals,
     List acknowledged,

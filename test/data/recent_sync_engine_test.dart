@@ -370,4 +370,45 @@ void main() {
     dio.close();
     await dir.delete(recursive: true);
   });
+
+  test('upload-only recent progress sends no cursor and does not acknowledge a pull snapshot',
+      () async {
+    final store = FakeKvStore();
+    final clock = ServerClock(
+      store,
+      now: () => DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
+    );
+    final adapter = FakeDioAdapter()
+      ..enqueueJson({
+        'success': true,
+        'upload_only': true,
+        'sync_contract_version': 2,
+        'server_revision': 4,
+        'server_time_utc': 1000,
+        'uploads': {
+          'movies': [_movie(7, 700)],
+          'episodes': [],
+        },
+      });
+    final dio = Dio(
+      BaseOptions(baseUrl: 'https://backend.test/api/v1/'),
+    )..httpClientAdapter = adapter;
+    final repository = RecentlyWatchedRepository(dio, store, clock);
+
+    final result = await repository.uploadOnly(
+      'user:1',
+      movies: [_movie(7, 700)],
+    );
+
+    expect(result['movies'], hasLength(1));
+    expect(result['episodes'], isEmpty);
+    expect(adapter.requests, hasLength(1));
+    expect(adapter.requests.single.data['upload_only'], true);
+    expect(adapter.requests.single.data['sync_contract_version'], 2);
+    expect(adapter.requests.single.data.containsKey('since_revision'), isFalse);
+    expect(adapter.requests.single.data.containsKey('cursor'), isFalse);
+    expect(store.getJson('sync.user:1.recent.cursor'), isNull);
+    dio.close();
+  });
+
 }

@@ -218,6 +218,7 @@ class PlaylistRepository {
     int? since,
     int? until,
     int? cursor,
+    bool uploadOnly = false,
   }) async {
     final response = await _dio.post<dynamic>(
       'sync/playlists',
@@ -229,6 +230,7 @@ class PlaylistRepository {
           'operations': <Map<String, Object?>>[
             for (final operation in operations) operation.toJson(),
           ],
+        if (uploadOnly) 'upload_only': true,
       },
       options: _options(owner),
     );
@@ -236,7 +238,9 @@ class PlaylistRepository {
     if (body is! Map ||
         body['success'] != true ||
         body['server_revision'] is! int ||
-        body['items'] is! List) {
+        (uploadOnly
+            ? body['upload_only'] != true || body['results'] is! List
+            : body['items'] is! List)) {
       throw const FormatException('Invalid playlist sync response');
     }
     return PlaylistSyncPage(
@@ -254,23 +258,28 @@ class PlaylistRepository {
               result['status'] is String)
             result['operation_id'] as String: result['status'] as String,
       },
-      lists: <PlaylistRecordChange>[
-        for (final list in body['playlists'] as List? ?? const <Object>[])
-          if (list is Map)
-            PlaylistRecordChange(
-              PlaylistRecord.fromJson(Map<String, dynamic>.from(list)),
-              deleted: list['deleted'] == true,
-            ),
-      ],
-      items: <PlaylistEntryChange>[
-        for (final item in body['items'] as List)
-          if (item is Map)
-            PlaylistEntryChange(
-              PlaylistEntry.fromJson(Map<String, dynamic>.from(item)),
-              deleted: item['deleted'] == true,
-            ),
-      ],
-      nextCursor: (body['next_cursor'] as num?)?.toInt(),
+      lists: uploadOnly
+          ? const <PlaylistRecordChange>[]
+          : <PlaylistRecordChange>[
+              for (final list in body['playlists'] as List? ?? const <Object>[])
+                if (list is Map)
+                  PlaylistRecordChange(
+                    PlaylistRecord.fromJson(Map<String, dynamic>.from(list)),
+                    deleted: list['deleted'] == true,
+                  ),
+            ],
+      items: uploadOnly
+          ? const <PlaylistEntryChange>[]
+          : <PlaylistEntryChange>[
+              for (final item in body['items'] as List)
+                if (item is Map)
+                  PlaylistEntryChange(
+                    PlaylistEntry.fromJson(Map<String, dynamic>.from(item)),
+                    deleted: item['deleted'] == true,
+                  ),
+            ],
+      nextCursor:
+          uploadOnly ? null : (body['next_cursor'] as num?)?.toInt(),
     );
   }
 

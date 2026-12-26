@@ -454,6 +454,46 @@ class PlaylistStore {
   
   });
 
+  /// Acknowledges upload-only operations without reading or replacing the
+  /// confirmed playlist snapshot or advancing its pull checkpoint.
+  Future<void> acknowledgeOperations({
+    required Iterable<String> answered,
+    Map<String, String> operationStatuses = const <String, String>{},
+  }) => OwnerTransferGate.write(() async {
+    await database.transaction((txn) async {
+      for (final entry in operationStatuses.entries) {
+        final pendingKey = _transferPendingPrefix + entry.key;
+        final pending = await txn.query(
+          _meta,
+          where: 'key = ?',
+          whereArgs: <Object?>[pendingKey],
+          limit: 1,
+        );
+        if (pending.isEmpty) continue;
+        if (entry.value == 'applied') {
+          await txn.delete(_meta,
+              where: 'key = ?', whereArgs: <Object?>[pendingKey]);
+        } else if (entry.value == 'rejected') {
+          await txn.insert(
+            _meta,
+            <String, Object?>{
+              'key': _transferRejectedPrefix + entry.key,
+              'value': 'rejected',
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          await txn.delete(_meta,
+              where: 'key = ?', whereArgs: <Object?>[pendingKey]);
+        }
+      }
+      for (final id in answered) {
+        await txn.delete(_queue,
+            where: 'operation_id = ?', whereArgs: <Object?>[id]);
+      }
+    });
+  });
+
+
   /// Records what Laravel said about a list's sharing straight away, ahead
   /// of the sync that would bring it, so the link can be shown at once.
   Future<void> saveRecord(PlaylistRecord record) =>

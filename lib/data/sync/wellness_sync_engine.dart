@@ -12,6 +12,70 @@ class WellnessSyncEngine {
   final WellnessDatabaseController database;
   final ServerClock clock;
 
+  Future<void> uploadOnly(String owner, {bool Function()? isCurrent}) =>
+      OwnerTransferGate.write(() async {
+    final pending = await database.pendingSessions(owner);
+    final summaries = {
+      for (final row in await database.dailySummaries(owner))
+        row['local_day'] as String: row
+    };
+    final ledger = repository.dailyLedger(owner);
+    final plan = planDailyWrites(ledger: ledger, local: {
+      for (final entry in summaries.entries)
+        entry.key: entry.value['updated_at_utc'] as int?
+    });
+    final daily = <Map<String, dynamic>>[
+      for (final day in plan.sets) {...summaries[day]!}..remove('owner_id'),
+      for (final day in plan.deletes)
+        if (ledger[day] != null)
+          {
+            'local_day': day,
+            'timezone_offset_minutes': 0,
+            'watched_ms': 0,
+            'movie_ms': 0,
+            'episode_ms': 0,
+            'live_ms': 0,
+            'completed_movies': 0,
+            'completed_episodes': 0,
+            'session_count': 0,
+            'updated_at_utc': clock.nowUtcMs(),
+          },
+    ];
+    if (pending.isEmpty && daily.isEmpty) return;
+    if (isCurrent != null && !isCurrent()) return;
+    final result = await repository.sync(
+      owner,
+      sessions: pending.map((row) => row.toLaravelMap()).toList(),
+      daily: daily,
+      uploadOnly: true,
+    );
+    if (isCurrent != null && !isCurrent()) return;
+    final db = await database.database;
+    await db.transaction((txn) async {
+      for (var i = 0; i < pending.length; i++) {
+        final original = pending[i];
+        final corrected = result.uploadedSessions[i];
+        await txn.update(
+          'wellness_sessions',
+          <String, Object?>{
+            'synced': 1,
+            'updated_at_utc': corrected['updated_at_utc'],
+            'deleted_at_utc': corrected['deleted_at_utc'],
+          },
+          where:
+              'owner_id = ? AND id = ? AND updated_at_utc = ? AND synced = 0',
+          whereArgs: [
+            owner,
+            original.id,
+            original.updatedAtUtc.millisecondsSinceEpoch,
+          ],
+        );
+      }
+    });
+    await result.save();
+  });
+
+
   Future<void> sync(String owner, {bool Function()? isCurrent}) => OwnerTransferGate.write(() async {
     final pending = await database.pendingSessions(owner);
     final summaries = {

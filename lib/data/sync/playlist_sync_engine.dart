@@ -61,4 +61,33 @@ class PlaylistSyncEngine {
         return await store.pendingCount() > 0 &&
         operations.length >= PlaylistRepository.maxOperations;
       });
+
+  Future<void> uploadOnly(String owner, PlaylistStore store,
+      {bool Function()? isCurrent}) => OwnerTransferGate.write(() async {
+    bool current() => isCurrent == null || isCurrent();
+    for (var batch = 0; batch < 100; batch++) {
+      if (!current()) return;
+      final operations =
+          await store.pending(limit: PlaylistRepository.maxOperations);
+      if (operations.isEmpty) return;
+      final since = await store.checkpoint();
+      final response = await repository.sync(
+        owner: owner,
+        operations: operations,
+        since: since,
+        uploadOnly: true,
+      );
+      if (!current()) return;
+      await store.acknowledgeOperations(
+        answered: response.answered,
+        operationStatuses: response.operationStatuses,
+      );
+      if (response.answered.isEmpty) {
+        throw StateError('Laravel did not acknowledge any queued playlist operation.');
+      }
+    }
+    if (await store.pendingCount() > 0) {
+      throw StateError('Playlist upload-only batch limit was reached.');
+    }
+  });
 }

@@ -42,18 +42,29 @@ class BookmarkRepository {
       _serialized(
           () => _sync(owner, movies, tvShows, deletedMedia: deletedMedia));
 
+  Future<void> uploadOnly(
+          String owner, List<Movie> movies, List<TV> tvShows,
+          {List<Map<String, dynamic>> deletedMedia = const []}) =>
+      _serialized(() async {
+        await _sync(owner, movies, tvShows,
+            deletedMedia: deletedMedia, uploadOnly: true);
+      });
+
   Future<({List<Movie> movies, List<TV> tvShows})> _sync(
       String owner, List<Movie> movies, List<TV> tvShows,
-      {List<Map<String, dynamic>> deletedMedia = const []}) =>
+      {List<Map<String, dynamic>> deletedMedia = const [],
+      bool uploadOnly = false}) =>
       OwnerTransferGate.write(() async {
         final key = 'sync.$owner.bookmarks.known';
         final known =
         (_store.getJson(key) as List?)?.cast<String>().toSet() ?? <String>{};
         final pending = _pending(owner);
         final uploadKnown = known.difference(pending);
-        final local = {
-        for (final m in movies) 'movie:${m.id}',
-        for (final t in tvShows) 'tv:${t.id}'
+        final local = <String>{
+        for (final m in movies)
+          if (m.id != null) 'movie:${m.id}',
+        for (final t in tvShows)
+          if (t.id != null) 'tv:${t.id}'
         };
         final deletions = <Map<String, dynamic>>[
         ...deletedMedia,
@@ -68,16 +79,30 @@ class BookmarkRepository {
         'media_id': int.parse(id.split(':').last)
         },
         ];
+        final uploadMovies = movies
+            .where((m) => m.id != null && !uploadKnown.contains('movie:${m.id}'))
+            .toList(growable: false);
+        final uploadTv = tvShows
+            .where((t) => t.id != null && !uploadKnown.contains('tv:${t.id}'))
+            .toList(growable: false);
+        final deletedKeys = deletions
+            .map((row) => '${row['media_type']}:${row['media_id']}')
+            .toSet();
+        if (uploadOnly &&
+            uploadMovies.isEmpty &&
+            uploadTv.isEmpty &&
+            deletions.isEmpty) {
+          return (movies: movies, tvShows: tvShows);
+        }
         final response = await _dio.post<dynamic>('sync/bookmarks',
         data: {
+        if (uploadOnly) 'upload_only': true,
         'movies': [
-        for (final m in movies)
-        if (m.id != null && !uploadKnown.contains('movie:${m.id}'))
+        for (final m in uploadMovies)
         {...m.toMap(), 'genre_ids': m.genreIds ?? []}
         ],
         'tvShows': [
-        for (final t in tvShows)
-        if (t.id != null && !uploadKnown.contains('tv:${t.id}'))
+        for (final t in uploadTv)
         {...t.toMap(), 'genre_ids': t.genreIds ?? []}
         ],
         'deleted_media': deletions,
@@ -85,11 +110,18 @@ class BookmarkRepository {
         options: Options(
         extra: {'cachePolicy': CachePolicy.noStore, 'syncOwner': owner}));
         final body = response.data;
-        if (body is! Map ||
-        body['success'] != true ||
-        body['movies'] is! List ||
-        body['tvShows'] is! List) {
-        throw const FormatException('Invalid bookmark sync response');
+        if (body is! Map || body['success'] != true) {
+          throw const FormatException('Invalid bookmark sync response');
+        }
+        if (uploadOnly) {
+          final nextKnown = <String>{...known, ...local}
+            ..removeAll(deletedKeys);
+          await _store.setJson(key, nextKnown.toList()..sort());
+          await _journal(owner, (current) => current.removeAll(pending));
+          return (movies: movies, tvShows: tvShows);
+        }
+        if (body['movies'] is! List || body['tvShows'] is! List) {
+          throw const FormatException('Invalid bookmark sync response');
         }
         final mergedMovies = (body['movies'] as List)
         .map((row) => _movie(Map<String, dynamic>.from(row as Map)))
