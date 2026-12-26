@@ -162,28 +162,90 @@ class StreamDownloadStore private constructor(context: Context) {
                 if (finished.get()) return
                 try {
                     val selection = arguments["audioTrack"] as? Map<*, *>
-                    if (selection != null) {
-                        check(tracksInfoAvailable) { "Audio track information is unavailable." }
+                    val rawSelectedVideoHeight = arguments["selectedVideoHeight"]
+                    val selectedVideoHeight = (rawSelectedVideoHeight as? Number)?.toInt()
+                    if (rawSelectedVideoHeight != null && rawSelectedVideoHeight != JSONObject.NULL) {
+                        check(selectedVideoHeight != null && selectedVideoHeight > 0) {
+                            "The selected video quality is invalid."
+                        }
+                    }
+                    if (selectedVideoHeight != null || selection != null) {
+                        check(tracksInfoAvailable) {
+                            "The selected video/audio tracks are unavailable in this manifest."
+                        }
+                        check(helper.periodCount > 0) {
+                            "The selected video/audio track information is unavailable."
+                        }
                         for (period in 0 until helper.periodCount) {
-                            val override = DownloadAudioTracks.findOverride(helper.getTracks(period), selection)
-                            // Never silently substitute the default language if a manifest changed.
-                            checkNotNull(override) { "The selected audio track is no longer available." }
-                            helper.replaceTrackSelections(
-                                period,
-                                trackParameters(arguments).buildUpon()
-                                    .setOverrideForType(override)
-                                    .build(),
-                            )
-                            check(helper.getTracks(period).groups.any { group ->
-                                group.mediaTrackGroup == override.mediaTrackGroup &&
-                                    override.trackIndices.all { group.isTrackSelected(it) }
-                            }) { "The selected audio track could not be selected for download." }
+                            var parameters = trackParameters(arguments)
+                            if (selectedVideoHeight != null) {
+                                val videoOverride = DownloadVideoTracks.exactOverride(
+                                    helper.getTracks(period),
+                                    selectedVideoHeight,
+                                )
+                                parameters = parameters.buildUpon()
+                                    .setOverrideForType(videoOverride)
+                                    .build()
+                            }
+                            if (selection != null) {
+                                val audioOverride = DownloadAudioTracks.findOverride(
+                                    helper.getTracks(period),
+                                    selection,
+                                )
+                                // Never silently substitute the default language if a manifest changed.
+                                checkNotNull(audioOverride) {
+                                    "The selected audio track is no longer available."
+                                }
+                                parameters = parameters.buildUpon()
+                                    .setOverrideForType(audioOverride)
+                                    .build()
+                            }
+                            helper.replaceTrackSelections(period, parameters)
+                            if (selectedVideoHeight != null) {
+                                check(
+                                    DownloadVideoTracks.hasSelectedHeight(
+                                        helper.getTracks(period),
+                                        selectedVideoHeight,
+                                    ),
+                                ) {
+                                    "The exact selected ${selectedVideoHeight}p rendition could not be selected."
+                                }
+                            }
+                            if (selection != null) {
+                                check(helper.getTracks(period).groups.any { group ->
+                                    group.type == androidx.media3.common.C.TRACK_TYPE_AUDIO &&
+                                        group.isTrackSelected(group.mediaTrackGroup.indexOf(0))
+                                } || helper.getTracks(period).groups.any { group ->
+                                    group.type == androidx.media3.common.C.TRACK_TYPE_AUDIO &&
+                                        DownloadAudioTracks.findOverride(helper.getTracks(period), selection)
+                                            ?.let { override ->
+                                                group.mediaTrackGroup == override.mediaTrackGroup &&
+                                                    override.trackIndices.all { group.isTrackSelected(it) }
+                                            } == true
+                                }) {
+                                    "The selected audio track could not be selected for download."
+                                }
+                            }
                         }
                     }
                     if (metadata.optJSONObject("source") != null) {
                         check(tracksInfoAvailable) { "The original download tracks are unavailable." }
                         val expected = metadata.optJSONArray("selectedTracks")
-                        if (expected != null) DownloadTrackIdentity.restore(helper, expected, trackParameters(arguments))
+                        if (expected != null) {
+                            DownloadTrackIdentity.restore(helper, expected, trackParameters(arguments))
+                        }
+                        if (selectedVideoHeight != null) {
+                            for (period in 0 until helper.periodCount) {
+                                check(
+                                    DownloadVideoTracks.hasSelectedHeight(
+                                        helper.getTracks(period),
+                                        selectedVideoHeight,
+                                    ),
+                                ) {
+                                    "The original exact video rendition is no longer available."
+                                }
+                            }
+                        }
                         metadata.put("selectedTracks", DownloadTrackIdentity.capture(helper))
                     }
                 } catch (error: Exception) {
@@ -281,14 +343,16 @@ class StreamDownloadStore private constructor(context: Context) {
     }
 
     private fun trackParameters(arguments: Map<*, *>): TrackSelectionParameters {
-        val maxVideoHeight = (arguments["maxVideoHeight"] as? Number)?.toInt()
+        val selectedVideoHeight = (arguments["selectedVideoHeight"] as? Number)?.toInt()
             ?.takeIf { it > 0 }
+        val maxVideoHeight = selectedVideoHeight
+            ?: (arguments["maxVideoHeight"] as? Number)?.toInt()?.takeIf { it > 0 }
 
         return TrackSelectionParameters.Builder(appContext)
-            .setForceHighestSupportedBitrate(true)
-            // Prefer English when the manifest has it. When it does not,
-            // Media3 falls back to the stream's declared default/original
-            // language without asking the user to pick an audio track.
+            // Explicit quality selection is a pinned track override, not adaptive
+            // highest-bitrate selection. The generic Auto policy remains limited
+            // to calls that do not carry a concrete requested height.
+            .setForceHighestSupportedBitrate(selectedVideoHeight == null)
             .setPreferredAudioLanguages(*preferredAudioLanguages(arguments).toTypedArray())
             .apply {
                 if (maxVideoHeight != null) {
@@ -497,6 +561,7 @@ class StreamDownloadStore private constructor(context: Context) {
         put("subtitleStatus", if (subtitleRequested) "pending" else "none")
         put("format", arguments["format"] as? String ?: "")
         put("maxVideoHeight", arguments["maxVideoHeight"] ?: JSONObject.NULL)
+        put("selectedVideoHeight", arguments["selectedVideoHeight"] ?: JSONObject.NULL)
         put("expectedDurationMs", (arguments["expectedDurationMs"] as? Number)?.toLong() ?: 0L)
         put("estimatedDownloadBytes", (arguments["estimatedDownloadBytes"] as? Number)?.toLong() ?: 0L)
         put("audioLanguages", JSONArray(preferredAudioLanguages(arguments)))
