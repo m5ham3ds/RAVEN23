@@ -425,6 +425,20 @@ abstract final class PlaybackQualityCatalog {
     return List<QualityCatalogEntry>.unmodifiable(active);
   }
 
+  /// HLS/DASH URLs can be mislabeled with a concrete quality while still
+  /// pointing to a master manifest. Treat every manifest as requiring an
+  /// exact native track pin when a user selects it.
+  static bool requiresTrackPin(QualityCatalogEntry entry) {
+    if (entry.isAdaptive) return true;
+    final link = entry.link;
+    final uri = Uri.tryParse(link.url?.trim() ?? '');
+    final path = uri?.path.toLowerCase() ?? '';
+    return link.isM3U8 == true ||
+        link.isDash == true ||
+        path.endsWith('.m3u8') ||
+        path.endsWith('.mpd');
+  }
+
   static String _displayQualityIdentity(QualityCatalogEntry entry) {
     final height = entry.height ?? entry.adaptiveTargetHeight;
     if (height != null && height > 0) return 'height:$height';
