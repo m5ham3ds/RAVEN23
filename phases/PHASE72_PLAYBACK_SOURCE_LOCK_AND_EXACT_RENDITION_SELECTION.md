@@ -3,7 +3,7 @@
 - Date: 26 December 2026
 - Repository: `m5ham3ds/RAVEN23`
 - Branch: `main`
-- Status: implementation committed; GitHub Actions validation pending; physical-device playback acceptance remains open.
+- Status: GitHub Actions CI passed on main commit a8c812207cd2666bc2b410016c8fd5b458080eca; physical-device playback and actual-download acceptance remain open.
 
 ## User-visible defects
 
@@ -51,15 +51,25 @@ PHASE63.30 previously allowed the first app-owned Auto pass to switch to a concr
 
 | Gate | Status |
 |---|---|
-| Active-source-only startup quality regression | Added; CI pending |
-| Exact offline request payload regression | Added; CI pending |
-| Media3 exact HLS/DASH rendition contract tests | Added; CI pending |
-| Flutter formatter and analyzer | Pending CI |
-| Focused Flutter regression suite | Pending CI |
-| Android unit tests and ARM64 APK build | Pending CI |
+| Active-source-only startup quality regression | **Passed** in the focused Flutter suite |
+| Exact offline request payload regression | **Passed** in the focused Flutter suite |
+| Media3 exact HLS/DASH rendition contract tests | **Passed** — 24 offline-download/Media3 cases |
+| Flutter formatter and analyzer | **Passed** |
+| Focused Flutter regression suite | **Passed** — 697 tests |
+| Android unit tests and ARM64 APK build | **Passed** — 27 Android contract cases and Release APK |
 | Runtime movie/series/anime playback without source switching | Physical-device test required |
 | Manual cross-server quality selection | Physical-device test required |
 | Actual downloaded HLS/DASH rendition compared with selected label | Physical-device test required |
 | Error recovery leaves source unchanged | Physical-device test required |
 
-PHASE72 is not accepted until GitHub Actions passes and the playback/download checks are exercised on the user's Android device. No physical-device pass is claimed by this source change alone.
+All automated PHASE72 CI gates passed. Physical-device acceptance remains open until playback stays on the selected source, manual cross-server quality selection works, error recovery leaves the source unchanged, and the downloaded HLS/DASH file is verified to contain the selected rendition. No physical-device pass is claimed by CI alone.
+
+
+## CI evidence — 26 December 2026
+
+- Android APK workflow: https://github.com/m5ham3ds/RAVEN23/actions/runs/51990411057 — success.
+- Flutter-to-Laravel HTTP E2E: https://github.com/m5ham3ds/RAVEN23/actions/runs/51990411015 — success.
+- Android focused Gradle task: BUILD SUCCESSFUL; 27 cases (3 Mihon ABI + 24 Media3/offline-download), 0 failures, 0 errors, 0 skipped.
+- Release APK: 47,502,089 bytes (45.30 MiB), application ID com.m5ham3ds.raven23, native ABI arm64-v8a only (6 native libraries).
+- GitHub Actions artifact ID: 17929335403 (RAVEN23-apk).
+- APK SHA-256: 70ba1adfc8d76da85958e2580808f29c706dc765dcc7c1b22f9f2f62567812a3.

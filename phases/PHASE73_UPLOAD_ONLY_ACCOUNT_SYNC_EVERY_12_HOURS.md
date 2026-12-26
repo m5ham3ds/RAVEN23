@@ -1,6 +1,6 @@
 # PHASE73 — Upload-only account sync every 12 hours
 
-**Status:** Implementation prepared; GitHub Actions and device acceptance are pending.
+**Status:** Automated GitHub Actions CI passed on app main commit a8c812207cd2666bc2b410016c8fd5b458080eca and backend main commit 48593422f7db8442c6fe00195787dc5165638265; physical-device acceptance remains pending.
 
 ## Goal
 
@@ -43,6 +43,30 @@ Guest-to-account ownership transfer and legacy-owner re-key remain explicit one-
 - Android Gradle, Media3/download ABI tests, and ARM64 APK build remain independent gates for PHASE72 and must not be represented as completed by this phase.
 - Physical-device acceptance remains required: create or edit local account data, confirm it uploads once, reopen the app repeatedly without a second upload, and confirm a new upload becomes due only after 12 hours.
 
-## Current result
+## CI verification — 26 December 2026
 
-The app and backend changes, as well as focused regression tests, are prepared for main-branch CI. This report must be updated with exact workflow run IDs, job outcomes, and APK artifact evidence after CI completes. No CI pass or physical-device acceptance is claimed here.
+**App repository**
+
+- Android APK workflow: https://github.com/m5ham3ds/RAVEN23/actions/runs/51990411057 — success.
+- Flutter-to-Laravel HTTP E2E: https://github.com/m5ham3ds/RAVEN23/actions/runs/51990411015 — success.
+- Dart formatting, Flutter Analyze, and focused Flutter regression suite — success; 697 tests passed.
+- The lifecycle test verifies one upload on first eligibility, no second upload at 11 hours, no work while backgrounded, and one further upload only after 12 hours when the app resumes.
+- Android Gradle Wrapper — success.
+- Android ABI/Media3/offline-download contracts — 27/27 passed (3 Mihon ABI + 24 offline-download/Media3), with zero failures, errors, or skipped cases.
+- Release APK built and audited: application ID com.m5ham3ds.raven23; arm64-v8a only; 47,502,089 bytes (45.30 MiB); 6 native libraries.
+- APK artifact: RAVEN23-apk, artifact ID 17929335403. SHA-256: 70ba1adfc8d76da85958e2580808f29c706dc765dcc7c1b22f9f2f62567812a3.
+
+**Backend repository**
+
+- Docker and portable runtime: https://github.com/m5ham3ds/RAVEN23-BACKEND/actions/runs/51989603129 — success, including SQLite, restricted-role PostgreSQL, migration/backup/restore, S3Mock and isolated rollback rehearsal.
+- Security scans: https://github.com/m5ham3ds/RAVEN23-BACKEND/actions/runs/51989603127 — success, including the production-image vulnerability policy.
+- Authentication regression: https://github.com/m5ham3ds/RAVEN23-BACKEND/actions/runs/51989603130 — success.
+- Laravel Pint: https://github.com/m5ham3ds/RAVEN23-BACKEND/actions/runs/51989603068 — success.
+- Signed SLSA provenance and SBOM attestations were generated for the release and rollback images.
+- Composer security floor: nesbot/carbon ^3.17. The rollback rehearsal accepts only this reviewed Composer constraint difference and fails closed on other manifest changes.
+
+## Current result and remaining acceptance
+
+All automated CI gates for PHASE73 and the associated Android build passed. Automatic startup/login paths now schedule the upload-only worker rather than invoking syncAll; guest ownership transfer and legacy-owner re-key remain explicit one-off operations.
+
+Physical-device acceptance is still required. On the Android device, verify that local pending edits upload once when the account first becomes eligible; repeated reopen/background/foreground cycles before 12 hours do not trigger another upload; local edits remain pending until their next due upload; an upload-only request does not download or apply remote data or display a normal sync-complete notification; and the next upload becomes due after 12 hours. CI alone is not a physical-device pass.
