@@ -158,12 +158,14 @@ void main() {
   testWidgets('catalogue notice reserves layout and is hidden at login gate',
       (tester) async {
     final runtime = SourceCatalogBootstrapRuntime.instance;
+    final identity = ValueNotifier<String?>('guest');
     final gate = Completer<void>();
     runtime.configure(() => gate.future);
 
     await tester.pumpWidget(
       MaterialApp(
         home: SourceCatalogSyncNotice(
+          identity: identity,
           child: const Scaffold(
             body: Center(child: Text('page content')),
           ),
@@ -182,6 +184,19 @@ void main() {
     expect(find.text('جارٍ تحديث مصادر التشغيل'), findsOneWidget);
     expect(find.text('page content'), findsOneWidget);
 
+    // SessionGate clears all private banners on account change. The public
+    // source setup notice should be re-presented afterward while still active.
+    identity.value = 'user:7';
+    ScaffoldMessenger.of(
+      tester.element(find.byType(Scaffold)),
+    ).clearMaterialBanners();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(MaterialBanner), findsOneWidget);
+    expect(find.text('جارٍ تحديث مصادر التشغيل'), findsOneWidget);
+
+    identity.value = null;
     await runtime.setBrowsingEnabled(false);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
@@ -192,5 +207,6 @@ void main() {
     gate.complete();
     await enabling;
     await tester.pumpWidget(const SizedBox.shrink());
+    identity.dispose();
   });
 }

@@ -36,22 +36,17 @@ class _SessionGateState extends State<SessionGate> {
     final identityChanged = identity != _identity;
     _identity = identity;
     setState(() {});
-    final expired = widget.session.state
-        .maybeWhen(expired: () => true, orElse: () => false);
-    if (identityChanged || expired) {
+    if (identityChanged ||
+        widget.session.state
+            .maybeWhen(expired: () => true, orElse: () => false)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final navigator = InAppMessagingService.navigatorKey.currentState ??
             Navigator.maybeOf(context, rootNavigator: true);
         final messenger =
             ScaffoldMessenger.maybeOf(navigator?.context ?? context);
-        // Preserve active browsing notices when moving between a guest and
-        // an authenticated account. Clear stale banners only after browsing
-        // ends or the session expires.
-        if (identity == null || expired) {
-          messenger?.clearMaterialBanners();
-          messenger?.removeCurrentMaterialBanner();
-        }
+        messenger?.clearMaterialBanners();
+        messenger?.removeCurrentMaterialBanner();
         navigator?.popUntil((route) => route.isFirst);
       });
     }

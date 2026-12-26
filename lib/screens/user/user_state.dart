@@ -67,6 +67,7 @@ class _UserStateState extends State<UserState> {
     }
 
     return SourceCatalogSyncNotice(
+      identity: _gateIdentity,
       child: SessionGate(session: AuthRuntime.session, builder: shell),
     );
   }

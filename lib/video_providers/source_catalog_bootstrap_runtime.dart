@@ -217,10 +217,12 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
 class SourceCatalogSyncNotice extends StatefulWidget {
   const SourceCatalogSyncNotice({
     required this.child,
+    required this.identity,
     super.key,
   });
 
   final Widget child;
+  final ValueListenable<String?> identity;
 
   @override
   State<SourceCatalogSyncNotice> createState() =>
@@ -236,7 +238,18 @@ class _SourceCatalogSyncNoticeState extends State<SourceCatalogSyncNotice> {
   @override
   void initState() {
     super.initState();
+    widget.identity.addListener(_onIdentityChanged);
     _runtime.addListener(_schedulePresentationUpdate);
+  }
+
+  @override
+  void didUpdateWidget(SourceCatalogSyncNotice oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.identity != widget.identity) {
+      oldWidget.identity.removeListener(_onIdentityChanged);
+      widget.identity.addListener(_onIdentityChanged);
+      _onIdentityChanged();
+    }
   }
 
   @override
@@ -246,67 +259,86 @@ class _SourceCatalogSyncNoticeState extends State<SourceCatalogSyncNotice> {
     _schedulePresentationUpdate();
   }
 
+  /// SessionGate clears all banners when identity changes to protect private
+  /// account messages. Re-present only the public source-setup notice on the
+  /// following frame, after that cleanup has completed.
+  void _onIdentityChanged() {
+    _bannerShown = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _presentNotice();
+      });
+    });
+  }
+
   void _schedulePresentationUpdate() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context) ?? _messenger;
-      if (messenger == null) return;
-      _messenger = messenger;
-
-      final shouldShow = _runtime.isBrowsingEnabled &&
-          _runtime.isVisible &&
-          _runtime.phase == SourceCatalogSyncPhase.syncing;
-      if (shouldShow && !_bannerShown) {
-        final theme = Theme.of(context);
-        messenger.showMaterialBanner(
-          MaterialBanner(
-            backgroundColor: theme.colorScheme.surfaceContainerLow,
-            surfaceTintColor: theme.colorScheme.surfaceTint,
-            dividerColor: theme.colorScheme.outlineVariant,
-            elevation: 1,
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
-            leadingPadding: const EdgeInsetsDirectional.only(end: 12),
-            leading: SizedBox(
-              width: 18,
-              height: 18,
-              child: _runtime.lastError == null
-                  ? CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: theme.colorScheme.primary,
-                    )
-                  : Icon(
-                      Icons.cloud_sync_outlined,
-                      size: 19,
-                      color: theme.colorScheme.primary,
-                    ),
-            ),
-            content: Text(
-              _runtime.lastError == null
-                  ? 'جارٍ تحديث مصادر التشغيل'
-                  : 'تعذّر تحديث المصادر؛ ستتم إعادة المحاولة تلقائيًا',
-              style: theme.textTheme.bodyMedium,
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () {
-                  messenger.hideCurrentMaterialBanner();
-                  _bannerShown = false;
-                },
-                child: const Text('إخفاء'),
-              ),
-            ],
-          ),
-        );
-        _bannerShown = true;
-      } else if (!shouldShow && _bannerShown) {
-        messenger.hideCurrentMaterialBanner();
-        _bannerShown = false;
-      }
+      _presentNotice();
     });
+  }
+
+  void _presentNotice() {
+    final messenger = ScaffoldMessenger.maybeOf(context) ?? _messenger;
+    if (messenger == null) return;
+    _messenger = messenger;
+
+    final shouldShow = _runtime.isBrowsingEnabled &&
+        _runtime.isVisible &&
+        _runtime.phase == SourceCatalogSyncPhase.syncing;
+    if (shouldShow && !_bannerShown) {
+      final theme = Theme.of(context);
+      messenger.showMaterialBanner(
+        MaterialBanner(
+          backgroundColor: theme.colorScheme.surfaceContainerLow,
+          surfaceTintColor: theme.colorScheme.surfaceTint,
+          dividerColor: theme.colorScheme.outlineVariant,
+          elevation: 1,
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
+          leadingPadding: const EdgeInsetsDirectional.only(end: 12),
+          leading: SizedBox(
+            width: 18,
+            height: 18,
+            child: _runtime.lastError == null
+                ? CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: theme.colorScheme.primary,
+                  )
+                : Icon(
+                    Icons.cloud_sync_outlined,
+                    size: 19,
+                    color: theme.colorScheme.primary,
+                  ),
+          ),
+          content: Text(
+            _runtime.lastError == null
+                ? 'جارٍ تحديث مصادر التشغيل'
+                : 'تعذّر تحديث المصادر؛ ستتم إعادة المحاولة تلقائيًا',
+            style: theme.textTheme.bodyMedium,
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () {
+                messenger.hideCurrentMaterialBanner();
+                _bannerShown = false;
+              },
+              child: const Text('إخفاء'),
+            ),
+          ],
+        ),
+      );
+      _bannerShown = true;
+    } else if (!shouldShow && _bannerShown) {
+      messenger.hideCurrentMaterialBanner();
+      _bannerShown = false;
+    }
   }
 
   @override
   void dispose() {
+    widget.identity.removeListener(_onIdentityChanged);
     _runtime.removeListener(_schedulePresentationUpdate);
     if (_bannerShown) _messenger?.hideCurrentMaterialBanner();
     super.dispose();
