@@ -2124,14 +2124,8 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     _ => 'video/mp4',
   };
 
-  void _applyPreferredAdaptiveQuality({
-    bool allowAppAutomaticQuality = true,
-    int? preferredHeightOverride,
-  }) {
-    final configuredHeight = widget.settings.defaultVideoResolution;
-    final preferredHeight = configuredHeight > 0
-        ? configuredHeight
-        : (preferredHeightOverride ?? 0);
+  void _applyPreferredAdaptiveQuality({bool allowAppAutomaticQuality = true}) {
+    final preferredHeight = widget.settings.defaultVideoResolution;
     if (preferredHeight > 0) {
       _appAutomaticQualityPending = false;
       _appAutomaticQualityApplied = true;
@@ -2224,19 +2218,41 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
             : tracks
                   .where((track) => track.height! <= preferredHeight)
                   .toList(growable: false);
-        final selected = exact.isNotEmpty
-            ? exact.first
-            : atOrBelow.isNotEmpty
-            ? atOrBelow.reduce(
-                (best, track) => track.height! > best.height!
-                    ? track
-                    : best,
+        final fallbackHeight = preferredHeight == null
+            ? PlaybackAutoQualityPolicy.chooseHeight(
+                renditions: tracks.map(
+                  (track) => PlaybackQualityRendition(
+                    height: track.height ?? 0,
+                    bitrateBitsPerSecond: track.bitrate,
+                  ),
+                ),
               )
-            : tracks.reduce(
-                (best, track) => track.height! < best.height!
-                    ? track
-                    : best,
-              );
+            : null;
+        final fallbackTracks = fallbackHeight == null
+            ? const <BetterPlayerAsmsTrack>[]
+            : tracks
+                  .where((track) => track.height == fallbackHeight)
+                  .toList(growable: false);
+        final selectedPool = exact.isNotEmpty
+            ? exact
+            : atOrBelow.isNotEmpty
+            ? atOrBelow
+            : fallbackTracks.isNotEmpty
+            ? fallbackTracks
+            : tracks
+                  .where(
+                    (track) =>
+                        track.height ==
+                        tracks
+                            .map((candidate) => candidate.height!)
+                            .reduce((a, b) => a < b ? a : b),
+                  )
+                  .toList(growable: false);
+        final selected = selectedPool.reduce(
+          (best, track) => (track.bitrate ?? 0) > (best.bitrate ?? 0)
+              ? track
+              : best,
+        );
         _betterPlayerController.setTrack(selected);
         _appAutomaticQualityPending = false;
         _appAutomaticQualityApplying = false;
@@ -4658,7 +4674,10 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         _betterPlayerController.videoPlayerController?.value.isPlaying == true;
     final previousDataSource = _betterPlayerController.betterPlayerDataSource;
     final previousAdaptiveHeight =
-        _betterPlayerController.betterPlayerAsmsTrack?.height;
+        _betterPlayerController.betterPlayerAsmsTrack?.height ??
+        (_activeStreamQualityKey == null
+            ? null
+            : VideoUtils.videoQualityHeight(_activeStreamQualityKey!));
     var replacementStarted = false;
     var switched = false;
     try {
