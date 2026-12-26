@@ -192,6 +192,5 @@ void main() {
     gate.complete();
     await enabling;
     await tester.pumpWidget(const SizedBox.shrink());
-    runtime.dispose();
   });
 }

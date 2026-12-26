@@ -286,7 +286,15 @@ class _SourceCatalogSyncNoticeState extends State<SourceCatalogSyncNotice> {
                   : 'تعذّر تحديث المصادر؛ ستتم إعادة المحاولة تلقائيًا',
               style: theme.textTheme.bodyMedium,
             ),
-            actions: const <Widget>[],
+            actions: <Widget>[
+              TextButton(
+                onPressed: () {
+                  messenger.hideCurrentMaterialBanner();
+                  _bannerShown = false;
+                },
+                child: const Text('إخفاء'),
+              ),
+            ],
           ),
         );
         _bannerShown = true;
