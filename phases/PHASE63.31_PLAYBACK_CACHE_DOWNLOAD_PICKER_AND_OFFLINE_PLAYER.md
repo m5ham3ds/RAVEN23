@@ -63,3 +63,10 @@ This phase builds on the existing PHASE11–PHASE13 playback cache and quality-t
 4. A valid cached URL is reused after a quick probe; a clearly dead URL is removed individually, with the normal provider scan as fallback.
 5. A completed Android download opens through Media3's local download cache rather than an HTTP request to a synthetic `raven23-offline://` URL.
 6. Existing provider ordering, source eligibility, embedded-player handling, audio-track selection, and download renewal behavior remain unchanged.
+
+ 
+---
+
+## 2026-12-26 — Exact rendition selection follow-up
+
+The original PHASE63.30/63.31 download contract passed the selected adaptive height as a ceiling. PHASE72 replaces that behavior with an exact HLS/DASH video track override and a fail-closed check when the rendition is no longer available. See [PHASE72](PHASE72_PLAYBACK_SOURCE_LOCK_AND_EXACT_RENDITION_SELECTION.md) for the active-source lock, manual selection behavior, regression tests and acceptance gates.
