@@ -288,8 +288,6 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
   String? _activeStreamServerName;
   final Map<String, Set<String>> _failedStreamUrlsByProvider =
       <String, Set<String>>{};
-  final Map<String, Set<String>> _refreshedStreamUrlsByProvider =
-      <String, Set<String>>{};
   final Set<String> _exhaustedProviderCodes = <String>{};
   final Set<String> _verifiedUnifiedSourceKeys = <String>{};
   String? _sustainedPlaybackProviderCode;
@@ -724,7 +722,9 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
           errorBuilder: (context, _) => _buildCustomPlayerErrorWidget(context),
           // Provider links expire mid-movie; resolve the provider again
           // before the player gives up and shows the error.
-          sourceRecoveryHandler: _refreshCurrentProviderSource,
+          // Automatic provider/source failover is disabled; a failed stream is
+      // surfaced and the viewer chooses another server manually.
+      sourceRecoveryHandler: _refreshCurrentProviderSource,
           subtitlesConfiguration: buildPlayerSubtitleConfiguration(
             backgroundColor: widget.settings.subtitleBackgroundColor,
             foregroundColor: widget.settings.subtitleForegroundColor,
@@ -2221,50 +2221,13 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     return link?.isAdaptive == true || (link?.availableHeights.length ?? 0) > 1;
   }
 
-  List<QualityCatalogEntry> _appAutomaticQualityEntries() {
-    final providerCode = _currentProviderCode;
-    if (providerCode == null) return const <QualityCatalogEntry>[];
-    final activeLink = _activeRawVideoLink();
-    final activeServer = activeLink?.server?.trim().toLowerCase();
-    final concreteEntries = _qualityCatalogEntries
-        .where((entry) {
-          final height = entry.height ?? entry.adaptiveTargetHeight;
-          return height != null && height > 0;
-        })
-        .toList(growable: false);
-
-    if (activeServer?.isNotEmpty == true) {
-      final sameServer = concreteEntries
-          .where(
-            (entry) => entry.link.server?.trim().toLowerCase() == activeServer,
-          )
-          .toList(growable: false);
-      final sameServerHeights = sameServer
-          .map((entry) => entry.height ?? entry.adaptiveTargetHeight)
-          .whereType<int>()
-          .toSet();
-      // Prefer renditions from the active server. If that server only exposes
-      // one fixed URL, allow the first-time app Auto pass to choose a concrete
-      // quality from another resolved server rather than leaving an unsuitable
-      // resolution selected solely because of provider ordering.
-      if (sameServerHeights.length > 1) return sameServer;
-    }
-
-    final providerEntries = concreteEntries
-        .where(
-          (entry) =>
-              entry.sourceProviderCode == providerCode ||
-              entry.providerCode == providerCode ||
-              entry.link.providerCode == providerCode,
-        )
-        .toList(growable: false);
-    final providerHeights = providerEntries
-        .map((entry) => entry.height ?? entry.adaptiveTargetHeight)
-        .whereType<int>()
-        .toSet();
-    if (providerHeights.length > 1) return providerEntries;
-    return concreteEntries;
-  }
+  List<QualityCatalogEntry> _appAutomaticQualityEntries() =>
+      PlaybackQualityCatalog.forActiveSource(
+        entries: _qualityCatalogEntries,
+        activeProviderCode: _currentProviderCode,
+        activeSourceKey: _activeStreamQualityKey,
+        activeStreamUrl: _activeStreamUrl,
+      );
 
   void _observeAppAutomaticQuality({
     required bool isPlaying,
@@ -2296,12 +2259,11 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
 
     final currentBytes = _betterPlayerController.networkBytesTransferred;
     if (currentBytes == null) {
-      // Some player backends do not expose the byte counter immediately.
-      // Restart the sample once a concrete cumulative byte count is available.
       _appAutomaticQualitySampleStartedAt = null;
       _appAutomaticQualitySampleStartBytes = null;
       return;
     }
+
     final sampleStartedAt = _appAutomaticQualitySampleStartedAt;
     final sampleStartBytes = _appAutomaticQualitySampleStartBytes;
     if (sampleStartedAt == null || sampleStartBytes == null) {
@@ -2322,29 +2284,33 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     final tracks = _betterPlayerController.betterPlayerAsmsTracks
         .where((track) => (track.height ?? 0) > 0)
         .toList(growable: false);
-    final entries = _appAutomaticQualityEntries();
-    final hasMultipleTrackHeights =
-        tracks.map((track) => track.height).whereType<int>().toSet().length > 1;
-    final hasCatalogChoices =
-        entries
-            .map((entry) => entry.height ?? entry.adaptiveTargetHeight)
-            .whereType<int>()
-            .toSet()
-            .length >
-        1;
-    final adaptiveScanRunning = _adaptiveQualityScansInProgress.isNotEmpty;
+    final heights = tracks
+        .map((track) => track.height)
+        .whereType<int>()
+        .toSet();
+    final activeEntries = _appAutomaticQualityEntries();
+    final activeCatalogHeights = activeEntries
+        .map((entry) => entry.height ?? entry.adaptiveTargetHeight)
+        .whereType<int>()
+        .toSet();
     final activeAdaptiveMaster = _activeSourceIsAdaptiveMaster();
+    final adaptiveScanRunning = _adaptiveQualityScansInProgress.isNotEmpty;
 
-    if (!hasMultipleTrackHeights &&
-        !hasCatalogChoices &&
-        (adaptiveScanRunning || activeAdaptiveMaster) &&
+    if (heights.length < 2 &&
+        activeAdaptiveMaster &&
+        (adaptiveScanRunning || activeCatalogHeights.length > 1) &&
         now.difference(queuedAt) < const Duration(seconds: 18)) {
-      // Give the already-running manifest inspection time to add concrete
-      // variants; never show a provider-owned Auto entry while waiting.
+      // Wait only for the active stream's own adaptive tracks. Catalogue
+      // entries from other providers are never candidates for startup Auto.
       return;
     }
-    if (!hasMultipleTrackHeights && !hasCatalogChoices) {
-      _finishAppAutomaticQualityWithoutChange('single_quality_available');
+
+    if (heights.length < 2) {
+      _finishAppAutomaticQualityWithoutChange(
+        activeAdaptiveMaster
+            ? 'no_multiple_renditions_on_active_source'
+            : 'fixed_active_source',
+      );
       return;
     }
 
@@ -2355,7 +2321,6 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
       _applyAppAutomaticQuality(
         measuredBandwidthBitsPerSecond: measuredBandwidth,
         tracks: tracks,
-        entries: entries,
         generation: generation,
       ),
     );
@@ -2364,57 +2329,20 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
   Future<void> _applyAppAutomaticQuality({
     required int? measuredBandwidthBitsPerSecond,
     required List<BetterPlayerAsmsTrack> tracks,
-    required List<QualityCatalogEntry> entries,
     required int generation,
   }) async {
     try {
-      if (generation != _appAutomaticQualityGeneration || !mounted) return;
-      final activeAdaptiveMaster = _activeSourceIsAdaptiveMaster();
-      final hasMultipleTrackHeights =
-          tracks.map((track) => track.height).whereType<int>().toSet().length >
-          1;
-      if (activeAdaptiveMaster && hasMultipleTrackHeights) {
-        final height = PlaybackAutoQualityPolicy.chooseHeight(
-          renditions: tracks.map(
-            (track) => PlaybackQualityRendition(
-              height: track.height ?? 0,
-              bitrateBitsPerSecond: track.bitrate,
-            ),
-          ),
-          measuredBandwidthBitsPerSecond: measuredBandwidthBitsPerSecond,
-        );
-        if (height != null &&
-            generation == _appAutomaticQualityGeneration &&
-            mounted) {
-          final selectedTrack = tracks.firstWhere(
-            (track) => track.height == height,
-          );
-          final currentTrack = _betterPlayerController.betterPlayerAsmsTrack;
-          if (currentTrack?.id != selectedTrack.id) {
-            _betterPlayerController.setTrack(selectedTrack);
-          }
-          debugPrint(
-            '[PlaybackAdaptive][APP_AUTO_SELECTED] height=${height}p '
-            'bandwidth=${measuredBandwidthBitsPerSecond ?? 0}bps '
-            'server=${_activeStreamServerName ?? _currentProviderName()} '
-            'mode=adaptive_track',
-          );
-        }
+      if (generation != _appAutomaticQualityGeneration ||
+          !mounted ||
+          !_activeSourceIsAdaptiveMaster()) {
         return;
       }
 
-      final usableEntries = entries
-          .where((entry) {
-            if (entry.isAdaptive && entry.adaptiveTargetHeight == null) {
-              return false;
-            }
-            return (entry.height ?? entry.adaptiveTargetHeight ?? 0) > 0;
-          })
-          .toList(growable: false);
       final selectedHeight = PlaybackAutoQualityPolicy.chooseHeight(
-        renditions: usableEntries.map(
-          (entry) => PlaybackQualityRendition(
-            height: entry.height ?? entry.adaptiveTargetHeight ?? 0,
+        renditions: tracks.map(
+          (track) => PlaybackQualityRendition(
+            height: track.height ?? 0,
+            bitrateBitsPerSecond: track.bitrate,
           ),
         ),
         measuredBandwidthBitsPerSecond: measuredBandwidthBitsPerSecond,
@@ -2425,62 +2353,27 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         return;
       }
 
-      final sameHeightEntries = usableEntries
-          .where(
-            (entry) =>
-                (entry.height ?? entry.adaptiveTargetHeight) == selectedHeight,
-          )
+      final matchingTracks = tracks
+          .where((track) => track.height == selectedHeight)
           .toList(growable: false);
-      if (sameHeightEntries.isEmpty) return;
-      sameHeightEntries.sort((left, right) {
-        final leftActive = _isActiveQualitySource(left);
-        final rightActive = _isActiveQualitySource(right);
-        if (leftActive != rightActive) return leftActive ? -1 : 1;
-        return 0;
-      });
-      final selectedEntry = sameHeightEntries.first;
-      if (selectedEntry.isAdaptive) {
-        final url = selectedEntry.link.url;
-        if (url == null || url.isEmpty) return;
-        if (!_isActiveQualitySource(selectedEntry)) {
-          final switched = await _activateProviderStream(
-            selectedEntry.sourceProviderCode,
-            selectedEntry.link,
-            requestedSourceKey: selectedEntry.sourceKey,
-            resumeAt:
-                _betterPlayerController.videoPlayerController?.value.position,
-            resumePlayback: true,
-            refreshMenu: () {},
-            closeMenu: () {},
-          );
-          if (!switched || generation != _appAutomaticQualityGeneration) {
-            return;
-          }
-        }
-        await _selectAdaptiveTrackHeight(
-          selectedHeight,
-          expectedUrl: url,
-          automaticQualityGeneration: generation,
-        );
-      } else if (!_isActiveQualitySource(selectedEntry)) {
-        final switched = await _activateProviderStream(
-          selectedEntry.sourceProviderCode,
-          selectedEntry.link,
-          requestedSourceKey: selectedEntry.sourceKey,
-          resumeAt:
-              _betterPlayerController.videoPlayerController?.value.position,
-          resumePlayback: true,
-          refreshMenu: () {},
-          closeMenu: () {},
-        );
-        if (switched && generation == _appAutomaticQualityGeneration) {
-          debugPrint(
-            '[PlaybackAdaptive][APP_AUTO_SELECTED] height=${selectedHeight}p '
-            'bandwidth=${measuredBandwidthBitsPerSecond ?? 0}bps '
-            'server=${selectedEntry.sourceDisplayName} mode=quality_url',
-          );
-        }
+      if (matchingTracks.isEmpty) return;
+      final selectedTrack = matchingTracks.reduce(
+        (best, track) => (track.bitrate ?? 0) > (best.bitrate ?? 0)
+            ? track
+            : best,
+      );
+      final currentTrack = _betterPlayerController.betterPlayerAsmsTrack;
+      if (currentTrack?.id != selectedTrack.id) {
+        _betterPlayerController.setTrack(selectedTrack);
       }
+      debugPrint(
+        '[PlaybackAdaptive][APP_AUTO_PINNED] '
+        'provider=$_currentProviderCode sourceKey=$_activeStreamQualityKey '
+        'height=${selectedHeight}p '
+        'bandwidth=${measuredBandwidthBitsPerSecond ?? 0}bps '
+        'server=${_activeStreamServerName ?? _currentProviderName()} '
+        'mode=active_source_track urlUnchanged=true',
+      );
     } catch (error) {
       debugPrint('[PlaybackAdaptive][APP_AUTO_FAILED] $error');
     } finally {
@@ -4591,166 +4484,16 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
   }
 
   Future<bool> _refreshCurrentProviderSource(Duration? position) async {
-    final providerCode = _currentProviderCode;
-    final providers = widget.availableProviders ?? const <VideoProvider>[];
-    if (!mounted || providerCode == null || providers.isEmpty) return false;
-
-    final failedUrl = _activeStreamUrl?.trim();
+    // Source recovery used to replace failed links and then move through other
+    // servers/providers automatically. The active stream is now user-locked:
+    // report the failure and leave source/quality selection to the viewer.
     debugPrint(
-      '[PlaybackRecovery][AUTOMATIC_FAILOVER_TRIGGER] '
-      'provider=$providerCode positionMs=${position?.inMilliseconds ?? -1} '
-      'failedUrlPresent=${failedUrl?.isNotEmpty == true}',
+      '[PlaybackRecovery][AUTOMATIC_SWITCH_BLOCKED] '
+      'provider=$_currentProviderCode '
+      'sourceKey=$_activeStreamQualityKey '
+      'positionMs=${position?.inMilliseconds ?? -1} '
+      'reason=user_controls_source_selection',
     );
-    if (failedUrl != null && failedUrl.isNotEmpty) {
-      _failedStreamUrlsByProvider
-          .putIfAbsent(providerCode, () => <String>{})
-          .add(failedUrl);
-      _invalidateCachedStream(providerCode, failedUrl);
-    }
-
-    final nextLink = _nextProviderStreamAfterFailure(providerCode);
-    if (nextLink != null) {
-      debugPrint(
-        '[PlaybackRecovery][NEXT_LINK] provider=$providerCode '
-        'server=${_streamServerName(nextLink)}',
-      );
-      return _activateProviderStream(
-        providerCode,
-        nextLink,
-        resumeAt: position,
-        resumePlayback: true,
-        refreshMenu: () {},
-        closeMenu: () {},
-      );
-    }
-
-    final refreshedUrls = _refreshedStreamUrlsByProvider.putIfAbsent(
-      providerCode,
-      () => <String>{},
-    );
-    final shouldRefresh =
-        failedUrl != null &&
-        failedUrl.isNotEmpty &&
-        refreshedUrls.add(failedUrl);
-    if (shouldRefresh) {
-      debugPrint('[PlaybackRecovery][REFRESH] provider=$providerCode');
-      final refreshed = await _switchToProvider(
-        providerCode,
-        reload: true,
-        resumeAt: position,
-        refreshMenu: () {},
-        closeMenu: () {},
-      );
-      if (refreshed) return true;
-    }
-
-    _exhaustedProviderCodes.add(providerCode);
-    return _switchToNextAvailableProvider(providerCode, position);
-  }
-
-  RegularVideoLinks? _nextProviderStreamAfterFailure(String providerCode) {
-    final links = _rawVideoLinksByProvider[providerCode] ?? const [];
-    final failed =
-        _failedStreamUrlsByProvider[providerCode] ?? const <String>{};
-    final currentServer = _activeStreamServerName;
-    final candidates = links
-        .where((link) {
-          final url = link.url?.trim();
-          return url != null &&
-              url.isNotEmpty &&
-              url != _activeStreamUrl &&
-              !failed.contains(url);
-        })
-        .toList(growable: false);
-    if (candidates.isEmpty) return null;
-    candidates.sort((a, b) {
-      if (a.isEmbeddedPlayer != b.isEmbeddedPlayer) {
-        return a.isEmbeddedPlayer ? 1 : -1;
-      }
-      return StreamHostPriorityManager.instance
-          .rankOf(a.server)
-          .compareTo(StreamHostPriorityManager.instance.rankOf(b.server));
-    });
-    for (final candidate in candidates) {
-      if (_streamServerName(candidate) != currentServer) return candidate;
-    }
-    return candidates.first;
-  }
-
-  Future<bool> _switchToNextAvailableProvider(
-    String failedProviderCode,
-    Duration? position,
-  ) async {
-    final providers = widget.availableProviders ?? const <VideoProvider>[];
-    final candidates = providers
-        .where(
-          (candidate) =>
-              candidate.codeName != failedProviderCode &&
-              !_exhaustedProviderCodes.contains(candidate.codeName),
-        )
-        .toList(growable: false);
-    // Prefer a provider already resolved by the background scan. This avoids
-    // a second network request when a usable alternative is already cached.
-    candidates.sort((a, b) {
-      final aReady = _rawVideoLinksByProvider[a.codeName]?.isNotEmpty == true;
-      final bReady = _rawVideoLinksByProvider[b.codeName]?.isNotEmpty == true;
-      if (aReady == bReady) {
-        return providers.indexOf(a).compareTo(providers.indexOf(b));
-      }
-      return aReady ? -1 : 1;
-    });
-
-    for (final candidate in candidates) {
-      final readyLinks =
-          _rawVideoLinksByProvider[candidate.codeName] ?? const [];
-      final failed =
-          _failedStreamUrlsByProvider[candidate.codeName] ?? const <String>{};
-      final usable = readyLinks
-          .where((link) {
-            final url = link.url?.trim();
-            return url != null && url.isNotEmpty && !failed.contains(url);
-          })
-          .toList(growable: false);
-      usable.sort((a, b) {
-        if (a.isEmbeddedPlayer != b.isEmbeddedPlayer) {
-          return a.isEmbeddedPlayer ? 1 : -1;
-        }
-        return StreamHostPriorityManager.instance
-            .rankOf(a.server)
-            .compareTo(StreamHostPriorityManager.instance.rankOf(b.server));
-      });
-      if (usable.isNotEmpty) {
-        debugPrint(
-          '[PlaybackRecovery][AUTOMATIC_FAILOVER] '
-          'from=$failedProviderCode to=${candidate.codeName} '
-          'server=${_streamServerName(usable.first)} reason=previous_source_failed',
-        );
-        final switched = await _activateProviderStream(
-          candidate.codeName,
-          usable.first,
-          resumeAt: position,
-          resumePlayback: true,
-          refreshMenu: () {},
-          closeMenu: () {},
-        );
-        if (switched) return true;
-      } else {
-        debugPrint(
-          '[PlaybackRecovery][AUTOMATIC_FAILOVER] '
-          'from=$failedProviderCode to=${candidate.codeName} '
-          'reason=resolve_after_previous_source_failed',
-        );
-        final switched = await _switchToProvider(
-          candidate.codeName,
-          resumeAt: position,
-          refreshMenu: () {},
-          closeMenu: () {},
-        );
-        if (switched) return true;
-      }
-      _exhaustedProviderCodes.add(candidate.codeName);
-    }
-    debugPrint('[PlaybackRecovery][EXHAUSTED] after=$failedProviderCode');
     return false;
   }
 
@@ -4809,7 +4552,6 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         _providerResults.remove(providerCode);
       }
       _failedStreamUrlsByProvider.remove(providerCode);
-      _refreshedStreamUrlsByProvider.remove(providerCode);
       _exhaustedProviderCodes.remove(providerCode);
     }
     final analyticsStopwatch = Stopwatch()..start();
