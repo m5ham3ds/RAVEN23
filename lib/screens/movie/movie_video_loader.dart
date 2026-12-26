@@ -1078,6 +1078,7 @@ class _MovieVideoLoaderState extends State<_MovieVideoLoader> {
               ? null
               : '${TMDB_BASE_IMAGE_URL}w500$posterPath',
           maxVideoHeight: maxHeight,
+          selectedVideoHeight: maxHeight,
           headers: headers,
           streamIdentity: <String, Object?>{
             'server': selected.link.server?.trim().isNotEmpty == true
@@ -1248,6 +1249,7 @@ class _MovieVideoLoaderState extends State<_MovieVideoLoader> {
               ? null
               : '${TMDB_BASE_IMAGE_URL}w500${_metadata.posterPath}',
           maxVideoHeight: maxHeight,
+          selectedVideoHeight: maxHeight,
           headers: headers,
           streamIdentity: <String, Object?>{
             'server': selected.sourceDisplayName,
