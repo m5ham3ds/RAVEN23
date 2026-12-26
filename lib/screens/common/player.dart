@@ -2132,7 +2132,16 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
       final tracks = _betterPlayerController.betterPlayerAsmsTracks
           .where((track) => (track.height ?? 0) > 0)
           .toList();
-      if (tracks.isEmpty) return;
+      if (tracks.isEmpty) {
+        if (_activeSourceIsAdaptiveMaster()) {
+          unawaited(
+            _pinAdaptiveQualityForCurrentSource(
+              preferredHeight: preferredHeight,
+            ),
+          );
+        }
+        return;
+      }
 
       final exact = tracks.where((track) => track.height == preferredHeight);
       if (exact.isNotEmpty) {
@@ -2213,7 +2222,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _pinAdaptiveQualityAfterManualSourceSwitch({
+  Future<void> _pinAdaptiveQualityForCurrentSource({
     required int? preferredHeight,
   }) async {
     final expectedUrl = _activeStreamUrl;
@@ -2281,7 +2290,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         _appAutomaticQualityApplying = false;
         _appAutomaticQualityApplied = true;
         debugPrint(
-          '[PlaybackAdaptive][MANUAL_SOURCE_SWITCH_PINNED] '
+          '[PlaybackAdaptive][SOURCE_QUALITY_PINNED] '
           'provider=$_currentProviderCode sourceKey=$_activeStreamQualityKey '
           'requested=${preferredHeight ?? 0}p selected=${selected.height}p '
           'urlUnchanged=true',
@@ -2292,7 +2301,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     }
 
     debugPrint(
-      '[PlaybackAdaptive][MANUAL_SOURCE_SWITCH_NO_TRACKS] '
+      '[PlaybackAdaptive][SOURCE_QUALITY_NO_TRACKS] '
       'provider=$_currentProviderCode urlUnchanged=true',
     );
     await _stopAdaptiveStreamWithoutSelectableTracks(
@@ -4956,7 +4965,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
             ?.inSeconds;
         if (switchedDuration != null) duration = switchedDuration;
       });
-      await _pinAdaptiveQualityAfterManualSourceSwitch(
+      await _pinAdaptiveQualityForCurrentSource(
         preferredHeight: widget.settings.defaultVideoResolution > 0
             ? widget.settings.defaultVideoResolution
             : previousAdaptiveHeight,
