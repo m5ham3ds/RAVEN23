@@ -24,7 +24,7 @@
 
 ## Exact offline quality contract
 
-- `OfflineDownloadRequest.selectedVideoHeight` is now separate from the legacy `maxVideoHeight` field and is passed from the exact quality-catalogue row.
+- `OfflineDownloadRequest.selectedVideoHeight` is now separate from the legacy `maxVideoHeight` field and is passed from the exact quality-catalogue row by all five download entry points: the in-player action, unified and legacy movie downloads, and unified and legacy episode downloads.
 - The Android Media3 path parses that value and creates a `TrackSelectionOverride` for the exact supported video rendition in every HLS/DASH period.
 - The selected video height is verified after the override and again after source-identity restoration. If the exact rendition is missing or cannot be selected, preparation fails with an explicit error rather than downloading a lower track.
 - The selected height is retained in native download metadata and used with the existing source/track identity during signed-link renewal. A renewed manifest that no longer contains the selected rendition cannot silently downgrade the saved request.
@@ -38,7 +38,7 @@
 - `DownloadVideoTracks.kt` adds exact rendition discovery and override creation.
 - `StreamDownloadStore.kt` applies and verifies exact video overrides without dropping the selected audio override.
 - `StreamDownloadStorePlayerContractTest.kt` asserts exact 1080p selection and failure when only 720p/480p are available.
-- `test/offline_download_test.dart` asserts that the exact selected video height is serialized into the offline request.
+- `test/offline_download_test.dart` asserts that the exact selected video height is serialized into the offline request. The movie and TV loaders now forward the same exact height in both unified and legacy download paths.
 - `.github/workflows/android-ci.yml` requires the new exact-resolution Android test methods to appear in the test results.
 
 ## Superseded PHASE63.30 behavior
