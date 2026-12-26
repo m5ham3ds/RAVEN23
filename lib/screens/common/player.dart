@@ -2124,8 +2124,14 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     _ => 'video/mp4',
   };
 
-  void _applyPreferredAdaptiveQuality({bool allowAppAutomaticQuality = true}) {
-    final preferredHeight = widget.settings.defaultVideoResolution;
+  void _applyPreferredAdaptiveQuality({
+    bool allowAppAutomaticQuality = true,
+    int? preferredHeightOverride,
+  }) {
+    final configuredHeight = widget.settings.defaultVideoResolution;
+    final preferredHeight = configuredHeight > 0
+        ? configuredHeight
+        : (preferredHeightOverride ?? 0);
     if (preferredHeight > 0) {
       _appAutomaticQualityPending = false;
       _appAutomaticQualityApplied = true;
@@ -2188,6 +2194,77 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
       '[PlaybackAdaptive][APP_AUTO_QUEUED] provider=$_currentProviderCode '
       'server=${_activeStreamServerName ?? _currentProviderName()}',
     );
+  }
+
+  Future<void> _pinAdaptiveQualityAfterManualSourceSwitch({
+    required int? preferredHeight,
+  }) async {
+    final expectedUrl = _activeStreamUrl;
+    if (expectedUrl == null ||
+        expectedUrl.isEmpty ||
+        !_activeSourceIsAdaptiveMaster()) {
+      return;
+    }
+
+    for (var attempt = 0; attempt < 32; attempt++) {
+      if (!mounted || _adBlockStopped || _activeStreamUrl != expectedUrl) {
+        return;
+      }
+      final tracks = _betterPlayerController.betterPlayerAsmsTracks
+          .where((track) => (track.height ?? 0) > 0)
+          .toList(growable: false);
+      if (tracks.isNotEmpty) {
+        final exact = preferredHeight == null
+            ? const <BetterPlayerAsmsTrack>[]
+            : tracks
+                  .where((track) => track.height == preferredHeight)
+                  .toList(growable: false);
+        final atOrBelow = preferredHeight == null
+            ? const <BetterPlayerAsmsTrack>[]
+            : tracks
+                  .where((track) => track.height! <= preferredHeight)
+                  .toList(growable: false);
+        final selected = exact.isNotEmpty
+            ? exact.first
+            : atOrBelow.isNotEmpty
+            ? atOrBelow.reduce(
+                (best, track) => track.height! > best.height!
+                    ? track
+                    : best,
+              )
+            : tracks.reduce(
+                (best, track) => track.height! < best.height!
+                    ? track
+                    : best,
+              );
+        _betterPlayerController.setTrack(selected);
+        _appAutomaticQualityPending = false;
+        _appAutomaticQualityApplying = false;
+        _appAutomaticQualityApplied = true;
+        debugPrint(
+          '[PlaybackAdaptive][MANUAL_SOURCE_SWITCH_PINNED] '
+          'provider=$_currentProviderCode sourceKey=$_activeStreamQualityKey '
+          'requested=${preferredHeight ?? 0}p selected=${selected.height}p '
+          'urlUnchanged=true',
+        );
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+
+    debugPrint(
+      '[PlaybackAdaptive][MANUAL_SOURCE_SWITCH_NO_TRACKS] '
+      'provider=$_currentProviderCode urlUnchanged=true',
+    );
+    if (mounted && _activeStreamUrl == expectedUrl) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This server did not expose selectable video qualities. Choose another server or quality.',
+          ),
+        ),
+      );
+    }
   }
 
   RegularVideoLinks? _activeRawVideoLink() {
@@ -4266,6 +4343,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     bool resumePlayback = false,
   }) async {
     if (_adBlockStopped || _isSwitchingProvider) return false;
+    _cancelAppAutomaticQualitySelection();
 
     final links = List<RegularVideoLinks>.of(
       _rawVideoLinksByProvider[providerCode] ?? const <RegularVideoLinks>[],
@@ -4540,6 +4618,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         (!reload && providerCode == _currentProviderCode)) {
       return false;
     }
+    _cancelAppAutomaticQualitySelection();
     if (!reload) {
       _feedbackSourceSwitches++;
       // A user-initiated retry of an exhausted provider must not reuse its
@@ -4578,6 +4657,8 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         reload ||
         _betterPlayerController.videoPlayerController?.value.isPlaying == true;
     final previousDataSource = _betterPlayerController.betterPlayerDataSource;
+    final previousAdaptiveHeight =
+        _betterPlayerController.betterPlayerAsmsTrack?.height;
     var replacementStarted = false;
     var switched = false;
     try {
@@ -4775,7 +4856,11 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
             ?.inSeconds;
         if (switchedDuration != null) duration = switchedDuration;
       });
-      _applyPreferredAdaptiveQuality(allowAppAutomaticQuality: false);
+      await _pinAdaptiveQualityAfterManualSourceSwitch(
+        preferredHeight: widget.settings.defaultVideoResolution > 0
+            ? widget.settings.defaultVideoResolution
+            : previousAdaptiveHeight,
+      );
       if (!reload) {
         _analyticsProviderSwitchCount++;
         settings.analytics.trackStreamServerChanged(
