@@ -2399,9 +2399,26 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     }
 
     if (heights.length < 2) {
+      if (activeAdaptiveMaster && tracks.isNotEmpty) {
+        // Even a one-rendition master must be explicitly pinned. Do not leave
+        // the provider's own Auto/ABR selector running after the initial pass.
+        final selectedTrack = tracks.reduce(
+          (best, track) => (track.bitrate ?? 0) > (best.bitrate ?? 0)
+              ? track
+              : best,
+        );
+        _betterPlayerController.setTrack(selectedTrack);
+        debugPrint(
+          '[PlaybackAdaptive][APP_AUTO_PINNED_SINGLE] '
+          'provider=$_currentProviderCode '
+          'height=${selectedTrack.height}p urlUnchanged=true',
+        );
+      }
       _finishAppAutomaticQualityWithoutChange(
         activeAdaptiveMaster
-            ? 'no_multiple_renditions_on_active_source'
+            ? tracks.isNotEmpty
+                ? 'single_rendition_pinned'
+                : 'no_native_tracks_exposed'
             : 'fixed_active_source',
       );
       return;
