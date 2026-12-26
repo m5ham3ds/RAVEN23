@@ -245,6 +245,8 @@ void main() {
         title: 'Example show',
         mediaType: 'episode',
         quality: '1080p',
+        maxVideoHeight: 1080,
+        selectedVideoHeight: 1080,
         audioLanguages: ['ja', 'en'],
         expectedDurationMs: 1_320_000,
         estimatedDownloadBytes: 80 * 1024 * 1024,
@@ -255,6 +257,8 @@ void main() {
 
       final payload = request.toMap();
       expect(payload['audioLanguages'], ['ja', 'en']);
+      expect(payload['maxVideoHeight'], 1080);
+      expect(payload['selectedVideoHeight'], 1080);
       expect(payload['expectedDurationMs'], 1_320_000);
       expect(payload['estimatedDownloadBytes'], 80 * 1024 * 1024);
       expect(payload['subtitleTrackName'], 'Arabic');
