@@ -187,18 +187,21 @@ class StreamDownloadStore private constructor(context: Context) {
                                     .setOverrideForType(videoOverride)
                                     .build()
                             }
-                            if (selection != null) {
-                                val audioOverride = DownloadAudioTracks.findOverride(
+                            val audioOverride = if (selection != null) {
+                                val selected = DownloadAudioTracks.findOverride(
                                     helper.getTracks(period),
                                     selection,
                                 )
                                 // Never silently substitute the default language if a manifest changed.
-                                checkNotNull(audioOverride) {
+                                checkNotNull(selected) {
                                     "The selected audio track is no longer available."
                                 }
                                 parameters = parameters.buildUpon()
-                                    .setOverrideForType(audioOverride)
+                                    .setOverrideForType(selected)
                                     .build()
+                                selected
+                            } else {
+                                null
                             }
                             helper.replaceTrackSelections(period, parameters)
                             if (selectedVideoHeight != null) {
@@ -211,17 +214,10 @@ class StreamDownloadStore private constructor(context: Context) {
                                     "The exact selected ${selectedVideoHeight}p rendition could not be selected."
                                 }
                             }
-                            if (selection != null) {
+                            if (audioOverride != null) {
                                 check(helper.getTracks(period).groups.any { group ->
-                                    group.type == androidx.media3.common.C.TRACK_TYPE_AUDIO &&
-                                        group.isTrackSelected(group.mediaTrackGroup.indexOf(0))
-                                } || helper.getTracks(period).groups.any { group ->
-                                    group.type == androidx.media3.common.C.TRACK_TYPE_AUDIO &&
-                                        DownloadAudioTracks.findOverride(helper.getTracks(period), selection)
-                                            ?.let { override ->
-                                                group.mediaTrackGroup == override.mediaTrackGroup &&
-                                                    override.trackIndices.all { group.isTrackSelected(it) }
-                                            } == true
+                                    group.mediaTrackGroup == audioOverride.mediaTrackGroup &&
+                                        audioOverride.trackIndices.all { group.isTrackSelected(it) }
                                 }) {
                                     "The selected audio track could not be selected for download."
                                 }
