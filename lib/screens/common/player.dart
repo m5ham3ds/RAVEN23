@@ -2361,16 +2361,10 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     final now = DateTime.now();
     final queuedAt = _appAutomaticQualityQueuedAt ?? now;
     if (!isPlaying || isBuffering) {
+      // A user pause or buffering interval is not a completed bandwidth
+      // sample. Keep the first-start decision pending until playback resumes.
       _appAutomaticQualitySampleStartedAt = null;
       _appAutomaticQualitySampleStartBytes = null;
-      // A user pause is not a failed network sample. Keep the one-time Auto
-      // pass pending until playback resumes; only time out repeated buffering
-      // while the player is actively trying to play.
-      if (isPlaying &&
-          isBuffering &&
-          now.difference(queuedAt) >= const Duration(seconds: 20)) {
-        _finishAppAutomaticQualityWithoutChange('no_stable_playback_window');
-      }
       return;
     }
 
@@ -2378,6 +2372,40 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     if (currentBytes == null) {
       _appAutomaticQualitySampleStartedAt = null;
       _appAutomaticQualitySampleStartBytes = null;
+      final elapsedSinceQueue = now.difference(queuedAt);
+      if (elapsedSinceQueue < const Duration(seconds: 10)) return;
+
+      final availableTracks = _betterPlayerController.betterPlayerAsmsTracks
+          .where((track) => (track.height ?? 0) > 0)
+          .toList(growable: false);
+      if (availableTracks.isNotEmpty) {
+        _appAutomaticQualityPending = false;
+        _appAutomaticQualityApplying = true;
+        final generation = _appAutomaticQualityGeneration;
+        unawaited(
+          _applyAppAutomaticQuality(
+            measuredBandwidthBitsPerSecond: null,
+            tracks: availableTracks,
+            generation: generation,
+          ),
+        );
+        return;
+      }
+
+      if (_activeSourceIsAdaptiveMaster() &&
+          elapsedSinceQueue >= const Duration(seconds: 18)) {
+        _finishAppAutomaticQualityWithoutChange('no_native_tracks_exposed');
+        final expectedUrl = _activeStreamUrl;
+        if (expectedUrl != null && expectedUrl.isNotEmpty) {
+          unawaited(
+            _stopAdaptiveStreamWithoutSelectableTracks(
+              expectedUrl: expectedUrl,
+            ),
+          );
+        }
+      } else if (!_activeSourceIsAdaptiveMaster()) {
+        _finishAppAutomaticQualityWithoutChange('fixed_active_source');
+      }
       return;
     }
 
