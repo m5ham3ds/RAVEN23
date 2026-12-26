@@ -265,8 +265,18 @@ class _SourceCatalogSyncNoticeState extends State<SourceCatalogSyncNotice> {
   /// account messages. Re-present only the public source-setup notice on the
   /// following frame, after that cleanup has completed.
   void _onIdentityChanged() {
-    _bannerShown = false;
     _identityRefreshTimer?.cancel();
+    _identityRefreshTimer = null;
+    _bannerShown = false;
+
+    if (widget.identity.value == null) {
+      // Returning to the sign-in gate must not leave a source notice or any
+      // account-scoped material message visible.
+      _messenger?.clearMaterialBanners();
+      _messenger?.removeCurrentMaterialBanner();
+      return;
+    }
+
     // SessionGate clears private banners in its next-frame callback. Delay
     // the public source notice until that cleanup has left the messenger.
     _identityRefreshTimer = Timer(const Duration(milliseconds: 80), () {
