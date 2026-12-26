@@ -963,11 +963,14 @@ class ExternalSubtitleService {
       final url = item.url.trim();
       final isInternalDownload =
           (item.source == 'OpenSubtitles' &&
-              url.startsWith('opensubtitles-v1://')) ||
+              (url.startsWith('opensubtitles-v1://') ||
+                  url.startsWith('raven23-api://'))) ||
           (item.source == 'ArabicSubs' &&
-              url.startsWith('arabicsubs-proxy://')) ||
+              (url.startsWith('arabicsubs-proxy://') ||
+                  url.startsWith('raven23-api://'))) ||
           (item.source == 'SubSource' &&
-              url.startsWith('subsource-v2://'));
+              (url.startsWith('subsource-v2://') ||
+                  url.startsWith('raven23-api://')));
       if (url.isEmpty || (!url.startsWith('http') && !isInternalDownload)) {
         continue;
       }
