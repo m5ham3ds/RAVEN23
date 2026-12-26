@@ -596,6 +596,55 @@ void main() {
     },
   );
 
+  test(
+    'startup auto quality cannot borrow a higher resolution from another server',
+    () {
+      final activeLinks = <RegularVideoLinks>[
+        RegularVideoLinks(
+          url: 'https://jett.example/720.mp4',
+          quality: '720p',
+          server: 'Jett',
+          providerCode: 'active-provider',
+        ),
+      ];
+      final otherLinks = <RegularVideoLinks>[
+        RegularVideoLinks(
+          url: 'https://sova.example/1080.mp4',
+          quality: '1080p',
+          server: 'Sova',
+          providerCode: 'other-provider',
+        ),
+      ];
+      final activeSourceKey = VideoUtils.videoSourceKeys(activeLinks).single;
+      final activeUrl = activeLinks.single.url;
+      final allEntries = PlaybackQualityCatalog.collect(
+        linksByProvider: <String, List<RegularVideoLinks>>{
+          'active-provider': activeLinks,
+          'other-provider': otherLinks,
+        },
+        activeProviderCode: 'active-provider',
+        activeSourceKey: activeSourceKey,
+        activeStreamUrl: activeUrl,
+        now: now,
+      );
+
+      final startupEntries = PlaybackQualityCatalog.forActiveSource(
+        entries: allEntries,
+        activeProviderCode: 'active-provider',
+        activeSourceKey: activeSourceKey,
+        activeStreamUrl: activeUrl,
+      );
+
+      expect(startupEntries, hasLength(1));
+      expect(startupEntries.single.height, 720);
+      expect(startupEntries.single.sourceDisplayName, 'Jett');
+      expect(
+        startupEntries.map((entry) => entry.link.url),
+        isNot(contains('https://sova.example/1080.mp4')),
+      );
+    },
+  );
+
   test('automatic policy chooses the best rendition within safe bandwidth', () {
     final selected = PlaybackAutoQualityPolicy.chooseHeight(
       renditions: const <PlaybackQualityRendition>[
