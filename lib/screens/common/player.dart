@@ -4382,7 +4382,6 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         if (switchedDuration != null) duration = switchedDuration;
       });
       _failedStreamUrlsByProvider[providerCode]?.remove(linkUrl);
-      _refreshedStreamUrlsByProvider[providerCode]?.remove(linkUrl);
       _exhaustedProviderCodes.remove(providerCode);
       _analyticsProviderSwitchCount++;
       settings.analytics.trackStreamServerChanged(
