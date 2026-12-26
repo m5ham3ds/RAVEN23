@@ -94,6 +94,23 @@ class StreamDownloadStorePlayerContractTest {
         )
     }
 
+    @Test
+    fun selectedVideoHeightUsesExactAdvertisedRendition() {
+        assertEquals(
+            1080,
+            requireExactVideoHeight(1080, listOf(480, 720, 1080)),
+        )
+        assertEquals(
+            720,
+            requireExactVideoHeight(720, listOf(480, 720, 1080)),
+        )
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun missingSelectedVideoHeightFailsInsteadOfChoosingLowerRendition() {
+        requireExactVideoHeight(1080, listOf(480, 720))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun unsupportedProgressiveContainerIsRejected() {
         progressiveMimeType("torrent")
