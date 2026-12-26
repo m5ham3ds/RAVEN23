@@ -5887,7 +5887,8 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     final url = selected.link.url?.trim() ?? '';
     if (url.isEmpty) return;
     final resolution = selected.qualityLabel;
-    final maxHeight = selected.height ?? selected.adaptiveTargetHeight;
+    final selectedVideoHeight =
+        selected.height ?? selected.adaptiveTargetHeight;
     final format = VideoUtils.downloadFormat(url: url, link: selected.link);
     final downloadHeaders =
         selected.link.headers ??
@@ -6067,7 +6068,8 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
           posterUrl: posterPath == null
               ? null
               : '${TMDB_BASE_IMAGE_URL}w500$posterPath',
-          maxVideoHeight: maxHeight,
+          maxVideoHeight: selectedVideoHeight,
+          selectedVideoHeight: selectedVideoHeight,
           headers: downloadHeaders,
           streamIdentity: <String, Object?>{
             'server': selected.link.server?.trim().isNotEmpty == true
