@@ -404,6 +404,27 @@ abstract final class PlaybackQualityCatalog {
     return List<QualityCatalogEntry>.unmodifiable(unique);
   }
 
+  /// Initial playback auto-quality must be sourced only from the exact
+  /// stream that is already active. Other providers stay visible in the
+  /// user-facing catalogue, but they must never trigger an automatic source
+  /// switch after playback has started.
+  static List<QualityCatalogEntry> forActiveSource({
+    required Iterable<QualityCatalogEntry> entries,
+    required String? activeProviderCode,
+    required String? activeSourceKey,
+    required String? activeStreamUrl,
+  }) {
+    final active = entries.where(
+      (entry) => _isActiveSource(
+        entry,
+        providerCode: activeProviderCode,
+        sourceKey: activeSourceKey,
+        streamUrl: activeStreamUrl,
+      ),
+    );
+    return List<QualityCatalogEntry>.unmodifiable(active);
+  }
+
   static String _displayQualityIdentity(QualityCatalogEntry entry) {
     final height = entry.height ?? entry.adaptiveTargetHeight;
     if (height != null && height > 0) return 'height:$height';
