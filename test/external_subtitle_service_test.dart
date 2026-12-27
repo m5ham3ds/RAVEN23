@@ -903,7 +903,7 @@ void main() {
           identityResolver: resolver,
           apiBaseUrl: 'https://api.example.test',
         );
-  
+
         final results = await service.fetchMovieSubtitles(
           550,
           title: 'Example Movie',
@@ -911,7 +911,7 @@ void main() {
           preferredLanguageCode: 'ar',
         );
         expect(results, hasLength(1));
-  
+
         await expectLater(
           service.downloadAndNormalizeForPlayback(results.single),
           throwsA(
