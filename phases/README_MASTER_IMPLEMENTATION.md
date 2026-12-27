@@ -950,3 +950,10 @@ Run `42927816064` stopped at `flutter pub get`: Flutter 3.35.7's `flutter_test` 
 The canonical and original Android application ID is `com.m5ham3ds.raven23`. The alternate `com.m5ham3d.raven23` value was an unintended Gradle/OAuth metadata regression, not an approved product migration. The Android namespace and `MainActivity` already used the original ID. Run #371's workflow status was green, but its final APK manifest contained the wrong package and the artifact is not accepted as the canonical update build.
 
 The corrective change restores `applicationId` and Google OAuth metadata to the original ID, adds tests that reject any different but self-consistent package value, checks the Android namespace, and makes the APK audit read the package name from AAPT output. Physical-device in-place update and signer compatibility remain a separate acceptance test.
+
+
+## 28 December 2026 — Continue Watching detail actions and quick-download menus
+
+- [`CONTINUE-WATCHING-DETAIL-ACTIONS-AND-QUICK-DOWNLOAD-2026-12-28.md`](reports/CONTINUE-WATCHING-DETAIL-ACTIONS-AND-QUICK-DOWNLOAD-2026-12-28.md) — fixes watched-movie detail pages that hid Play/Download when the Continue Watching history stored only a four-digit release year; the detail actions now account for existing watch history. Adds the missing Download action to series details using the existing episode-selection/download pipeline, and places Download under “Save to a list” in the general title sheet and directly under Resume in the Continue Watching sheet. Existing Details, Episodes, My List and Remove actions remain in place.
+
+**Verification boundary:** code is on `main` at `3662ab81b117d54330b9608f231dad8f01b4a126`. Flutter Analyze, scoped Dart formatting, focused Flutter regression suite (including year-only history and both quick-sheet action-order tests), Gradle Wrapper generation, and Flutter-to-Laravel HTTP E2E passed. Android ABI/offline-download tests are still running in CI run `52187719375`; APK build, size/ABI audit and artifact upload are not yet confirmed. No backend, Render or RAVEN23-PLAYER changes were made.
