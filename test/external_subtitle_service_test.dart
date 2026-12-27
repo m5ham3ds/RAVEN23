@@ -716,7 +716,7 @@ void main() {
                 'data': [
                   {
                     'id': 'raven23_opensubtitles_4567',
-                    'url': 'raven23-api://opensubtitles/4567?expires=1893000000&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                    'url': 'raven23-api://opensubtitles/4567?lang=ar&expires=1893000000&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     'flagUrl': '',
                     'format': 'srt',
                     'encoding': 'UTF-8/auto',
@@ -775,7 +775,7 @@ void main() {
               'data': [
                 {
                   'id': 'raven23_opensubtitles_4567',
-                  'url': 'raven23-api://opensubtitles/4567?expires=1893000000&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                  'url': 'raven23-api://opensubtitles/4567?lang=ar&expires=1893000000&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                   'flagUrl': '',
                   'format': 'srt',
                   'encoding': 'UTF-8/auto',
@@ -850,6 +850,7 @@ void main() {
       }
       expect(requests.first.url.queryParameters['tmdb_id'], '550');
       expect(requests.first.url.queryParameters['language'], 'ar');
+      expect(requests.last.url.queryParameters['lang'], 'ar');
       expect(requests.last.url.queryParameters['expires'], '1893000000');
       expect(
         requests.last.url.queryParameters['signature'],
