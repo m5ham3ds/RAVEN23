@@ -45,6 +45,7 @@ class StreamDownloadsBridge(
     private val pendingEnqueues = mutableMapOf<String, Any>()
     private val pendingVideoExports = ArrayDeque<PendingVideoExport>()
     private val queuedVideoExports = mutableMapOf<String, PendingVideoExport>()
+    private val automaticExportIds = HashSet<String>()
     private var activeVideoExport: PendingVideoExport? = null
 
     init {
@@ -507,7 +508,9 @@ class StreamDownloadsBridge(
     }
 
     private fun queueAutomaticExport(downloadId: String) {
+        if (!automaticExportIds.add(downloadId)) return
         requestVideoExport(downloadId) { exported ->
+            automaticExportIds.remove(downloadId)
             exported.exceptionOrNull()?.let { error ->
                 Log.w(TAG, "Automatic offline preparation failed for $downloadId.", error)
             }
