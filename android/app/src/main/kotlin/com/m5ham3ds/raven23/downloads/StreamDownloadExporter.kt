@@ -250,7 +250,7 @@ class StreamDownloadExporter(
                         "(${exportException.errorCodeName})",
                     exportException,
                 )
-                if (!inAppMuxer && exportException.isMuxingError() && hasSpaceFor(download)) {
+                if (!streaming && !inAppMuxer && exportException.isMuxingError() && hasSpaceFor(download)) {
                     // Start the retry outside the failed Transformer's callback.
                     mainHandler.post {
                         if (activeExportId == downloadId) {

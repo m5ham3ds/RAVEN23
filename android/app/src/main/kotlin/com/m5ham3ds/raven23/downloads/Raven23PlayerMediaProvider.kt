@@ -74,10 +74,10 @@ class Raven23PlayerMediaProvider : ContentProvider() {
                 val metadata = StreamDownloadStore.requestMetadata(download.request)
                 val downloadMap = store.downloadToMap(download).toMutableMap()
                 val id = download.request.id
-                val completed = download.state == Download.STATE_COMPLETED
+                val completeExportReady = exporter.existingExport(id) != null
                 val partialReady = download.bytesDownloaded > 0L &&
                     exporter.playablePartialExport(id) != null
-                val videoUri = if (completed || partialReady) {
+                val videoUri = if (completeExportReady || partialReady) {
                     providerRoot.buildUpon().appendPath(id).appendPath("video").build()
                         .also(::grantPlayerRead)
                 } else {
