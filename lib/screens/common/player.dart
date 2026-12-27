@@ -910,14 +910,21 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
           );
         }
         if (!mounted || _adBlockStopped) return;
-        await _betterPlayerController.setupDataSource(
-          BetterPlayerDataSource.file(
-            widget.offlineFilePath!.trim(),
-            subtitles: offlineSubtitles,
-            useAsmsSubtitles: false,
-            useAsmsTracks: false,
-          ),
-        );
+        final offlinePath = widget.offlineFilePath!.trim();
+        final offlineDataSource = offlinePath.startsWith('content://')
+            ? BetterPlayerDataSource.network(
+                offlinePath,
+                subtitles: offlineSubtitles,
+                useAsmsSubtitles: false,
+                useAsmsTracks: false,
+              )
+            : BetterPlayerDataSource.file(
+                offlinePath,
+                subtitles: offlineSubtitles,
+                useAsmsSubtitles: false,
+                useAsmsTracks: false,
+              );
+        await _betterPlayerController.setupDataSource(offlineDataSource);
         if (!mounted || _adBlockStopped) return;
         BetterPlayerSubtitlesSource? preferredOfflineSource;
         for (final source in offlineSubtitles) {
