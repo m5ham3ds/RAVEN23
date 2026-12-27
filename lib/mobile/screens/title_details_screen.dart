@@ -374,7 +374,10 @@ class _TitleDetailsScreenState extends State<TitleDetailsScreen> {
 
   /// Plays the series from where the viewer stands, by the same rules as
   /// the button's label.
-  Future<void> _playSeries(WatchHistory history) async {
+  Future<void> _playSeries(
+    WatchHistory history, {
+    bool download = false,
+  }) async {
     final details = await _series;
     if (details == null || !mounted) return;
     try {
@@ -401,6 +404,7 @@ class _TitleDetailsScreenState extends State<TitleDetailsScreen> {
         choice.episode,
         choice.seasonEpisodes,
         elapsed: choice.elapsed,
+        download: download,
       );
     } catch (_) {
       if (mounted) {
@@ -717,7 +721,7 @@ class _TitleDetailsScreenState extends State<TitleDetailsScreen> {
           _genrePills(context),
           const SizedBox(height: AppSpace.lg),
           _playButton(context, history),
-          if (_isMovie) _downloadButton(context),
+          _downloadButton(context, history),
           const SizedBox(height: AppSpace.lg),
           _synopsis(context),
           _creditLines(context),
@@ -834,7 +838,11 @@ class _TitleDetailsScreenState extends State<TitleDetailsScreen> {
       if (!remotePlaybackEnabled && !locallyPlayable) {
         return const SizedBox.shrink();
       }
+      final hasWatchHistory = history.movies.any(
+        (watched) => watched.id == _item.id && !watched.isDeleted,
+      );
       if (!locallyPlayable &&
+          !hasWatchHistory &&
           DateTime.tryParse(_item.releaseDate ?? '') == null) {
         return const SizedBox.shrink();
       }
@@ -960,13 +968,36 @@ class _TitleDetailsScreenState extends State<TitleDetailsScreen> {
     }
   }
 
-  Widget _downloadButton(BuildContext context) {
+  Widget _downloadButton(BuildContext context, WatchHistory history) {
     final dependencies = context.watch<AppDependencyProvider?>();
+    if (!(dependencies?.displayDownloadButton ?? false)) {
+      return const SizedBox.shrink();
+    }
+
+    if (!_isMovie) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpace.sm),
+        child: SizedBox(
+          width: double.infinity,
+          child: PillButton(
+            label: tr('download_action'),
+            icon: PhosphorIcons.downloadSimple(),
+            height: 48,
+            onPressed: _starting
+                ? null
+                : () => _run(() => _playSeries(history, download: true)),
+          ),
+        ),
+      );
+    }
+
     final download = context.watch<OfflineDownloadProvider>()
         .downloadForId(movieOfflineDownloadId(_item.id));
+    final hasWatchHistory = history.movies.any(
+      (watched) => watched.id == _item.id && !watched.isDeleted,
+    );
     final released = DateTime.tryParse(_item.releaseDate ?? '') != null;
-    if (!(dependencies?.displayDownloadButton ?? false) ||
-        (!released && download == null)) {
+    if (!released && !hasWatchHistory && download == null) {
       return const SizedBox.shrink();
     }
     final complete = download?.isComplete == true;

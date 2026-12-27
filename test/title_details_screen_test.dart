@@ -19,6 +19,7 @@ import 'package:raven23/models/videos.dart';
 import 'package:raven23/models/watch_providers.dart';
 import 'package:raven23/provider/app_dependency_provider.dart';
 import 'package:raven23/provider/bookmark_provider.dart';
+import 'package:raven23/provider/offline_download_provider.dart';
 import 'package:raven23/provider/settings_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -223,6 +224,7 @@ Widget _app(
 }) => MultiProvider(
   providers: [
     ChangeNotifierProvider(create: (_) => SettingsProvider()),
+    ChangeNotifierProvider(create: (_) => OfflineDownloadProvider()),
     ChangeNotifierProvider(
       create: (_) => AppDependencyProvider()
         ..displayWatchNowButton = canPlay
@@ -332,6 +334,33 @@ void main() {
     expect(find.text('movie_info'), findsOneWidget);
     await _reach(tester, find.text('IMDb'));
   });
+
+  testWidgets(
+    'a watched movie with a year-only release date keeps Play and Download',
+    (tester) async {
+      final watched = RecentMovie(
+        backdropPath: null,
+        dateTime: _now.toString(),
+        elapsed: 1800,
+        id: 1,
+        posterPath: null,
+        releaseYear: 2024,
+        remaining: 1200,
+        title: 'Heat',
+      );
+      final item = MediaItem.fromMovie(
+        Movie(id: 1, title: 'Heat', releaseDate: '2024'),
+      );
+
+      await tester.pumpWidget(
+        _app(item, history: WatchHistory(movies: <RecentMovie>[watched])),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('play'), findsOneWidget);
+      expect(find.text('download_action'), findsOneWidget);
+    },
+  );
 
   testWidgets('no Play or Download when the remote flags are off', (
     tester,
@@ -455,6 +484,7 @@ void main() {
     await tester.pumpWidget(_app(_series));
     await tester.pumpAndSettle();
     expect(find.text('play_episode'), findsOneWidget);
+    expect(find.text('download_action'), findsOneWidget);
     await _reach(tester, find.text('Season 1'));
   });
 

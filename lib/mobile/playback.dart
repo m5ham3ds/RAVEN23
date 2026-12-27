@@ -43,6 +43,104 @@ abstract final class MobilePlayback {
         : latestCompletedEpisodeDownload(downloads, seriesId: item.id) != null;
   }
 
+  /// Whether this item can be downloaded with the current app configuration.
+  static bool canDownload(BuildContext context, [MediaItem? item]) {
+    if (!(context.read<AppDependencyProvider?>()?.displayDownloadButton ??
+        false)) {
+      return false;
+    }
+    if (item == null || item.kind == MediaKind.series) return true;
+
+    final releaseDate = item.releaseDate?.trim() ?? '';
+    final releaseYear = int.tryParse(releaseDate);
+    final hasValidRelease = DateTime.tryParse(releaseDate) != null ||
+        (releaseYear != null &&
+            releaseDate.length == 4 &&
+            releaseYear <= DateTime.now().year);
+    if (hasValidRelease) return true;
+
+    final recent = context.read<RecentProvider?>();
+    final hasWatchHistory = item.recentMovie != null ||
+        (recent?.movies.any(
+              (movie) => movie.id == item.id && !movie.isDeleted,
+            ) ??
+            false);
+    final local = context
+        .read<OfflineDownloadProvider?>()
+        ?.downloadForId(movieOfflineDownloadId(item.id));
+    return hasWatchHistory || local != null;
+  }
+
+  /// Starts an offline download at the same movie/episode the Play action
+  /// would open. [onReady] lets an originating sheet close before the loader.
+  static Future<void> download(
+    BuildContext context,
+    MediaItem item, {
+    bool Function()? onReady,
+  }) async {
+    if (!context.mounted || !canDownload(context, item)) return;
+    final recent = context.read<RecentProvider?>();
+    final movies = recent?.movies ??
+        <RecentMovie>[
+          if (item.recentMovie != null) item.recentMovie!,
+        ];
+    final episodes = recent?.episodes ??
+        <RecentEpisode>[
+          if (item.recentEpisode != null) item.recentEpisode!,
+        ];
+    final upcoming = recent?.upNext ??
+        <UpNext>[
+          if (item.upNext != null) item.upNext!,
+        ];
+    final resume = ResumePoint.forItem(
+      item,
+      movies: movies,
+      episodes: episodes,
+    );
+
+    if (item.kind == MediaKind.movie) {
+      final existing = context
+          .read<OfflineDownloadProvider?>()
+          ?.downloadForId(movieOfflineDownloadId(item.id));
+      if (existing?.isComplete == true) {
+        _showDownloadMessage(context, tr('download_status_completed'));
+        return;
+      }
+      if (existing?.isActive == true) {
+        _showDownloadMessage(context, tr('download_status_downloading'));
+        return;
+      }
+      await _playMovie(
+        context,
+        item,
+        elapsed: resume?.elapsed,
+        onReady: onReady,
+        download: true,
+      );
+      return;
+    }
+
+    final next = upNextFor(
+      item,
+      episodes: episodes,
+      upNext: upcoming,
+    );
+    await _playSeries(
+      context,
+      item,
+      next == null ? resume : null,
+      next,
+      onReady: onReady,
+      download: true,
+    );
+  }
+
+  static void _showDownloadMessage(BuildContext context, String message) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   /// Where [item] would pick up, from what the viewer has watched.
   static ResumePoint? resumeFor(BuildContext context, MediaItem item) {
     final recent = context.read<RecentProvider?>();
@@ -185,11 +283,15 @@ abstract final class MobilePlayback {
     MediaItem item, {
     int? elapsed,
     bool Function()? onReady,
+    bool download = false,
   }) async {
     // The host must be current before presenting a before-loader ad.
     if (onReady?.call() == false) return;
-    if (!await AdsterraPlaybackAdsService.instance
-            .beforeLoader(context, content: AdContent.of(item)) ||
+    if (!await AdsterraPlaybackAdsService.instance.beforeLoader(
+          context,
+          download: download,
+          content: AdContent.of(item),
+        ) ||
         !context.mounted) {
       return;
     }
@@ -228,14 +330,17 @@ abstract final class MobilePlayback {
       originalLanguage: movie?.originalLanguage ?? movieDetails?.originalLanguage,
       isAnime: movieDetails?.isLikelyAnime == true,
     );
-    return Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
+    final queued = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => MovieVideoLoader(
-          download: false,
+          download: download,
           metadata: metadata,
         ),
       ),
     );
+    if (download && queued == true && context.mounted) {
+      _showDownloadMessage(context, tr('added_to_downloads'));
+    }
   }
 
   static Future<void> _playSeries(
@@ -244,6 +349,7 @@ abstract final class MobilePlayback {
     ResumePoint? resume,
     UpNext? upNext, {
     bool Function()? onReady,
+    bool download = false,
   }) async {
     final settings = context.read<SettingsProvider>();
     final dependencies = context.read<AppDependencyProvider>();
@@ -275,23 +381,34 @@ abstract final class MobilePlayback {
             choice.episode.episodeNumber,
           ));
       if (local?.isComplete == true) {
-        await Navigator.of(context).push<void>(
-          MaterialPageRoute<void>(
-            builder: (_) => OfflinePlayerScreen(download: local!),
-          ),
-        );
+        if (download) {
+          _showDownloadMessage(context, tr('download_status_completed'));
+        } else {
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => OfflinePlayerScreen(download: local),
+            ),
+          );
+        }
         return;
       }
-      if (!await AdsterraPlaybackAdsService.instance
-              .beforeLoader(context, content: AdContent.of(item)) ||
+      if (download && local?.isActive == true) {
+        _showDownloadMessage(context, tr('download_status_downloading'));
+        return;
+      }
+      if (!await AdsterraPlaybackAdsService.instance.beforeLoader(
+            context,
+            download: download,
+            content: AdContent.of(item),
+          ) ||
           !context.mounted) {
         return;
       }
       final episode = choice.episode;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
+      final queued = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
           builder: (_) => TVVideoLoader(
-            download: false,
+            download: download,
             metadata: TVStreamMetadata(
               elapsed: choice.elapsed,
               episodeId: episode.episodeId,
@@ -321,6 +438,9 @@ abstract final class MobilePlayback {
           ),
         ),
       );
+      if (download && queued == true && context.mounted) {
+        _showDownloadMessage(context, tr('added_to_downloads'));
+      }
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

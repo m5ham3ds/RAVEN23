@@ -347,6 +347,8 @@ jobs:
             test/media_link_test.dart
             test/pill_button_test.dart
             test/playback_action_test.dart
+            test/title_details_screen_test.dart
+            test/mobile_quick_action_sheets_test.dart
             test/external_subtitle_service_test.dart
             test/subtitle_failure_diagnostic_test.dart
             test/subtitle_selection_engine_test.dart

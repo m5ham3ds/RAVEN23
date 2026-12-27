@@ -241,6 +241,29 @@ class _ContinueSheet extends StatelessWidget {
                   ),
                 ),
               ),
+            if (MobilePlayback.canDownload(context, item))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: PlaybackAction(
+                  onStart: () => MobilePlayback.download(
+                    host,
+                    item,
+                    onReady: () {
+                      if (!context.mounted) return false;
+                      final route = ModalRoute.of(context);
+                      if (route?.isCurrent != true) return false;
+                      Navigator.of(context).removeRoute(route!);
+                      return true;
+                    },
+                  ),
+                  builder: (context, busy, start) => PillButton(
+                    icon: PhosphorIcons.downloadSimple(),
+                    label: tr('download_action'),
+                    busy: busy,
+                    onPressed: start,
+                  ),
+                ),
+              ),
             if (item.kind == MediaKind.series && canPlay)
               option(
                 PhosphorIcons.listNumbers(),

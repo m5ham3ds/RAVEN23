@@ -178,6 +178,29 @@ class _TitleSheet extends StatelessWidget {
                     },
                   ),
                 ),
+              if (MobilePlayback.canDownload(context, item))
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.sm),
+                  child: PlaybackAction(
+                    onStart: () => MobilePlayback.download(
+                      host,
+                      item,
+                      onReady: () {
+                        if (!context.mounted) return false;
+                        final route = ModalRoute.of(context);
+                        if (route?.isCurrent != true) return false;
+                        Navigator.of(context).removeRoute(route!);
+                        return true;
+                      },
+                    ),
+                    builder: (context, busy, start) => PillButton(
+                      icon: PhosphorIcons.downloadSimple(),
+                      label: tr('download_action'),
+                      busy: busy,
+                      onPressed: start,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
