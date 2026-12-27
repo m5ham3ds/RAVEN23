@@ -427,15 +427,26 @@ void main() {
         isTrue,
       );
 
+      final cachedOnly = await playbackManager
+          .sync(cacheFirst: true, refreshIfStale: false)
+          .timeout(const Duration(seconds: 5));
+      expect(
+        cachedOnly.catalog.map((source) => source.id),
+        contains('cached-playback-source'),
+      );
+      expect(
+        cachedOnly.sources.map((source) => source.id),
+        contains('cached-playback-source'),
+      );
+      expect(refreshStarted.isCompleted, isFalse);
+
+      // Ordinary cache-first playback keeps its existing background-refresh
+      // behavior. App bootstrap opts out so launches do not refresh implicitly.
       final playback = await playbackManager
           .sync(cacheFirst: true)
           .timeout(const Duration(seconds: 5));
       expect(
         playback.catalog.map((source) => source.id),
-        contains('cached-playback-source'),
-      );
-      expect(
-        playback.sources.map((source) => source.id),
         contains('cached-playback-source'),
       );
       await refreshStarted.future.timeout(const Duration(seconds: 5));
