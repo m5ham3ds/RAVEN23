@@ -803,13 +803,31 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     return first;
   }
 
-  bool _hasPreferredProviderSubtitle(String languageCode) {
+  bool _subtitleLabelMatchesLanguage(String? label, String languageCode) {
     final preferred = _normaliseSubtitleLanguage(languageCode);
     if (preferred.isEmpty) return false;
+
+    final value = (label ?? '').trim().toLowerCase();
+    if (_normaliseSubtitleLanguage(value) == preferred) return true;
+
+    // Offline sidecar names often retain the provider's release filename
+    // (for example Movie.2025.ar.srt) rather than a display language label.
+    if (preferred == 'ar') {
+      return value.contains('arabic') ||
+          RegExp(r'(^|[._\\-\\s\\[])ara?([._\\-\\s\\]]|$)').hasMatch(value);
+    }
+    if (preferred == 'en') {
+      return value.contains('english') ||
+          RegExp(r'(^|[._\\-\\s\\[])eng?([._\\-\\s\\]]|$)').hasMatch(value);
+    }
+    return false;
+  }
+
+  bool _hasPreferredProviderSubtitle(String languageCode) {
     return _activeSubtitles.any(
       (source) =>
           source.selectedByDefault == true &&
-          _normaliseSubtitleLanguage(source.name) == preferred,
+          _subtitleLabelMatchesLanguage(source.name, languageCode),
     );
   }
 
@@ -853,7 +871,9 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         await _externalSubtitles.restoreCachedSubtitles(
           mediaCacheKey: _subtitlePlaybackKey,
           preferredLanguageCode: settings.defaultSubtitleLanguage,
-          hasPreferredProviderSubtitle: _activeSubtitles.isNotEmpty,
+          hasPreferredProviderSubtitle: _hasPreferredProviderSubtitle(
+            settings.defaultSubtitleLanguage,
+          ),
         );
         if (!mounted || _adBlockStopped) return;
         final offlineSubtitles = <BetterPlayerSubtitlesSource>[
@@ -861,6 +881,18 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
           ..._externalSubtitles.appliedSubtitles,
         ];
         final savedSubtitle = widget.offlineDownload!.offlineSubtitlePath?.trim();
+        final savedSubtitleName =
+            widget.offlineDownload!.offlineSubtitleName?.trim().isNotEmpty == true
+                ? widget.offlineDownload!.offlineSubtitleName!.trim()
+                : savedSubtitle?.split(Platform.pathSeparator).last ?? tr('subtitle');
+        final hasSelectedPreferredOfflineSubtitle = offlineSubtitles.any(
+          (source) =>
+              source.selectedByDefault == true &&
+              _subtitleLabelMatchesLanguage(
+                source.name,
+                settings.defaultSubtitleLanguage,
+              ),
+        );
         if (savedSubtitle?.isNotEmpty == true &&
             await File(savedSubtitle!).exists() &&
             !offlineSubtitles.any(
@@ -870,8 +902,12 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
             BetterPlayerSubtitlesSource(
               type: BetterPlayerSubtitlesSourceType.file,
               urls: <String>[savedSubtitle],
-              name: widget.offlineDownload!.offlineSubtitleName ?? tr('subtitle'),
-              selectedByDefault: offlineSubtitles.isEmpty,
+              name: savedSubtitleName,
+              selectedByDefault: !hasSelectedPreferredOfflineSubtitle &&
+                  _subtitleLabelMatchesLanguage(
+                    savedSubtitleName,
+                    settings.defaultSubtitleLanguage,
+                  ),
             ),
           );
         }
@@ -884,6 +920,25 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
             useAsmsTracks: false,
           ),
         );
+        if (!mounted || _adBlockStopped) return;
+        final preferredOfflineSource = offlineSubtitles.cast<BetterPlayerSubtitlesSource?>().firstWhere(
+          (source) =>
+              source?.selectedByDefault == true &&
+              _subtitleLabelMatchesLanguage(
+                source.name,
+                settings.defaultSubtitleLanguage,
+              ),
+          orElse: () => null,
+        );
+        if (preferredOfflineSource != null) {
+          try {
+            await _betterPlayerController.selectSubtitlesSource(
+              preferredOfflineSource,
+            );
+          } catch (error) {
+            debugPrint('[SubtitleCache][OFFLINE_SELECT_FAILED] $error');
+          }
+        }
         if (!mounted || _adBlockStopped) return;
         duration = _betterPlayerController
                 .videoPlayerController

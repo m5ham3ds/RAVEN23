@@ -703,6 +703,65 @@ void main() {
   });
 
   group('Laravel subtitle provider proxy', () {
+    test(
+      'does not query Scraper API in parallel when Laravel is the configured subtitle provider',
+      () async {
+        final requests = <http.Request>[];
+        final client = MockClient((request) async {
+          requests.add(request);
+          if (request.url.path == '/api/v1/public/subtitles/search') {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': 'raven23_opensubtitles_4567',
+                    'url': 'raven23-api://opensubtitles/4567?expires=1893000000&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                    'flagUrl': '',
+                    'format': 'srt',
+                    'encoding': 'UTF-8/auto',
+                    'display': 'Arabic',
+                    'language': 'ar',
+                    'media': 'movie',
+                    'isHearingImpaired': false,
+                    'release': 'Example.Movie.2025.1080p.WEB-DL',
+                    'source': 'OpenSubtitles',
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('[]', 200);
+        });
+        final resolver = MediaIdentityResolver(
+          lookup: (UnifiedMediaType type, int tmdbId) async => 'tt1234567',
+        );
+        final service = ExternalSubtitleService(
+          'https://scraper.example.test/api',
+          client: client,
+          identityResolver: resolver,
+          apiBaseUrl: 'https://api.example.test',
+          openSubtitlesApiKey: 'must-remain-server-side',
+          subSourceApiKey: 'must-remain-server-side-too',
+        );
+
+        final results = await service.fetchMovieSubtitles(
+          550,
+          title: 'Example Movie',
+          year: 2025,
+          preferredLanguageCode: 'ar',
+        );
+
+        expect(results, hasLength(1));
+        expect(results.single.language, 'ar');
+        expect(requests, hasLength(1));
+        expect(requests.single.url.host, 'api.example.test');
+        expect(requests.single.url.path, '/api/v1/public/subtitles/search');
+      },
+    );
+
     test('search and download use Laravel without sending provider credentials', () async {
       final requests = <http.Request>[];
       const subtitleText =

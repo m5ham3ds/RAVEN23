@@ -138,11 +138,16 @@ class ExternalSubtitleService {
     // Start the existing scraper request and the IMDb mapping concurrently.
     // A failed mapping only disables the two IMDb-based sources; the current
     // RAVEN23 scraper remains available by TMDB id.
-    final scraperFuture = _searchScraper(
-      tmdbId: tmdbId,
-      season: season,
-      episode: episode,
-    );
+    // Laravel is the authoritative provider catalogue whenever configured.
+    // Do not query Scraper API in parallel: the backend already supplies the
+    // complete alternatives list and shared cache for this media identity.
+    final scraperFuture = _laravelApiBaseUrl.isEmpty
+        ? _searchScraper(
+            tmdbId: tmdbId,
+            season: season,
+            episode: episode,
+          )
+        : Future.value(const <ExternalSubtitle>[]);
     final enrichedFuture = _identityResolver
         .enrich(identity)
         .timeout(const Duration(seconds: 9), onTimeout: () => identity)
