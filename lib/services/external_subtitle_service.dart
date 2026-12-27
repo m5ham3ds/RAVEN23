@@ -834,7 +834,8 @@ class ExternalSubtitleService {
           expires == null ||
           int.tryParse(expires) == null ||
           signature == null ||
-          !RegExp(r'^[a-f0-9]{64}
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(signature)) {
+        throw const FormatException(
           'Invalid Laravel subtitle download reference.',
         );
       }
