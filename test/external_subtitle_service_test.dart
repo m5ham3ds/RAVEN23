@@ -858,7 +858,9 @@ void main() {
       );
     });
 
-    test('reports safe Laravel HTTP status and provider error code on download failure', () async {
+    test(
+      'reports safe Laravel HTTP status and provider error code on download failure',
+      () async {
       final client = MockClient((request) async {
         if (request.url.path == '/api/v1/public/subtitles/search') {
           return http.Response(
@@ -923,7 +925,8 @@ void main() {
           ),
         ),
       );
-    });
+      },
+    );
   });
 
 }
