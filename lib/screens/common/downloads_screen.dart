@@ -155,7 +155,7 @@ class _DownloadCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: AppPressFeedback(
         child: InkWell(
-          onTap: download.isComplete ? () => _playOffline(context) : null,
+          onTap: download.canOpenPlayback ? () => _playOffline(context) : null,
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Row(

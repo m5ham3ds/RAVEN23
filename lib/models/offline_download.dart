@@ -151,6 +151,8 @@ class OfflineDownload {
   final String? seriesBackdropPath;
 
   bool get isComplete => state == OfflineDownloadState.completed;
+  bool get canAttemptPartialPlayback => isActive && bytesDownloaded > 0;
+  bool get canOpenPlayback => isComplete || canAttemptPartialPlayback;
   bool get isActive =>
       state == OfflineDownloadState.downloading ||
       state == OfflineDownloadState.queued ||

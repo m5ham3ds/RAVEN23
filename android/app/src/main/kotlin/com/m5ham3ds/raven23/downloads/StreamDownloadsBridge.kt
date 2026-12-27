@@ -35,7 +35,7 @@ class StreamDownloadsBridge(
     DownloadManager.Listener {
     private val appContext = activity.applicationContext
     val store: StreamDownloadStore = StreamDownloadStore.get(appContext)
-    private val exporter = StreamDownloadExporter(appContext, store)
+    private val exporter = StreamDownloadExporter.shared(appContext, store)
     private val fileExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var eventSink: EventChannel.EventSink? = null
@@ -88,9 +88,7 @@ class StreamDownloadsBridge(
             "resume" -> resumeDownload(call, result)
             "retry" -> retryDownload(call, result)
             "getExportProgress" -> exportProgress(call, result)
-            "prepareForPlayback" -> withExportedFile(call, result) { file ->
-                result.success(file.absolutePath)
-            }
+            "prepareForPlayback" -> prepareForPlayback(call, result)
             "openExternal" -> exportForExternalPlayer(call, result)
             "saveCopy" -> saveIntoRaven23Folder(call, result)
             "remove" -> withId(call, result) { id ->
@@ -381,6 +379,75 @@ class StreamDownloadsBridge(
         }
     }
 
+    private fun prepareForPlayback(call: MethodCall, result: MethodChannel.Result) {
+        val id = call.argument<String>("id")
+        if (id.isNullOrBlank()) {
+            result.error("INVALID_ID", "A download id is required.", null)
+            return
+        }
+        val download = store.getDownload(id)
+        if (download == null || download.bytesDownloaded <= 0L) {
+            result.error("DOWNLOAD_NOT_READY", "This download has not received playable media data yet.", null)
+            return
+        }
+        if (download.state !in setOf(
+                Download.STATE_QUEUED,
+                Download.STATE_STOPPED,
+                Download.STATE_DOWNLOADING,
+                Download.STATE_COMPLETED,
+                Download.STATE_RESTARTING,
+            )
+        ) {
+            result.error("DOWNLOAD_NOT_READY", "This download is not available for playback.", null)
+            return
+        }
+
+        requestVideoExport(id) { outcome ->
+            outcome.exceptionOrNull()?.let { error ->
+                Log.w(TAG, "Offline playback preparation failed for $id.", error)
+            }
+        }
+
+        val uri = Uri.parse(
+            "content://" + Raven23PlayerMediaProvider.AUTHORITY +
+                "/downloads/" + Uri.encode(id) + "/video",
+        )
+        val deadline = android.os.SystemClock.elapsedRealtime() + PLAYABLE_PREFIX_WAIT_MS
+        val poll = object : Runnable {
+            override fun run() {
+                val current = store.getDownload(id)
+                if (current == null || current.state == Download.STATE_FAILED) {
+                    result.error("EXPORT_FAILED", "The download or its media preparation failed.", null)
+                    return
+                }
+
+                // The partial export is exposed only after its fMP4 init,
+                // audio/video tracks and first complete media fragment validate.
+                if (exporter.playablePartialExport(id) != null) {
+                    result.success(uri.toString())
+                    return
+                }
+
+                val complete = exporter.existingExport(id)
+                if (complete != null) {
+                    result.success(complete.absolutePath)
+                    return
+                }
+
+                if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                    result.error(
+                        "PLAYABLE_PREFIX_PENDING",
+                        "The first complete playable video segment has not arrived yet. The download is continuing; try again shortly.",
+                        null,
+                    )
+                    return
+                }
+                mainHandler.postDelayed(this, PLAYABLE_PREFIX_POLL_MS)
+            }
+        }
+        mainHandler.post(poll)
+    }
+
     private fun exportProgress(call: MethodCall, result: MethodChannel.Result) {
         val id = call.argument<String>("id")
         if (id.isNullOrBlank()) {
@@ -425,10 +492,16 @@ class StreamDownloadsBridge(
     private fun queueCompletedDownloads() {
         runCatching {
             store.getDownloads()
-                .filter { it.state == Download.STATE_COMPLETED }
+                .filter { download ->
+                    download.bytesDownloaded > 0L &&
+                        download.state in setOf(
+                            Download.STATE_DOWNLOADING,
+                            Download.STATE_COMPLETED,
+                        )
+                }
                 .forEach { queueAutomaticExport(it.request.id) }
         }.onFailure { error ->
-            Log.w(TAG, "Could not scan completed downloads for offline preparation.", error)
+            Log.w(TAG, "Could not scan active/completed downloads for offline preparation.", error)
         }
     }
 
@@ -743,7 +816,9 @@ class StreamDownloadsBridge(
         download: Download,
         finalException: Exception?,
     ) {
-        if (download.state == Download.STATE_COMPLETED) {
+        if (download.bytesDownloaded > 0L &&
+            download.state in setOf(Download.STATE_DOWNLOADING, Download.STATE_COMPLETED)
+        ) {
             queueAutomaticExport(download.request.id)
         }
         emitDownloads()
@@ -762,6 +837,8 @@ class StreamDownloadsBridge(
         private const val USER_PAUSED = 1
         private const val COPY_BUFFER_BYTES = 1024 * 1024
         private const val LEGACY_WRITE_PERMISSION_REQUEST = 4_304
+        private const val PLAYABLE_PREFIX_WAIT_MS = 15L * 60L * 1000L
+        private const val PLAYABLE_PREFIX_POLL_MS = 200L
     }
 
     private data class PendingVideoExport(

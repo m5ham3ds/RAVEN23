@@ -140,7 +140,7 @@ class OfflineDownloadProvider extends ChangeNotifier {
     unawaited(() async {
       try {
         final progress = await _service.getExportProgress(id);
-        if (!_downloads.any((item) => item.id == id && item.isComplete)) return;
+        if (!_downloads.any((item) => item.id == id && item.canOpenPlayback)) return;
         if (progress.state == 'idle') {
           _exports.remove(id);
         } else {
@@ -176,7 +176,7 @@ class OfflineDownloadProvider extends ChangeNotifier {
           .map((entry) => entry.key)
           .toList(growable: false);
       for (final id in pendingIds) {
-        if (!_downloads.any((item) => item.id == id && item.isComplete)) {
+        if (!_downloads.any((item) => item.id == id && item.canOpenPlayback)) {
           _exports.remove(id);
           continue;
         }
@@ -214,14 +214,14 @@ class OfflineDownloadProvider extends ChangeNotifier {
     final previousById = {for (final item in _downloads) item.id: item};
     final now = DateTime.now();
     final activeIds = downloads.map((download) => download.id).toSet();
-    final completedIds = downloads
-        .where((download) => download.isComplete)
+    final preparationIds = downloads
+        .where((download) => download.canOpenPlayback)
         .map((download) => download.id)
         .toSet();
     _automaticExportProgressChecked.removeWhere(
-      (id) => !completedIds.contains(id),
+      (id) => !preparationIds.contains(id),
     );
-    _exports.removeWhere((id, _) => !completedIds.contains(id));
+    _exports.removeWhere((id, _) => !preparationIds.contains(id));
     _rateSamples.removeWhere((id, _) => !activeIds.contains(id));
 
     final withRates = downloads.map((download) {
@@ -263,7 +263,7 @@ class OfflineDownloadProvider extends ChangeNotifier {
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     _downloads = List.unmodifiable(sorted);
     for (final download in sorted) {
-      if (download.isComplete &&
+      if (download.canOpenPlayback &&
           _automaticExportProgressChecked.add(download.id) &&
           !_exports.containsKey(download.id)) {
         _refreshAutomaticExportProgress(download.id);

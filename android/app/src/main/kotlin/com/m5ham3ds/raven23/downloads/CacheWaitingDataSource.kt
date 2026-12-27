@@ -103,7 +103,14 @@ internal class CacheWaitingDataSource(
                 openAtCurrentPosition()
             } catch (error: IOException) {
                 val state = downloadState()
-                if (!canWaitForMoreData(state)) throw error
+                if (!canWaitForMoreData(state)) {
+                    if (state == Download.STATE_COMPLETED &&
+                        (requestedEndPosition == null || currentPosition >= requestedEndPosition!!)
+                    ) {
+                        return C.RESULT_END_OF_INPUT
+                    }
+                    throw error
+                }
                 lastOpenError = error
                 closeCurrentDataSource()
                 waitForNextCacheRange()
