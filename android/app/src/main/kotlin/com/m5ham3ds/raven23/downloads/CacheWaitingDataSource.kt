@@ -101,8 +101,9 @@ internal class CacheWaitingDataSource(
                     // A completed cache with a gap is not silently repaired
                     // from the network. If the requested range is still
                     // missing, the caller receives an I/O error instead.
-                    return C.RESULT_END_OF_INPUT.takeIf { isCompletedEndOfInput(state) }
-                        ?: C.RESULT_END_OF_INPUT
+                    if (isCompletedEndOfInput(state)) return C.RESULT_END_OF_INPUT
+                    throw lastOpenError
+                        ?: IOException("The completed offline cache ended before the requested media range.")
                 }
 
                 closeCurrentDataSource()
