@@ -890,6 +890,7 @@ class SourceRepositoryManager {
   Future<SourceRepositorySyncResult> sync({
     bool forceRefresh = false,
     bool cacheFirst = false,
+    bool refreshIfStale = true,
   }) async {
     await _seedDefaultRepositoriesIfNeeded();
     var catalogSnapshot = _catalogCache;
