@@ -21,6 +21,7 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
   final Duration successVisibleDuration;
 
   Future<void> Function()? _synchronize;
+  Future<bool> Function()? _hasVerifiedLocalCatalog;
   Future<void>? _inFlight;
   Completer<void>? _readyCompleter;
   Timer? _retryTimer;
@@ -43,7 +44,10 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
 
   /// Installs the app-specific startup handshake without starting network work.
   /// [setBrowsingEnabled] is the only way to activate it.
-  void configure(Future<void> Function() synchronize) {
+  void configure(
+    Future<void> Function() synchronize, {
+    Future<bool> Function()? hasVerifiedLocalCatalog,
+  }) {
     _sessionGeneration++;
     _retryTimer?.cancel();
     _retryTimer = null;
@@ -54,6 +58,7 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
       previousCompleter.complete();
     }
     _synchronize = synchronize;
+    _hasVerifiedLocalCatalog = hasVerifiedLocalCatalog;
     _readyCompleter = Completer<void>();
     _phase = SourceCatalogSyncPhase.idle;
     _ready = false;
@@ -130,44 +135,64 @@ class SourceCatalogBootstrapRuntime extends ChangeNotifier {
     if (active != null) return active;
 
     final sessionGeneration = _sessionGeneration;
+    final hasVerifiedLocalCatalog = _hasVerifiedLocalCatalog;
     _started = true;
     _retryTimer?.cancel();
     _retryTimer = null;
     _hideTimer?.cancel();
     _hideTimer = null;
-    _phase = SourceCatalogSyncPhase.syncing;
-    _visible = true;
-    _lastError = null;
-    notifyListeners();
 
     final completed = Completer<void>();
     final request = completed.future;
     _inFlight = request;
 
     unawaited(() async {
+      var showNotice = true;
+      try {
+        // A valid on-disk catalogue is the normal app-start path. Check it
+        // before showing a banner; this callback must never perform network I/O.
+        if (hasVerifiedLocalCatalog != null) {
+          showNotice = !(await hasVerifiedLocalCatalog());
+        }
+      } catch (_) {
+        // Fail open: if local readiness cannot be established, show progress
+        // while the normal bootstrap path attempts to recover the catalogue.
+        showNotice = true;
+      }
+
+      if (!_browsingEnabled || sessionGeneration != _sessionGeneration) {
+        return;
+      }
+      _phase = showNotice ? SourceCatalogSyncPhase.syncing : SourceCatalogSyncPhase.idle;
+      _visible = showNotice;
+      _lastError = null;
+      if (showNotice) notifyListeners();
+
       try {
         await synchronize();
         if (!_browsingEnabled || sessionGeneration != _sessionGeneration) {
           return;
         }
         _ready = true;
-        _phase = SourceCatalogSyncPhase.success;
-        _visible = true;
+        _phase = showNotice ? SourceCatalogSyncPhase.success : SourceCatalogSyncPhase.idle;
+        _visible = showNotice;
         _lastError = null;
         final readyCompleter = _readyCompleter;
         if (readyCompleter != null && !readyCompleter.isCompleted) {
           readyCompleter.complete();
         }
         notifyListeners();
-        _hideTimer = Timer(successVisibleDuration, () {
-          if (!_browsingEnabled ||
-              sessionGeneration != _sessionGeneration) {
-            return;
-          }
-          _visible = false;
-          _phase = SourceCatalogSyncPhase.idle;
-          notifyListeners();
-        });
+        if (showNotice) {
+          _hideTimer = Timer(successVisibleDuration, () {
+            if (!_browsingEnabled ||
+                sessionGeneration != _sessionGeneration) {
+              return;
+            }
+            _visible = false;
+            _phase = SourceCatalogSyncPhase.idle;
+            notifyListeners();
+          });
+        }
       } catch (error) {
         if (!_browsingEnabled || sessionGeneration != _sessionGeneration) {
           return;
