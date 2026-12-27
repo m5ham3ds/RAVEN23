@@ -37,7 +37,10 @@ class PartialMp4InspectorTest {
                         box("trak", box("mdia", box("hdlr", handler("soun")))),
                 )
             val moof = box("moof", ByteArray(16))
-            val incompleteMdat = ByteBuffer.allocate(8 + 400)
+            // The MP4 box declares 408 bytes, but the file contains only
+            // its 8-byte header and 40 payload bytes. Do not zero-pad the
+            // backing array, or the fixture would accidentally become complete.
+            val incompleteMdat = ByteBuffer.allocate(8 + 40)
                 .order(ByteOrder.BIG_ENDIAN)
                 .putInt(8 + 400)
                 .put("mdat".toByteArray(Charsets.US_ASCII))
