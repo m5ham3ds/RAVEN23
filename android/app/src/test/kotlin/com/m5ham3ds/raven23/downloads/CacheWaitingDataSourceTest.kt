@@ -9,9 +9,12 @@ import androidx.media3.exoplayer.offline.Download
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
+@RunWith(RobolectricTestRunner::class)
 class CacheWaitingDataSourceTest {
     @Test
     fun waitsForTheFirstCachedRangeWithoutUsingAnUpstreamSource() {
