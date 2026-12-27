@@ -20,6 +20,7 @@ import androidx.media3.transformer.DefaultDecoderFactory
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
+import androidx.media3.transformer.InAppFragmentedMp4Muxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import java.io.File
@@ -56,6 +57,15 @@ internal fun isOfflineExportTrackSetComplete(
     hasAudio: Boolean,
 ): Boolean = hasVideo && hasAudio
 
+internal fun canPrepareOfflineVideo(state: Int, bytesDownloaded: Long): Boolean =
+    bytesDownloaded > 0L && state in setOf(
+        Download.STATE_QUEUED,
+        Download.STATE_STOPPED,
+        Download.STATE_DOWNLOADING,
+        Download.STATE_COMPLETED,
+        Download.STATE_RESTARTING,
+    )
+
 @UnstableApi
 class StreamDownloadExporter(
     context: Context,
@@ -66,6 +76,7 @@ class StreamDownloadExporter(
     // and Android cache cleanup. The download cache itself remains private,
     // while this directory keeps completed conversion work reusable.
     private val exportDirectory = File(appContext.filesDir, "offline_exports")
+    @Volatile
     private var activeExportId: String? = null
     private var activeTransformer: Transformer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -98,10 +109,14 @@ class StreamDownloadExporter(
 
     fun export(downloadId: String, callback: (Result<File>) -> Unit) {
         val download = store.getDownload(downloadId)
-        if (download == null || download.state != Download.STATE_COMPLETED) {
+        if (download == null || !canPrepareOfflineVideo(
+                download.state,
+                download.bytesDownloaded,
+            )
+        ) {
             failBeforeStart(
                 downloadId,
-                IllegalStateException("The download must finish before it can be exported."),
+                IllegalStateException("The download has not received enough data to prepare offline playback."),
                 callback,
             )
             return
@@ -200,7 +215,13 @@ class StreamDownloadExporter(
         inAppMuxer: Boolean,
     ) {
         val downloadId = download.request.id
-        val mediaSourceFactory = DefaultMediaSourceFactory(store.readOnlyCacheFactory(download.request))
+        // Transformation is fed exclusively from the Media3 cache. When the
+        // downloader reaches a cache gap, the waiting source blocks until the
+        // next span arrives rather than opening a network fallback.
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            store.waitingReadOnlyCacheFactory(download.request, downloadId),
+        )
+        val streaming = store.getDownload(downloadId)?.state != Download.STATE_COMPLETED
         val assetLoaderFactory = DefaultAssetLoaderFactory(
             appContext,
             DefaultDecoderFactory.Builder(appContext).build(),
@@ -211,7 +232,8 @@ class StreamDownloadExporter(
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 if (activeExportId != downloadId) return
-                finalizeExport(download, temporary, output)
+                val latestDownload = store.getDownload(downloadId) ?: download
+                finalizeExport(latestDownload, temporary, output)
             }
 
             override fun onError(
@@ -245,7 +267,13 @@ class StreamDownloadExporter(
                 .setAssetLoaderFactory(
                     SquarePixelAspectAssetLoaderFactory(assetLoaderFactory),
                 )
-                .apply { if (inAppMuxer) setMuxerFactory(InAppMp4Muxer.Factory()) }
+                .apply {
+                    when {
+                        streaming && !inAppMuxer ->
+                            setMuxerFactory(InAppFragmentedMp4Muxer.Factory(2_000L))
+                        inAppMuxer -> setMuxerFactory(InAppMp4Muxer.Factory())
+                    }
+                }
                 .addListener(listener)
                 .build()
                 .also { it.start(download.request.toMediaItem(), temporary.absolutePath) }
@@ -343,7 +371,10 @@ class StreamDownloadExporter(
                 return mapOf("state" to "failed", "progress" to null, "error" to failure)
             }
             val download = store.getDownload(downloadId)
-            if (download?.state == Download.STATE_COMPLETED) {
+            if (download != null &&
+                download.bytesDownloaded > 0L &&
+                canPrepareOfflineVideo(download.state, download.bytesDownloaded)
+            ) {
                 queuedExportIds.add(downloadId)
                 return mapOf("state" to "queued", "progress" to null)
             }
@@ -388,9 +419,13 @@ class StreamDownloadExporter(
         completedCallbacks.forEach { it(result) }
     }
 
-    /** The remuxed MP4 is about the size of the cached segments, plus headroom. */
-    private fun requiredBytes(download: Download): Long =
-        download.bytesDownloaded + EXPORT_HEADROOM_BYTES
+    /** Reserve for the selected source estimate, or the observed bytes if larger. */
+    private fun requiredBytes(download: Download): Long {
+        val estimate = StreamDownloadStore.requestMetadata(download.request)
+            .optLong("estimatedDownloadBytes", 0L)
+            .coerceAtLeast(0L)
+        return maxOf(download.bytesDownloaded, estimate) + EXPORT_HEADROOM_BYTES
+    }
 
     private fun hasSpaceFor(download: Download): Boolean =
         exportDirectory.usableSpace >= requiredBytes(download)
@@ -520,6 +555,28 @@ class StreamDownloadExporter(
     fun exportValidated(downloadId: String, callback: (Result<File>) -> Unit) =
         export(downloadId, callback)
 
+    fun isExportActive(downloadId: String): Boolean =
+        activeExportId == downloadId
+
+    /** The .part file is exposed only while a validated fMP4 fragment exists. */
+    fun playablePartialExport(downloadId: String): File? {
+        if (activeExportId != downloadId) return null
+        val download = store.getDownload(downloadId) ?: return null
+        if (!canPrepareOfflineVideo(download.state, download.bytesDownloaded)) return null
+        val partial = temporaryFile(outputFile(download))
+        return partial.takeIf(::hasPlayableFragmentedMp4Prefix)
+    }
+
+    /** Current file path for a pipe that tails an active export until finalization. */
+    fun streamingExportFile(downloadId: String): File? {
+        val download = store.getDownload(downloadId) ?: return null
+        if (activeExportId == downloadId) {
+            val partial = temporaryFile(outputFile(download))
+            if (partial.isFile) return partial
+        }
+        return existingExport(downloadId)
+    }
+
     fun existingExport(downloadId: String): File? {
         val download = store.getDownload(downloadId) ?: return null
         if (download.state != Download.STATE_COMPLETED) return null
@@ -537,11 +594,21 @@ class StreamDownloadExporter(
         return valid
     }
 
-    private companion object {
-        const val TAG = "StreamDownloadExporter"
-        const val EXPORT_HEADROOM_BYTES = 64L * 1024 * 1024
-        const val MIN_VALID_MP4_BYTES = 16L * 1024
-        const val EXPORT_VALIDATION_VERSION = "2"
+    companion object {
+        private const val TAG = "StreamDownloadExporter"
+        private const val EXPORT_HEADROOM_BYTES = 64L * 1024 * 1024
+        private const val MIN_VALID_MP4_BYTES = 16L * 1024
+        private const val EXPORT_VALIDATION_VERSION = "3"
+
+        @Volatile
+        private var sharedInstance: StreamDownloadExporter? = null
+
+        fun shared(context: Context, store: StreamDownloadStore): StreamDownloadExporter =
+            sharedInstance ?: synchronized(this) {
+                sharedInstance ?: StreamDownloadExporter(context, store).also {
+                    sharedInstance = it
+                }
+            }
     }
 }
 
