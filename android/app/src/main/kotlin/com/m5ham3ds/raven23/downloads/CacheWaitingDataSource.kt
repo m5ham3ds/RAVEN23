@@ -71,6 +71,7 @@ internal class CacheWaitingDataSource(
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (closed) return C.RESULT_END_OF_INPUT
+        if (isCompletedEndOfInput()) return C.RESULT_END_OF_INPUT
 
         while (!closed) {
             val endPosition = resolvedEndPosition
@@ -78,8 +79,13 @@ internal class CacheWaitingDataSource(
                 return C.RESULT_END_OF_INPUT
             }
 
-            val source = currentDataSource ?: openAtCurrentPosition().let {
-                currentDataSource ?: return C.RESULT_END_OF_INPUT
+            val source = try {
+                currentDataSource ?: openAtCurrentPosition().let {
+                    currentDataSource ?: return C.RESULT_END_OF_INPUT
+                }
+            } catch (error: IOException) {
+                if (isCompletedEndOfInput()) return C.RESULT_END_OF_INPUT
+                throw error
             }
 
             try {
@@ -93,27 +99,29 @@ internal class CacheWaitingDataSource(
                 val state = downloadState()
                 if (!canWaitForMoreData(state)) {
                     // A completed cache with a gap is not silently repaired
-                    // from the network. The export validator will reject a
-                    // truncated timeline when expected duration is known.
-                    return C.RESULT_END_OF_INPUT
+                    // from the network. If the requested range is still
+                    // missing, the caller receives an I/O error instead.
+                    return C.RESULT_END_OF_INPUT.takeIf { isCompletedEndOfInput(state) }
+                        ?: C.RESULT_END_OF_INPUT
                 }
 
                 closeCurrentDataSource()
-                waitForNextCacheRange()
+                if (!waitForNextCacheRange(allowEndOfInput = true)) {
+                    return C.RESULT_END_OF_INPUT
+                }
                 openAtCurrentPosition()
             } catch (error: IOException) {
                 val state = downloadState()
                 if (!canWaitForMoreData(state)) {
-                    if (state == Download.STATE_COMPLETED &&
-                        (requestedEndPosition == null || currentPosition >= requestedEndPosition!!)
-                    ) {
-                        return C.RESULT_END_OF_INPUT
-                    }
+                    if (isCompletedEndOfInput(state)) return C.RESULT_END_OF_INPUT
                     throw error
                 }
+
                 lastOpenError = error
                 closeCurrentDataSource()
-                waitForNextCacheRange()
+                if (!waitForNextCacheRange(allowEndOfInput = true)) {
+                    return C.RESULT_END_OF_INPUT
+                }
                 openAtCurrentPosition()
             }
         }
@@ -163,7 +171,7 @@ internal class CacheWaitingDataSource(
                 runCatching { source.close() }
                 lastOpenError = error
                 if (!canWaitForMoreData(downloadState())) throw error
-                waitForNextCacheRange()
+                if (!waitForNextCacheRange()) throw lastOpenError ?: error
             }
         }
 
@@ -183,7 +191,7 @@ internal class CacheWaitingDataSource(
     }
 
     @Throws(IOException::class)
-    private fun waitForNextCacheRange() {
+    private fun waitForNextCacheRange(allowEndOfInput: Boolean = false): Boolean {
         if (closed) throw IOException("The cache-only media read was closed.")
         checkDeadline()
         try {
@@ -193,11 +201,18 @@ internal class CacheWaitingDataSource(
             throw IOException("Waiting for the next offline cache range was interrupted.", interrupted)
         }
         if (closed) throw IOException("The cache-only media read was closed.")
-        if (!canWaitForMoreData(downloadState())) {
+        val state = downloadState()
+        if (!canWaitForMoreData(state)) {
+            if (allowEndOfInput && isCompletedEndOfInput(state)) return false
             throw lastOpenError ?: IOException("The offline download ended before this media range arrived.")
         }
         checkDeadline()
+        return true
     }
+
+    private fun isCompletedEndOfInput(state: Int? = downloadState()): Boolean =
+        state == Download.STATE_COMPLETED &&
+            (requestedEndPosition == null || currentPosition >= requestedEndPosition!!)
 
     private fun checkDeadline() {
         val elapsedMs = (System.nanoTime() - startedAtNanos) / 1_000_000L
