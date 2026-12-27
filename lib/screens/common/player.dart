@@ -833,6 +833,37 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     if (!mounted || _preRollActive || !_betterPlayerControllerInitialized) {
       return;
     }
+
+    // BetterPlayer's selectedByDefault is a hint used while building the
+    // source. Explicitly apply the user's preferred track once the source is
+    // initialized so Arabic captions are not left disabled on provider streams.
+    BetterPlayerSubtitlesSource? existingPreferred;
+    for (final source
+        in _betterPlayerController.betterPlayerSubtitlesSourceList) {
+      if (source.selectedByDefault == true &&
+          _subtitleLabelMatchesLanguage(
+            source.name,
+            settings.defaultSubtitleLanguage,
+          )) {
+        existingPreferred = source;
+        break;
+      }
+    }
+
+    if (existingPreferred != null) {
+      try {
+        await _betterPlayerController.selectSubtitlesSource(existingPreferred);
+        debugPrint(
+          '[SubtitleAuto][PROVIDER_SELECTED] '
+          'language=\${settings.defaultSubtitleLanguage} '
+          'name=\${existingPreferred.name}',
+        );
+        return;
+      } catch (error) {
+        debugPrint('[SubtitleAuto][PROVIDER_SELECT_FAILED] $error');
+      }
+    }
+
     await _externalSubtitles.ensurePreferredSubtitle(
       context: context,
       scraperApiUrl: _resolveScraperApiUrl(),
