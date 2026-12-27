@@ -857,6 +857,73 @@ void main() {
         'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       );
     });
+
+    test('reports safe Laravel HTTP status and provider error code on download failure', () async {
+      final client = MockClient((request) async {
+        if (request.url.path == '/api/v1/public/subtitles/search') {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {
+                  'id': 'raven23_opensubtitles_4567',
+                  'url': 'raven23-api://opensubtitles/4567?lang=ar&expires=1893000000&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                  'format': 'srt',
+                  'language': 'ar',
+                  'source': 'OpenSubtitles',
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (request.url.path ==
+            '/api/v1/public/subtitles/opensubtitles/4567/download') {
+          return http.Response(
+            jsonEncode({
+              'success': false,
+              'code': 'subtitle_provider_authentication_failed',
+              'message': 'Private provider diagnostic details are omitted.',
+            }),
+            503,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('not found', 404);
+      });
+      final resolver = MediaIdentityResolver(
+        lookup: (UnifiedMediaType type, int tmdbId) async => 'tt1234567',
+      );
+      final service = ExternalSubtitleService(
+        '',
+        client: client,
+        identityResolver: resolver,
+        apiBaseUrl: 'https://api.example.test',
+      );
+
+      final results = await service.fetchMovieSubtitles(
+        550,
+        title: 'Example Movie',
+        year: 2025,
+        preferredLanguageCode: 'ar',
+      );
+      expect(results, hasLength(1));
+
+      await expectLater(
+        service.downloadAndNormalizeForPlayback(results.single),
+        throwsA(
+          isA<http.ClientException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('HTTP 503'),
+              contains('subtitle_provider_authentication_failed'),
+            ),
+          ),
+        ),
+      );
+    });
   });
 
 }

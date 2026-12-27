@@ -1,4 +1,7 @@
 import 'package:raven23/video_providers/unified/quickjs/quickjs_stream_mapper.dart';
+import 'package:raven23/video_providers/unified/legacy_provider_adapter.dart';
+import 'package:raven23/video_providers/unified/source_repository_manager.dart';
+import 'package:raven23/video_providers/unified/unified_source_service.dart';
 import 'package:raven23/video_providers/unified/source_manifest.dart';
 import 'package:raven23/video_providers/unified/stream_option.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,6 +61,42 @@ void main() {
     expect(stream.subtitles.single.isDefault, isTrue);
     expect(stream.subtitleOffsetSeconds, 0.75);
     expect(stream.subtitleOffsetAfterSeconds, 42);
+  });
+
+  test('keeps embedded English subtitles through the player adapter', () {
+    final streams = mapQuickJsVideoSources(source, <dynamic>[
+      <String, dynamic>{
+        'url': 'https://cdn.example.com/movie/stream.mp4',
+        'subtitles': <dynamic>[
+          <String, dynamic>{
+            'url': 'https://cdn.example.com/subtitles/movie.en.vtt',
+            'lang': 'en',
+            'label': 'English',
+            'format': 'vtt',
+            'default': true,
+          },
+        ],
+      },
+    ]);
+
+    final playerResult = UnifiedSourceSearchResult(
+      repositorySnapshot: const SourceRepositorySyncResult(
+        repositories: [],
+        sources: [],
+        catalog: [],
+        errors: {},
+      ),
+      attempts: const [],
+      streams: streams,
+    ).toProviderLoadResult();
+
+    expect(playerResult.success, isTrue);
+    expect(playerResult.subtitleLinks, hasLength(1));
+    expect(
+      playerResult.subtitleLinks!.single.url,
+      'https://cdn.example.com/subtitles/movie.en.vtt',
+    );
+    expect(playerResult.subtitleLinks!.single.language, 'English');
   });
 
   test('rejects non-HTTP stream entries and empty getVideoSources payloads', () {

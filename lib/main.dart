@@ -329,29 +329,29 @@ void main() async {
     String? startupAccountScheduledOwner;
     SourceCatalogBootstrapRuntime.instance.configure(
       () async {
-      final sourceSync = ProviderLoader.initializeSourceCatalog();
-      final accountSync = () async {
-        final owner = injector.session.ownerId.value;
-        if (owner == null ||
-            !SyncRuntime.enabled ||
-            !injector.syncCoordinator.canSync) {
+        final sourceSync = ProviderLoader.initializeSourceCatalog();
+        final accountSync = () async {
+          final owner = injector.session.ownerId.value;
+          if (owner == null ||
+              !SyncRuntime.enabled ||
+              !injector.syncCoordinator.canSync) {
+            return true;
+          }
+          if (startupAccountScheduledOwner == owner) return true;
+          if (LibraryScope.owner != owner) return true;
+
+          SyncRuntime.sessionChanged();
+          startupAccountScheduledOwner = owner;
           return true;
+        }();
+
+        final results = await Future.wait<bool>(<Future<bool>>[
+          sourceSync.then<bool>((_) => true),
+          accountSync,
+        ]);
+        if (results.any((success) => !success)) {
+          throw StateError('The startup account reconciliation was not accepted.');
         }
-        if (startupAccountScheduledOwner == owner) return true;
-        if (LibraryScope.owner != owner) return true;
-
-        SyncRuntime.sessionChanged();
-        startupAccountScheduledOwner = owner;
-        return true;
-      }();
-
-      final results = await Future.wait<bool>(<Future<bool>>[
-        sourceSync.then<bool>((_) => true),
-        accountSync,
-      ]);
-      if (results.any((success) => !success)) {
-        throw StateError('The startup account reconciliation was not accepted.');
-      }
       },
       hasVerifiedLocalCatalog: ProviderLoader.hasVerifiedLocalSourceCatalog,
     );
