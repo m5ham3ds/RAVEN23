@@ -123,15 +123,40 @@ class UnifiedSourceService {
   /// downloads are allowed. It requires a complete verified snapshot of every
   /// configured repository and never treats a partially populated cache as a
   /// ready source list.
-  Future<void> initializeForAppStartup() async {
-    // sync() seeds the bundled repository URLs on a true first launch.
-    final snapshot = await _repositories.sync(forceRefresh: true);
+  /// True when every configured repository has a complete, locally verified
+  /// manifest snapshot. This check never starts a network refresh.
+  Future<bool> hasVerifiedLocalCatalog() async {
+    final snapshot = await _repositories.sync(
+      cacheFirst: true,
+      refreshIfStale: false,
+    );
     final urls = await _repositories.repositoryUrls();
-    final complete = urls.isNotEmpty &&
+    return _hasCompleteCatalog(snapshot, urls);
+  }
+
+  bool _hasCompleteCatalog(
+    SourceRepositorySyncResult snapshot,
+    List<String> urls,
+  ) {
+    return urls.isNotEmpty &&
         snapshot.catalog.isNotEmpty &&
         snapshot.repositories.length == urls.length &&
         snapshot.errors.isEmpty;
-    if (!complete) {
+  }
+
+  /// Loads a verified local catalogue on normal launches. Only a genuinely
+  /// cold or incomplete installation performs the first automatic download;
+  /// later updates remain explicit through refreshRepositories().
+  Future<void> initializeForAppStartup() async {
+    var snapshot = await _repositories.sync(
+      cacheFirst: true,
+      refreshIfStale: false,
+    );
+    final urls = await _repositories.repositoryUrls();
+    if (!_hasCompleteCatalog(snapshot, urls)) {
+      snapshot = await _repositories.sync(forceRefresh: true);
+    }
+    if (!_hasCompleteCatalog(snapshot, urls)) {
       throw StateError(
         'The source catalogue is incomplete '
         '(${snapshot.repositories.length}/${urls.length} repositories loaded).',
@@ -140,11 +165,11 @@ class UnifiedSourceService {
 
     await configureRecommendedSources(snapshot);
 
-    final readySnapshot = await _repositories.sync(forceRefresh: false);
-    final ready = readySnapshot.catalog.isNotEmpty &&
-        readySnapshot.repositories.length == urls.length &&
-        readySnapshot.errors.isEmpty;
-    if (!ready) {
+    final readySnapshot = await _repositories.sync(
+      cacheFirst: true,
+      refreshIfStale: false,
+    );
+    if (!_hasCompleteCatalog(readySnapshot, urls)) {
       throw StateError('The source catalogue did not reach a verified ready state.');
     }
 
