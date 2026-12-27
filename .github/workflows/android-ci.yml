@@ -459,17 +459,30 @@ jobs:
           test_source='app/src/test/kotlin/com/m5ham3ds/raven23/mihon/MihonExtensionLoaderAbiTest.kt'
           download_test_class='com.m5ham3ds.raven23.downloads.StreamDownloadStorePlayerContractTest'
           download_test_source='app/src/test/kotlin/com/m5ham3ds/raven23/downloads/StreamDownloadStorePlayerContractTest.kt'
+          partial_mp4_test_class='com.m5ham3ds.raven23.downloads.PartialMp4InspectorTest'
+          partial_mp4_test_source='app/src/test/kotlin/com/m5ham3ds/raven23/downloads/PartialMp4InspectorTest.kt'
+          cache_waiting_test_class='com.m5ham3ds.raven23.downloads.CacheWaitingDataSourceTest'
+          cache_waiting_test_source='app/src/test/kotlin/com/m5ham3ds/raven23/downloads/CacheWaitingDataSourceTest.kt'
           : > "$log_file"
-          if [ ! -s "$test_source" ] || [ ! -s "$download_test_source" ]; then
-            printf 'A required focused Android test source is missing or empty: %s / %s\n' "$test_source" "$download_test_source" | tee -a "$log_file"
+          if [ ! -s "$test_source" ] || [ ! -s "$download_test_source" ] || \
+             [ ! -s "$partial_mp4_test_source" ] || [ ! -s "$cache_waiting_test_source" ]; then
+            printf 'A required focused Android test source is missing or empty: %s / %s / %s / %s\n' \
+              "$test_source" "$download_test_source" "$partial_mp4_test_source" "$cache_waiting_test_source" | tee -a "$log_file"
             exit 2
           fi
-          printf 'Selected Android test classes: %s; %s\n' "$test_class" "$download_test_class" | tee -a "$log_file"
-          printf 'Test sources: %s; %s\n' "$test_source" "$download_test_source" | tee -a "$log_file"
+          printf 'Selected Android test classes: %s; %s; %s; %s\n' \
+            "$test_class" "$download_test_class" "$partial_mp4_test_class" "$cache_waiting_test_class" | tee -a "$log_file"
+          printf 'Test sources: %s; %s; %s; %s\n' \
+            "$test_source" "$download_test_source" "$partial_mp4_test_source" "$cache_waiting_test_source" | tee -a "$log_file"
           printf 'Pinned JUnit XML root: build/app/test-results (Gradle subproject buildDir)\n' | tee -a "$log_file"
           # Remove only previous test reports so a stale XML cannot satisfy this run.
           rm -rf ../build/app/test-results ../build/app/outputs/test-results ../build/app/reports/tests
-          ./gradlew :app:testProdReleaseUnitTest --tests "$test_class" --tests "$download_test_class" --console=plain --no-daemon --stacktrace \
+          ./gradlew :app:testProdReleaseUnitTest \
+            --tests "$test_class" \
+            --tests "$download_test_class" \
+            --tests "$partial_mp4_test_class" \
+            --tests "$cache_waiting_test_class" \
+            --console=plain --no-daemon --stacktrace \
             2>&1 | tee -a "$log_file"
           command_status=${PIPESTATUS[0]}
           printf '\nJUnit XML files discovered under repository build/app:\n' | tee -a "$log_file"
@@ -515,6 +528,16 @@ jobs:
                   'episodeExportIncludesSeasonEpisodeAndEpisodeName',
                   'publicVideoAndSubtitleCopiesUseTheDcimFolderTree',
                   'selectedSrtSubtitleKeepsSrtExtensionAndIsConvertedToSubRip',
+              },
+              'com.m5ham3ds.raven23.downloads.PartialMp4InspectorTest': {
+                  'acceptsOnlyCompleteInitAndAudioVideoMediaFragment',
+                  'rejectsAnIncompleteMdatEvenWhenInitAndTracksExist',
+                  'rejectsMissingAudioOrVideoTrack',
+              },
+              'com.m5ham3ds.raven23.downloads.CacheWaitingDataSourceTest': {
+                  'waitsForTheFirstCachedRangeWithoutUsingAnUpstreamSource',
+                  'reopensAtTheFirstUnreadByteWhenTheNextCacheRangeArrives',
+                  'doesNotWaitWhenTheDownloadHasFailed',
               },
           }
           log_path = Path('../build-artifacts/android-mihon-abi-test.log')
@@ -584,7 +607,11 @@ jobs:
           if console_passes and console_has_unexpected:
               sys.exit(f'Gradle console reports unexpected selected-case events: {dict(console_passes)}')
           total_cases = sum(len(methods) for methods in expected_by_class.values())
-          source_cases = len(expected_by_class['com.m5ham3ds.raven23.downloads.StreamDownloadStorePlayerContractTest'])
+          source_cases = sum(
+              len(methods)
+              for class_name, methods in expected_by_class.items()
+              if '.downloads.' in class_name
+          )
           evidence = 'JUnit XML' if xml_complete else 'Gradle console'
           print(f'Verified {total_cases} Android contract cases from {evidence}; Mihon ABI: 3; offline download/Media3: {source_cases}; failures: 0; errors: 0; skipped: 0')
           PYTHON
