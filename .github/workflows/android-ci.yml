@@ -359,6 +359,7 @@ jobs:
             test/offline_download_ids_test.dart
             test/playback_stream_cache_test.dart
             test/video_providers/unified/episode_identity_normalizer_test.dart
+            test/video_providers/unified/quickjs_stream_mapper_test.dart
             test/video_providers/unified_source_service_execution_test.dart
             test/quality_catalog_test.dart
             test/video_utils_download_format_test.dart
