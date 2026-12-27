@@ -36,6 +36,34 @@ void main() {
     runtime.dispose();
   });
 
+  test('verified local catalogue initializes silently without a banner', () async {
+    final runtime = SourceCatalogBootstrapRuntime(
+      retryDelay: const Duration(days: 1),
+      successVisibleDuration: const Duration(days: 1),
+    );
+    var localChecks = 0;
+    var attempts = 0;
+    runtime.configure(
+      () async {
+        attempts++;
+      },
+      hasVerifiedLocalCatalog: () async {
+        localChecks++;
+        return true;
+      },
+    );
+
+    await runtime.setBrowsingEnabled(true);
+
+    expect(localChecks, 1);
+    expect(attempts, 1);
+    expect(runtime.isReady, isTrue);
+    expect(runtime.phase, SourceCatalogSyncPhase.idle);
+    expect(runtime.isVisible, isFalse);
+
+    runtime.dispose();
+  });
+
   test('failed catalogue setup retries after connectivity returns', () async {
     final runtime = SourceCatalogBootstrapRuntime(
       retryDelay: const Duration(days: 1),
