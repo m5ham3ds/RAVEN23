@@ -327,7 +327,8 @@ void main() async {
     // Run source-catalog readiness and account upload scheduling in parallel.
     // This startup hook never downloads account snapshots or hydrates them.
     String? startupAccountScheduledOwner;
-    SourceCatalogBootstrapRuntime.instance.configure(() async {
+    SourceCatalogBootstrapRuntime.instance.configure(
+      () async {
       final sourceSync = ProviderLoader.initializeSourceCatalog();
       final accountSync = () async {
         final owner = injector.session.ownerId.value;
@@ -351,7 +352,9 @@ void main() async {
       if (results.any((success) => !success)) {
         throw StateError('The startup account reconciliation was not accepted.');
       }
-    });
+      },
+      hasVerifiedLocalCatalog: ProviderLoader.hasVerifiedLocalSourceCatalog,
+    );
     // Read after the owner is known, so the first frame shows this account's.
     await playlistProvider.load();
   }
