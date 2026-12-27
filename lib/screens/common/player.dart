@@ -810,17 +810,15 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     final value = (label ?? '').trim().toLowerCase();
     if (_normaliseSubtitleLanguage(value) == preferred) return true;
 
-    // Offline sidecar names often retain the provider's release filename
-    // (for example Movie.2025.ar.srt) rather than a display language label.
+    // Provider labels and offline filenames both use short language tokens.
+    final tokens = value.split(RegExp(r'[^a-z]+'));
     if (preferred == 'ar') {
-      return value.contains('arabic') ||
-          RegExp(r'(^|[._\\-\\s\\[])ara?([._\\-\\s\\]]|$)').hasMatch(value);
+      return tokens.any((token) => const {'ar', 'ara', 'arabic'}.contains(token));
     }
     if (preferred == 'en') {
-      return value.contains('english') ||
-          RegExp(r'(^|[._\\-\\s\\[])eng?([._\\-\\s\\]]|$)').hasMatch(value);
+      return tokens.any((token) => const {'en', 'eng', 'english'}.contains(token));
     }
-    return false;
+    return tokens.contains(preferred);
   }
 
   bool _hasPreferredProviderSubtitle(String languageCode) {
@@ -921,15 +919,17 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
           ),
         );
         if (!mounted || _adBlockStopped) return;
-        final preferredOfflineSource = offlineSubtitles.cast<BetterPlayerSubtitlesSource?>().firstWhere(
-          (source) =>
-              source?.selectedByDefault == true &&
+        BetterPlayerSubtitlesSource? preferredOfflineSource;
+        for (final source in offlineSubtitles) {
+          if (source.selectedByDefault == true &&
               _subtitleLabelMatchesLanguage(
                 source.name,
                 settings.defaultSubtitleLanguage,
-              ),
-          orElse: () => null,
-        );
+              )) {
+            preferredOfflineSource = source;
+            break;
+          }
+        }
         if (preferredOfflineSource != null) {
           try {
             await _betterPlayerController.selectSubtitlesSource(
