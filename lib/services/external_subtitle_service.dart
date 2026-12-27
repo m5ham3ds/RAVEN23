@@ -853,6 +853,7 @@ class ExternalSubtitleService {
           .get(uri, headers: const <String, String>{'Accept': '*/*'})
           .timeout(_downloadTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        // Keep diagnostics to the HTTP status and a bounded, allow-listed code.
         var providerErrorCode = '';
         try {
           final decoded = jsonDecode(response.body);
