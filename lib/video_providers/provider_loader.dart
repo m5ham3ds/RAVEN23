@@ -517,6 +517,10 @@ abstract final class ProviderLoader {
   static Future<void> initializeSourceCatalog() =>
       _unifiedSourceService.initializeForAppStartup();
 
+  /// Checks local source manifests without refreshing remote repositories.
+  static Future<bool> hasVerifiedLocalSourceCatalog() =>
+      _unifiedSourceService.hasVerifiedLocalCatalog();
+
   /// Installed sources with a registered engine, exposed as individual
   /// providers so progress, picking and recovery use real source identities.
   static Future<List<VideoProvider>> installedSourceProviders({
