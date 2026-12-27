@@ -16,6 +16,7 @@ import '../../../ui_components/app_ui_components.dart';
 import 'player_sheet_ui.dart';
 import 'player_feedback_ui.dart';
 import '../../../mobile/widgets/page_kit.dart';
+import '../../../functions/subtitle_failure_diagnostic.dart';
 
 class PlayerExternalSubtitles {
   PlayerExternalSubtitles({SubtitlePlaybackStore? store})
@@ -652,6 +653,7 @@ class PlayerExternalSubtitles {
 
     var successCount = 0;
     var failedCount = 0;
+    String? failureHint;
     for (final externalSubtitle in selected) {
       if (_addedExternalSubtitleIds.contains(externalSubtitle.id)) continue;
       try {
@@ -668,6 +670,7 @@ class PlayerExternalSubtitles {
         successCount++;
       } catch (error) {
         failedCount++;
+        failureHint ??= subtitleDownloadFailureHint(error);
         debugPrint(
           '[Subtitle][DOWNLOAD_FAILED] source=${externalSubtitle.source} '
           'language=${externalSubtitle.language} id=${externalSubtitle.id}: $error',
@@ -694,7 +697,8 @@ class PlayerExternalSubtitles {
                   'added_external_subtitles',
                   namedArgs: {'count': '$successCount'},
                 ) +
-                (failedCount > 0 ? ' · $failedCount failed' : ''),
+                (failedCount > 0 ? ' · $failedCount failed' : '') +
+                (failureHint == null ? '' : ' · $failureHint'),
             style: const TextStyle(fontFamily: 'Figtree'),
           ),
           duration: const Duration(seconds: 3),
@@ -707,7 +711,7 @@ class PlayerExternalSubtitles {
             tr(
               'failed_add_subtitles',
               namedArgs: {
-                'error': '$failedCount subtitle(s) could not be downloaded',
+                'error': '$failedCount subtitle(s) could not be downloaded${failureHint == null ? '' : ' · $failureHint'}',
               },
             ),
           ),
