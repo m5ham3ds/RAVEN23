@@ -548,12 +548,316 @@ class ExternalSubtitleService {
               .get(uri, headers: _subSourceHeaders)
               .timeout(_searchTimeout);
           if (response.statusCode < 200 || response.statusCode >= 300) {
+            return <ExternalSubtitle>[];
+          }
+          final body = jsonDecode(response.body);
+          if (body is! Map ||
+              body['data'] is! List ||
+              body['success'] == false) {
+            return <ExternalSubtitle>[];
+          }
+
+          final candidates = <ExternalSubtitle>[];
+          final seenIds = <String>{};
+          for (final raw in (body['data'] as List).whereType<Map>()) {
+            final row = Map<String, dynamic>.from(raw);
+            final id = row['subtitleId']?.toString().trim() ?? '';
+            final rowLanguage = row['language']?.toString().trim() ?? '';
+            final release = _subSourceReleaseInfo(row['releaseInfo']);
+            final releaseType = row['releaseType']
+                ?.toString()
+                .trim()
+                .toLowerCase();
+            if (rowLanguage.toLowerCase() != language.name.toLowerCase()) {
+              continue;
+            }
+            if (id.isEmpty || int.tryParse(id) == null || !seenIds.add(id)) {
+              continue;
+            }
+            if (releaseType == 'trailer') continue;
+            // The API list is scoped by movie/series id, not individual
+            // episode. Never surface a season pack or different episode as
+            // a candidate for the requested episode.
+            if (episodePattern != null &&
+                (!episodePattern.hasMatch(release) ||
+                    _episodeRange.hasMatch(release))) {
+              continue;
+            }
+
+            final rating = row['rating'] is Map
+                ? Map<String, dynamic>.from(row['rating'] as Map)
+                : const <String, dynamic>{};
+            final contributors = row['contributors'] is List
+                ? (row['contributors'] as List).whereType<Map>().toList()
+                : const <Map>[];
+            final contributorNames = contributors
+                .map((item) => item['displayname']?.toString().trim() ?? '')
+                .where((name) => name.isNotEmpty)
+                .toSet()
+                .join(', ');
+            candidates.add(
+              ExternalSubtitle(
+                id: 'subsource_v2_$id',
+                url: 'subsource-v2://subtitle/$id',
+                flagUrl: '',
+                format: 'auto',
+                encoding: 'zip/auto',
+                display: _languageName(language.code, fallback: rowLanguage),
+                language: language.code,
+                media: isMovie ? 'movie' : 'tv',
+                isHearingImpaired: _asBool(row['hearingImpaired']),
+                release: release,
+                source: 'SubSource',
+                productionType: row['productionType']?.toString(),
+                releaseType: row['releaseType']?.toString(),
+                downloadCount: _asInt(row['downloads']),
+                ratingGood: _asInt(rating['good']),
+                ratingBad: _asInt(rating['bad']),
+                providerVotes: _asInt(rating['total']),
+                frameRate: _asDouble(row['framerate']),
+                uploaderName: contributorNames,
+                foreignParts: _asBool(row['foreignParts']),
+                createdAt: row['createdAt']?.toString(),
+                isExactIdentity: true,
+              ),
+            );
+          }
+          return candidates;
+        } catch (error) {
+          debugPrint('[Subtitle][SubSource] Search failed safely: $error');
+          return <ExternalSubtitle>[];
+        }
+      }),
+    );
+    return languageResults.expand((items) => items).toList(growable: false);
+  }
+
+  Future<int?> _findSubSourceMovieId(
+    String imdbId, {
+    required bool isMovie,
+    int? season,
+  }) async {
+    final uri = Uri.parse('$_subSourceBase/movies/search').replace(
+      queryParameters: <String, String>{
+        'searchType': 'imdb',
+        'imdb': imdbId,
+        'type': isMovie ? 'movie' : 'series',
+        if (!isMovie && season != null) 'season': '$season',
+      },
+    );
+    final response = await _client
+        .get(uri, headers: _subSourceHeaders)
+        .timeout(_searchTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) return null;
+    final body = jsonDecode(response.body);
+    if (body is! Map || body['data'] is! List || body['success'] == false) {
+      return null;
+    }
+
+    for (final raw in (body['data'] as List).whereType<Map>()) {
+      final row = Map<String, dynamic>.from(raw);
+      final returnedImdb = row['imdbId']?.toString().trim().toLowerCase() ?? '';
+      final rowType = row['type']?.toString().trim().toLowerCase() ?? '';
+      final id = _asInt(row['movieId']);
+      final typeMatches = isMovie
+          ? rowType == 'movie'
+          : rowType == 'series' || rowType == 'tv';
+      if (id != null &&
+          id > 0 &&
+          returnedImdb == imdbId.trim().toLowerCase() &&
+          typeMatches) {
+        return id;
+      }
+    }
+    return null;
+  }
+
+  static String _subSourceReleaseInfo(dynamic value) {
+    if (value is List) {
+      return value
+          .map((item) => item?.toString().trim() ?? '')
+          .where((item) => item.isNotEmpty)
+          .join(' | ');
+    }
+    return value?.toString().trim() ?? '';
+  }
+
+  static bool _asBool(dynamic value) =>
+      value == true || value?.toString() == '1' || value?.toString() == 'true';
+
+  static int? _asInt(dynamic value) => int.tryParse(value?.toString() ?? '');
+  static double? _asDouble(dynamic value) =>
+      double.tryParse(value?.toString() ?? '');
+
+  static const Map<String, String> _subSourceLanguageNames = <String, String>{
+    'ar': 'arabic',
+    'bg': 'bulgarian',
+    'zh': 'chinese',
+    'hr': 'croatian',
+    'cs': 'czech',
+    'da': 'danish',
+    'nl': 'dutch',
+    'en': 'english',
+    'et': 'estonian',
+    'fi': 'finnish',
+    'fr': 'french',
+    'de': 'german',
+    'el': 'greek',
+    'he': 'hebrew',
+    'hi': 'hindi',
+    'hu': 'hungarian',
+    'id': 'indonesian',
+    'it': 'italian',
+    'ja': 'japanese',
+    'ko': 'korean',
+    'lv': 'latvian',
+    'lt': 'lithuanian',
+    'ms': 'malay',
+    'no': 'norwegian',
+    'pl': 'polish',
+    'pt': 'portuguese',
+    'ro': 'romanian',
+    'ru': 'russian',
+    'sr': 'serbian',
+    'sk': 'slovak',
+    'sl': 'slovenian',
+    'es': 'spanish',
+    'sv': 'swedish',
+    'th': 'thai',
+    'tr': 'turkish',
+    'uk': 'ukrainian',
+  };
+
+  static List<_SubSourceLanguage> _subSourceLanguages(String? preferred) {
+    String normalizeCode(String? value) =>
+        (value ?? '').trim().toLowerCase().split(RegExp(r'[-_]')).first;
+
+    // OpenStream checks English and the device language. RAVEN23 also
+    // honors the currently selected app language; when that differs from the
+    // Android locale, search both so changing the UI language never hides the
+    // subtitles normally offered for the device language.
+    final codes = <String>{
+      normalizeCode(preferred),
+      'ar',
+      'en',
+      normalizeCode(PlatformDispatcher.instance.locale.languageCode),
+    }..remove('');
+    final result = <_SubSourceLanguage>[];
+    for (final code in codes) {
+      final name = _subSourceLanguageNames[code];
+      if (name != null) result.add(_SubSourceLanguage(name, code));
+    }
+    return result;
+  }
+
+  static String _languageName(String? code, {String fallback = 'Unknown'}) {
+    final normalized = (code ?? '')
+        .trim()
+        .toLowerCase()
+        .split(RegExp(r'[-_]'))
+        .first;
+    return _subSourceLanguageNames[normalized] ?? fallback;
+  }
+
+  static final RegExp _episodeRange = RegExp(
+    r'e\d+\s*-\s*e?\d+',
+    caseSensitive: false,
+  );
+
+  static RegExp _episodePattern(int season, int episode) => RegExp(
+    '(s0*$season[ ._-]*e0*$episode(?!\\d))|'
+    '((?<![a-z0-9])${season}x0*$episode(?!\\d))|'
+    '((?<![a-z0-9])e0*$episode(?!\\d))',
+    caseSensitive: false,
+  );
+
+  /// Downloads and normalizes an external track into a WebVTT memory source.
+  /// For SubSource the public search result is a detail URL, not a file URL;
+  /// the detail response must be exchanged for its short-lived download token.
+  Future<BetterPlayerSubtitlesSource> convertToBetterPlayerSource(
+    ExternalSubtitle subtitle, {
+    int? subtitleNumber,
+  }) async {
+    final text = await _downloadAndNormalize(subtitle);
+    var name = subtitle.display.trim().isEmpty
+        ? subtitle.language
+        : subtitle.display;
+    if (subtitleNumber != null) name = '$name #$subtitleNumber';
+    if (subtitle.isHearingImpaired && !name.toLowerCase().contains('(hi)')) {
+      name = '$name (HI)';
+    }
+    if (subtitle.source.trim().isNotEmpty) name = '$name · ${subtitle.source}';
+    return BetterPlayerSubtitlesSource(
+      type: BetterPlayerSubtitlesSourceType.memory,
+      name: name,
+      content: text,
+      selectedByDefault: false,
+    );
+  }
+
+  Future<String> downloadAndNormalizeForPlayback(ExternalSubtitle subtitle) =>
+      _downloadAndNormalize(subtitle);
+
+  Future<String> _downloadAndNormalize(ExternalSubtitle subtitle) async {
+    final client = _client;
+    if (subtitle.url.startsWith('raven23-api://')) {
+      if (_laravelApiBaseUrl.isEmpty) {
+        throw StateError('Laravel subtitle proxy is not configured.');
+      }
+
+      final internalUri = Uri.parse(subtitle.url);
+      final provider = internalUri.host;
+      final allowedProviders = const <String>{
+        'opensubtitles',
+        'subsource',
+        'arabicsubs',
+      };
+      final expectedProvider = switch (subtitle.source) {
+        'OpenSubtitles' => 'opensubtitles',
+        'SubSource' => 'subsource',
+        'ArabicSubs' => 'arabicsubs',
+        _ => '',
+      };
+      final fileId = internalUri.pathSegments.length == 1
+          ? int.tryParse(internalUri.pathSegments.single)
+          : null;
+      final language = internalUri.queryParameters['lang'];
+      final expires = internalUri.queryParameters['expires'];
+      final signature = internalUri.queryParameters['signature'];
+
+      if (!allowedProviders.contains(provider) ||
+          provider != expectedProvider ||
+          fileId == null ||
+          fileId <= 0 ||
+          language == null ||
+          language.isEmpty ||
+          expires == null ||
+          int.tryParse(expires) == null ||
+          signature == null ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(signature)) {
+        throw const FormatException(
+          'Invalid Laravel subtitle download reference.',
+        );
+      }
+
+      final uri = Uri.parse(
+        '$_laravelApiBaseUrl/public/subtitles/$provider/$fileId/download',
+      ).replace(
+        queryParameters: <String, String>{
+          'lang': language,
+          'expires': expires,
+          'signature': signature,
+        },
+      );
+      final response = await client
+          .get(uri, headers: const <String, String>{'Accept': '*/*'})
+          .timeout(_downloadTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
         var providerErrorCode = '';
         try {
           final decoded = jsonDecode(response.body);
           final rawCode = decoded is Map ? decoded['code']?.toString() : null;
-          if (rawCode != null &&
-              rawCode.length <= 80 &&
+          if (rawCode != null && rawCode.length <= 80 &&
               RegExp(r'^[a-z0-9_]+$').hasMatch(rawCode)) {
             providerErrorCode = rawCode;
           }
@@ -569,238 +873,6 @@ class ExternalSubtitleService {
               response.statusCode.toString() +
               codeSuffix +
               ').',
-        );
-      }
-      if (response.bodyBytes.length > _maxSubtitleDownloadBytes) {
-        throw const FormatException(
-          'Subtitle download exceeds the size limit.',
-        );
-      }
-      return SubtitleFileNormalizer.normalizeBytes(response.bodyBytes);
-    }
-
-    var downloadUrl = subtitle.url;
-    final headers = <String, String>{
-      'User-Agent':
-          'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
-      'Accept': '*/*',
-    };
-
-    if (subtitle.source == 'OpenSubtitles' &&
-        subtitle.url.startsWith('opensubtitles-v1://')) {
-      if (_openSubtitlesApiKey.isEmpty) {
-        throw StateError('OpenSubtitles API key is not configured.');
-      }
-      final fileId = int.tryParse(Uri.parse(subtitle.url).pathSegments.last);
-      if (fileId == null || fileId <= 0) {
-        throw const FormatException('Invalid OpenSubtitles file id.');
-      }
-      final downloadUri = Uri.parse('$_openSubtitlesV1Base/download');
-      final tokenResponse = await client
-          .post(
-            downloadUri,
-            headers: <String, String>{
-              'Api-Key': _openSubtitlesApiKey,
-              'User-Agent': 'RAVEN23 PRO v1.0',
-              'Accept': 'application/json',
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode(<String, dynamic>{'file_id': fileId}),
-          )
-          .timeout(_downloadTimeout);
-      if (tokenResponse.statusCode < 200 ||
-          tokenResponse.statusCode >= 300) {
-        throw http.ClientException(
-          'OpenSubtitles download request failed.',
-          downloadUri,
-        );
-      }
-      final tokenBody = jsonDecode(tokenResponse.body);
-      downloadUrl =
-          tokenBody is Map ? tokenBody['link']?.toString() ?? '' : '';
-      if (!downloadUrl.startsWith('http')) {
-        throw const FormatException(
-          'OpenSubtitles returned no download link.',
-        );
-      }
-    } else if (subtitle.source == 'SubSource' &&
-        subtitle.url.startsWith('subsource-v2://')) {
-      if (_subSourceApiKey.isEmpty) {
-        throw StateError('SubSource API key is not configured.');
-      }
-      final id = Uri.parse(subtitle.url).pathSegments.last;
-      final parsedId = int.tryParse(id);
-      if (parsedId == null || parsedId <= 0) {
-        throw const FormatException('Invalid SubSource subtitle id.');
-      }
-      final downloadUri =
-          Uri.parse('$_subSourceBase/subtitles/$parsedId/download');
-      final response = await client
-          .get(downloadUri, headers: _subSourceHeaders)
-          .timeout(_downloadTimeout);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw http.ClientException(
-          'SubSource download failed.',
-          downloadUri,
-        );
-      }
-      if (response.bodyBytes.length > _maxSubtitleDownloadBytes) {
-        throw const FormatException(
-          'Subtitle download exceeds the size limit.',
-        );
-      }
-      return SubtitleFileNormalizer.normalizeBytes(response.bodyBytes);
-    } else if (subtitle.source == 'ArabicSubs' &&
-        subtitle.url.startsWith('arabicsubs-proxy://')) {
-      final id = Uri.parse(subtitle.url).pathSegments.last;
-      final proxyUri = Uri.parse(
-        '$_arabicSubsProxyUrl/subtitles/' + Uri.encodeComponent(id) + '/download',
-      );
-      final response = await client
-          .get(proxyUri, headers: const {'Accept': '*/*'})
-          .timeout(_downloadTimeout);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw http.ClientException(
-          'ArabicSubs proxy download failed.',
-          proxyUri,
-        );
-      }
-      if (response.bodyBytes.length > _maxSubtitleDownloadBytes) {
-        throw const FormatException(
-          'Subtitle download exceeds the size limit.',
-        );
-      }
-      return SubtitleFileNormalizer.normalizeBytes(response.bodyBytes);
-    } else if (subtitle.source == 'OpenSubtitles' &&
-        subtitle.url.startsWith('http')) {
-      headers.addAll(const <String, String>{
-        'User-Agent': _openSubtitlesUserAgent,
-        'X-User-Agent': _openSubtitlesUserAgent,
-      });
-    }
-
-    final uri = Uri.parse(downloadUrl);
-    final response = await client
-        .get(uri, headers: headers)
-        .timeout(_downloadTimeout);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw http.ClientException(
-        'Subtitle download failed.',
-        uri,
-      );
-    }
-    if (response.bodyBytes.length > _maxSubtitleDownloadBytes) {
-      throw const FormatException(
-        'Subtitle download exceeds the size limit.',
-      );
-    }
-    return SubtitleFileNormalizer.normalizeBytes(response.bodyBytes);
-  }
-
-  Map<String, String> get _subSourceHeaders => <String, String>{
-    'X-API-Key': _subSourceApiKey,
-    'Accept': 'application/json, application/zip, */*',
-  };
-
-  static List<ExternalSubtitle> _mergeAndSort(
-    Iterable<ExternalSubtitle> items,
-    String? preferredLanguageCode,
-  ) {
-    final preferred = _normaliseLanguageCode(preferredLanguageCode);
-    final byProviderRecord = <String, ExternalSubtitle>{};
-
-    for (final item in items) {
-      final url = item.url.trim();
-      final isInternalDownload =
-          (item.source == 'OpenSubtitles' &&
-              (url.startsWith('opensubtitles-v1://') ||
-                  url.startsWith('raven23-api://'))) ||
-          (item.source == 'ArabicSubs' &&
-              (url.startsWith('arabicsubs-proxy://') ||
-                  url.startsWith('raven23-api://'))) ||
-          (item.source == 'SubSource' &&
-              (url.startsWith('subsource-v2://') ||
-                  url.startsWith('raven23-api://')));
-      if (url.isEmpty || (!url.startsWith('http') && !isInternalDownload)) {
-        continue;
-      }
-
-      // Preserve independent providers' records even when their release labels
-      // or download URLs match. Their uploader, rating and provenance evidence
-      // must reach SubtitleSelectionEngine before any winner is chosen.
-      final recordKey = jsonEncode(<String>[
-        item.source.toLowerCase(),
-        item.id,
-        url,
-      ]);
-      byProviderRecord.putIfAbsent(recordKey, () => item);
-    }
-
-    final merged = byProviderRecord.values.toList(growable: true);
-    int languageRank(ExternalSubtitle subtitle) {
-      final language = _normaliseLanguageCode(subtitle.language);
-      if (preferred.isNotEmpty && language == preferred) return 0;
-      if (language == 'en') return 1;
-      return 2;
-    }
-
-    // This is catalogue display order only. Provider name never decides which
-    // same-language candidate reaches the selector first or survives merging.
-    merged.sort((a, b) {
-      final languageOrder = languageRank(a).compareTo(languageRank(b));
-      if (languageOrder != 0) return languageOrder;
-      final displayOrder = a.display.toLowerCase().compareTo(
-        b.display.toLowerCase(),
-      );
-      if (displayOrder != 0) return displayOrder;
-      final releaseOrder = a.release.toLowerCase().compareTo(
-        b.release.toLowerCase(),
-      );
-      if (releaseOrder != 0) return releaseOrder;
-      final idOrder = a.id.compareTo(b.id);
-      if (idOrder != 0) return idOrder;
-      return a.source.compareTo(b.source);
-    });
-
-    return List<ExternalSubtitle>.unmodifiable(merged);
-  }
-
-  @visibleForTesting
-  static List<ExternalSubtitle> mergeSearchResultsForTesting(
-    Iterable<ExternalSubtitle> items,
-    String? preferredLanguageCode,
-  ) => _mergeAndSort(items, preferredLanguageCode);
-
-  @visibleForTesting
-  static String? subSourceLanguageNameForTesting(String code) =>
-      _subSourceLanguageNames[code.toLowerCase()];
-
-  @visibleForTesting
-  static RegExp episodePatternForTesting(int season, int episode) =>
-      _episodePattern(season, episode);
-
-  @visibleForTesting
-  static String normaliseLanguageCodeForTesting(String? value) =>
-      _normaliseLanguageCode(value);
-}
-
-class _SubSourceLanguage {
-  const _SubSourceLanguage(this.name, this.code);
-  final String name;
-  final String code;
-}
-).hasMatch(rawCode)) {
-            providerErrorCode = rawCode;
-          }
-        } catch (_) {
-          // A non-JSON response is reported by its HTTP status only.
-        }
-        final codeSuffix = providerErrorCode.isEmpty
-            ? ''
-            : ', $providerErrorCode';
-        // Do not attach the signed URL: it contains an expiring capability.
-        throw http.ClientException(
-          'Laravel subtitle download failed (HTTP ${response.statusCode}$codeSuffix).',
         );
       }
       if (response.bodyBytes.length > _maxSubtitleDownloadBytes) {
