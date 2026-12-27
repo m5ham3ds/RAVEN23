@@ -336,7 +336,7 @@ void main() {
   });
 
   testWidgets(
-    'a watched movie with a year-only release date keeps Play and Download',
+    'a watched movie with a year-only release date keeps Resume and Download',
     (tester) async {
       final watched = RecentMovie(
         backdropPath: null,
@@ -357,7 +357,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('play'), findsOneWidget);
+      expect(DateTime.tryParse('2024'), isNull);
+      expect(find.text('resume_title'), findsOneWidget);
       expect(find.text('download_action'), findsOneWidget);
     },
   );

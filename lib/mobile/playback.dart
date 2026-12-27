@@ -386,7 +386,7 @@ abstract final class MobilePlayback {
         } else {
           await Navigator.of(context).push<void>(
             MaterialPageRoute<void>(
-              builder: (_) => OfflinePlayerScreen(download: local),
+              builder: (_) => OfflinePlayerScreen(download: local!),
             ),
           );
         }
