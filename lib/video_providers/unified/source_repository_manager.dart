@@ -911,7 +911,7 @@ class SourceRepositoryManager {
         DateTime.now().difference(cachedAt) < catalogCacheTtl;
 
     if (cacheFirst && !forceRefresh) {
-      if (!isFresh) {
+      if (!isFresh && refreshIfStale) {
         var pending = _catalogRefresh;
         if (pending == null) {
           pending = _fetchCatalog();
