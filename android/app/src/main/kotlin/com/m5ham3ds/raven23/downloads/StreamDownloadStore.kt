@@ -418,6 +418,13 @@ class StreamDownloadStore private constructor(context: Context) {
         .setCacheKeyFactory(DownloadCacheReuse.keyFactory(DownloadRecoveryState.namespace(request)))
         .setUpstreamDataSourceFactory(null)
         .setCacheWriteDataSinkFactory(null)
+        .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
+
+    fun waitingReadOnlyCacheFactory(request: DownloadRequest, downloadId: String): DataSource.Factory =
+        CacheWaitingDataSourceFactory(
+            cacheFactory = readOnlyCacheFactory(request),
+            downloadState = { getDownload(downloadId)?.state },
+        )
 
     fun copyCompletedProgressiveMp4To(
         download: Download,

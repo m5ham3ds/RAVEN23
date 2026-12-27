@@ -63,6 +63,8 @@ class CacheWaitingDataSourceTest {
             range.set(1)
             Thread.sleep(50L)
             range.set(2)
+            Thread.sleep(50L)
+            state.set(Download.STATE_COMPLETED)
         }.start()
 
         waiting.open(
@@ -134,9 +136,9 @@ class CacheWaitingDataSourceTest {
 
                 override fun open(dataSpec: DataSpec): Long {
                     spec = dataSpec
-                    data = when (range.get()) {
-                        1 -> "hello".toByteArray()
-                        2 -> "world".toByteArray()
+                    data = when {
+                        dataSpec.position == 0L && range.get() >= 1 -> "hello".toByteArray()
+                        dataSpec.position == 5L && range.get() >= 2 -> "world".toByteArray()
                         else -> throw IOException("range not cached yet")
                     }
                     position = 0

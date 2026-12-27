@@ -132,12 +132,6 @@ internal class CacheWaitingDataSource(
     @Throws(IOException::class)
     private fun openAtCurrentPosition(): Long {
         while (!closed) {
-            val state = downloadState()
-            if (!canWaitForMoreData(state)) {
-                throw lastOpenError ?: IOException(
-                    "The completed offline cache does not contain the next required media range.",
-                )
-            }
             checkDeadline()
 
             val spec = remainingDataSpec()
