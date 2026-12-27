@@ -1,0 +1,235 @@
+package com.m5ham3ds.raven23.downloads
+
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.offline.Download
+import android.net.Uri
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.max
+
+/**
+ * A strictly cache-only DataSource that waits when Media3 has not downloaded
+ * the next contiguous cache range yet. It never falls back to the network.
+ *
+ * Each retry reopens exactly at the first unread byte. This is important for
+ * HLS/DASH, where a manifest and its media segments become available at
+ * different times, and for progressive streams that are written into cache
+ * in separate spans.
+ */
+@UnstableApi
+internal class CacheWaitingDataSource(
+    private val cacheFactory: DataSource.Factory,
+    private val downloadState: () -> Int?,
+    private val waitIntervalMs: Long = DEFAULT_WAIT_INTERVAL_MS,
+    private val maxWaitMs: Long = DEFAULT_MAX_WAIT_MS,
+) : DataSource {
+    private val transferListeners = CopyOnWriteArrayList<TransferListener>()
+
+    @Volatile
+    private var closed = true
+
+    private var currentDataSource: DataSource? = null
+    private var originalSpec: DataSpec? = null
+    private var currentPosition = 0L
+    private var requestedEndPosition: Long? = null
+    private var resolvedEndPosition: Long? = null
+    private var startedAtNanos = 0L
+    private var lastOpenError: IOException? = null
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        transferListeners.addIfAbsent(transferListener)
+        currentDataSource?.addTransferListener(transferListener)
+    }
+
+    @Throws(IOException::class)
+    override fun open(dataSpec: DataSpec): Long {
+        closeCurrentDataSource()
+        closed = false
+        originalSpec = dataSpec
+        currentPosition = dataSpec.position
+        requestedEndPosition = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
+            null
+        } else {
+            dataSpec.position + dataSpec.length
+        }
+        resolvedEndPosition = requestedEndPosition
+        startedAtNanos = System.nanoTime()
+        lastOpenError = null
+
+        val sourceLength = openAtCurrentPosition()
+        if (sourceLength != C.LENGTH_UNSET.toLong()) {
+            resolvedEndPosition = currentPosition + sourceLength
+        }
+        return sourceLength
+    }
+
+    @Throws(IOException::class)
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (closed) return C.RESULT_END_OF_INPUT
+
+        while (!closed) {
+            val endPosition = resolvedEndPosition
+            if (endPosition != null && currentPosition >= endPosition) {
+                return C.RESULT_END_OF_INPUT
+            }
+
+            val source = currentDataSource ?: openAtCurrentPosition().let {
+                currentDataSource ?: return C.RESULT_END_OF_INPUT
+            }
+
+            try {
+                val bytesRead = source.read(buffer, offset, length)
+                if (bytesRead > 0) {
+                    currentPosition += bytesRead
+                    return bytesRead
+                }
+                if (bytesRead != C.RESULT_END_OF_INPUT) return bytesRead
+
+                val state = downloadState()
+                if (!canWaitForMoreData(state)) {
+                    // A completed cache with a gap is not silently repaired
+                    // from the network. The export validator will reject a
+                    // truncated timeline when expected duration is known.
+                    return C.RESULT_END_OF_INPUT
+                }
+
+                closeCurrentDataSource()
+                waitForNextCacheRange()
+                openAtCurrentPosition()
+            } catch (error: IOException) {
+                val state = downloadState()
+                if (!canWaitForMoreData(state)) throw error
+                lastOpenError = error
+                closeCurrentDataSource()
+                waitForNextCacheRange()
+                openAtCurrentPosition()
+            }
+        }
+
+        return C.RESULT_END_OF_INPUT
+    }
+
+    override fun getUri(): Uri? =
+        currentDataSource?.uri ?: originalSpec?.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> =
+        currentDataSource?.responseHeaders ?: emptyMap()
+
+    @Throws(IOException::class)
+    override fun close() {
+        closed = true
+        closeCurrentDataSource()
+        originalSpec = null
+        requestedEndPosition = null
+        resolvedEndPosition = null
+    }
+
+    @Throws(IOException::class)
+    private fun openAtCurrentPosition(): Long {
+        while (!closed) {
+            val state = downloadState()
+            if (!canWaitForMoreData(state)) {
+                throw lastOpenError ?: IOException(
+                    "The completed offline cache does not contain the next required media range.",
+                )
+            }
+            checkDeadline()
+
+            val spec = remainingDataSpec()
+            val source = cacheFactory.createDataSource()
+            transferListeners.forEach(source::addTransferListener)
+            try {
+                val length = source.open(spec)
+                if (length == 0L && canWaitForMoreData(downloadState())) {
+                    source.close()
+                    waitForNextCacheRange()
+                    continue
+                }
+                currentDataSource = source
+                lastOpenError = null
+                if (length != C.LENGTH_UNSET.toLong()) {
+                    resolvedEndPosition = currentPosition + length
+                } else if (requestedEndPosition != null) {
+                    resolvedEndPosition = requestedEndPosition
+                }
+                return length
+            } catch (error: IOException) {
+                runCatching { source.close() }
+                lastOpenError = error
+                if (!canWaitForMoreData(downloadState())) throw error
+                waitForNextCacheRange()
+            }
+        }
+
+        throw IOException("The cache-only media read was closed.")
+    }
+
+    private fun remainingDataSpec(): DataSpec {
+        val original = checkNotNull(originalSpec)
+        val remainingLength = requestedEndPosition?.let { end ->
+            max(0L, end - currentPosition)
+        } ?: C.LENGTH_UNSET.toLong()
+
+        return original.buildUpon()
+            .setPosition(currentPosition)
+            .setLength(remainingLength)
+            .build()
+    }
+
+    @Throws(IOException::class)
+    private fun waitForNextCacheRange() {
+        if (closed) throw IOException("The cache-only media read was closed.")
+        checkDeadline()
+        try {
+            Thread.sleep(waitIntervalMs.coerceAtLeast(1L))
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("Waiting for the next offline cache range was interrupted.", interrupted)
+        }
+        if (closed) throw IOException("The cache-only media read was closed.")
+        if (!canWaitForMoreData(downloadState())) {
+            throw lastOpenError ?: IOException("The offline download ended before this media range arrived.")
+        }
+        checkDeadline()
+    }
+
+    private fun checkDeadline() {
+        val elapsedMs = (System.nanoTime() - startedAtNanos) / 1_000_000L
+        if (elapsedMs >= maxWaitMs) {
+            throw IOException("Timed out waiting for the next downloaded media segment.")
+        }
+    }
+
+    private fun canWaitForMoreData(state: Int?): Boolean = when (state) {
+        Download.STATE_QUEUED,
+        Download.STATE_DOWNLOADING,
+        Download.STATE_STOPPED,
+        Download.STATE_RESTARTING -> true
+        else -> false
+    }
+
+    private fun closeCurrentDataSource() {
+        val source = currentDataSource
+        currentDataSource = null
+        runCatching { source?.close() }
+    }
+
+    companion object {
+        const val DEFAULT_WAIT_INTERVAL_MS = 350L
+        const val DEFAULT_MAX_WAIT_MS = 30L * 60L * 1000L
+    }
+}
+
+@UnstableApi
+internal class CacheWaitingDataSourceFactory(
+    private val cacheFactory: DataSource.Factory,
+    private val downloadState: () -> Int?,
+) : DataSource.Factory {
+    override fun createDataSource(): DataSource =
+        CacheWaitingDataSource(cacheFactory, downloadState)
+}
