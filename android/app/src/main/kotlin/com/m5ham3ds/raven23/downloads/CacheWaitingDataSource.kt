@@ -71,7 +71,7 @@ internal class CacheWaitingDataSource(
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (closed) return C.RESULT_END_OF_INPUT
-        if (isCompletedEndOfInput()) return C.RESULT_END_OF_INPUT
+        if (currentDataSource == null && isCompletedEndOfInput()) return C.RESULT_END_OF_INPUT
 
         while (!closed) {
             val endPosition = resolvedEndPosition
