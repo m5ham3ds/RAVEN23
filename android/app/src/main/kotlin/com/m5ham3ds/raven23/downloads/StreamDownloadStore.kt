@@ -29,17 +29,6 @@ import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.DownloaderFactory
 import androidx.media3.exoplayer.offline.ProgressiveDownloader
 
-internal fun mergeCurrentDownloadSnapshots(
-    persistedDownloads: List<Download>,
-    currentDownloads: List<Download>,
-): List<Download> {
-    val merged = linkedMapOf<String, Download>()
-    persistedDownloads.forEach { merged[it.request.id] = it }
-    // DownloadManager snapshots contain live byte-level progress and take
-    // precedence over the last value persisted in DownloadIndex/SQLite.
-    currentDownloads.forEach { merged[it.request.id] = it }
-    return merged.values.toList()
-}
 import androidx.media3.exoplayer.scheduler.Requirements
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,6 +40,18 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+
+internal fun mergeCurrentDownloadSnapshots(
+    persistedDownloads: List<Download>,
+    currentDownloads: List<Download>,
+): List<Download> {
+    val merged = linkedMapOf<String, Download>()
+    persistedDownloads.forEach { merged[it.request.id] = it }
+    // DownloadManager snapshots contain live byte-level progress and take
+    // precedence over the last value persisted in DownloadIndex/SQLite.
+    currentDownloads.forEach { merged[it.request.id] = it }
+    return merged.values.toList()
+}
 
 internal fun cacheOnlyReadFlags(): Int = 0
 
