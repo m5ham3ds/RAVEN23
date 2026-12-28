@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 
-@visibleForTesting
 bool shouldAcceptPlaybackCompletion({
   required bool isOfflinePlayback,
   required bool offlineDownloadCompleted,
