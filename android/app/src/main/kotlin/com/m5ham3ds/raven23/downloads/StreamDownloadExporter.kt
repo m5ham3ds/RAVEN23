@@ -240,8 +240,9 @@ class StreamDownloadExporter(
         // A completed download recovered with a staged MP4 gets finalized from
         // those exact bytes. If those bytes are short, fail closed and retain
         // the partial file; never restart the full export silently.
-        if (download.state == Download.STATE_COMPLETED && stagedBeforeStart != null) {
-            finalizeExport(download, stagedBeforeStart, output)
+        val stagedAfterStart = bestStagedExport(output)
+        if (download.state == Download.STATE_COMPLETED && stagedAfterStart != null) {
+            finalizeExport(download, stagedAfterStart, output)
             return
         }
 
@@ -281,7 +282,7 @@ class StreamDownloadExporter(
                 Download.STATE_COMPLETED -> {
                     awaitingDownloadCompletion = false
                     exportTimeoutSuspended = false
-                    val output = outputFile(download.request.id)
+                    val output = outputFile(download)
                     val staged = bestStagedExport(output)
                     when (offlineExportCompletionDecision(download.state, staged != null)) {
                         OfflineExportCompletionDecision.FINALIZE_STAGED_EXPORT -> {
@@ -393,7 +394,6 @@ class StreamDownloadExporter(
                 exportException: ExportException,
             ) {
                 if (activeExportId != downloadId) return
-                temporary.delete()
                 Log.e(
                     TAG,
                     "Export of $downloadId failed with the " +
@@ -402,13 +402,24 @@ class StreamDownloadExporter(
                     exportException,
                 )
                 if (!streaming && !inAppMuxer && exportException.isMuxingError() && hasSpaceFor(download)) {
-                    // Start the retry outside the failed Transformer's callback.
+                    // A framework-muxer retry needs a clean destination, but
+                    // preserve any verified prefix before replacing the file.
+                    if (playableFragmentedMp4PrefixLength(temporary) != null) {
+                        val recovery = legacyRecoveryTemporaryFile(output)
+                        recovery.delete()
+                        temporary.renameTo(recovery)
+                    } else {
+                        temporary.delete()
+                    }
                     mainHandler.post {
                         if (activeExportId == downloadId) {
                             startTransformer(download, temporary, output, inAppMuxer = true)
                         }
                     }
                     return
+                }
+                if (playableFragmentedMp4PrefixLength(temporary) == null) {
+                    temporary.delete()
                 }
                 finish(Result.failure(describeFailure(download, exportException)))
             }
@@ -499,7 +510,9 @@ class StreamDownloadExporter(
                 return@Runnable
             }
             val transformer = activeTransformer
-            temporary.delete()
+            if (playableFragmentedMp4PrefixLength(temporary) == null) {
+                temporary.delete()
+            }
             finish(
                 Result.failure(
                     StreamDownloadExportException(
@@ -605,12 +618,12 @@ class StreamDownloadExporter(
                 val error = result.exceptionOrNull()
                 val message = error?.message ?: "Could not prepare this video."
                 failedExports[completedId] = message
-                if (error is StreamDownloadExportException && error.code == "EXPORT_INCOMPLETE") {
+                if (error !is CancellationException) {
                     runCatching {
                         exportDirectory.mkdirs()
                         failureFile(completedId).writeText(message)
                     }.onFailure { writeError ->
-                        Log.w(TAG, "Could not persist offline export validation failure.", writeError)
+                        Log.w(TAG, "Could not persist offline export failure.", writeError)
                     }
                 }
             }
