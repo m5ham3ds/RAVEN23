@@ -1,5 +1,12 @@
 import 'package:flutter/foundation.dart';
 
+@visibleForTesting
+bool shouldAcceptPlaybackCompletion({
+  required bool isOfflinePlayback,
+  required bool offlineDownloadCompleted,
+}) =>
+    !isOfflinePlayback || offlineDownloadCompleted;
+
 /// Provides a conservative fallback for platforms which reach the end of a
 /// stream without emitting a native completion event.
 ///
