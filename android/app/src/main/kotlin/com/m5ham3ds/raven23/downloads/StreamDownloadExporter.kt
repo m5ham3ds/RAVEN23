@@ -76,6 +76,7 @@ class StreamDownloadExporter(
     // and Android cache cleanup. The download cache itself remains private,
     // while this directory keeps completed conversion work reusable.
     private val exportDirectory = File(appContext.filesDir, "offline_exports")
+    private val exportJournal = OfflineExportJournal(File(appContext.filesDir, OfflineExportKeepAliveService.JOURNAL_FILE_NAME))
     @Volatile
     private var activeExportId: String? = null
     private var activeTransformer: Transformer? = null
@@ -83,6 +84,7 @@ class StreamDownloadExporter(
     private val callbacks = mutableListOf<(Result<File>) -> Unit>()
     private var exportStartedAtMs = 0L
     private var exportTimeoutRunnable: Runnable? = null
+    private var exportTimeoutSuspended = false
     private val exportExecutor = Executors.newSingleThreadExecutor()
     private val queuedExportIds = mutableSetOf<String>()
     private val readyExportIds = mutableSetOf<String>()
@@ -109,11 +111,7 @@ class StreamDownloadExporter(
 
     fun export(downloadId: String, callback: (Result<File>) -> Unit) {
         val download = store.getDownload(downloadId)
-        if (download == null || !canPrepareOfflineVideo(
-                download.state,
-                download.bytesDownloaded,
-            )
-        ) {
+        if (download == null || !canPrepareOfflineVideo(download.state, download.bytesDownloaded)) {
             failBeforeStart(
                 downloadId,
                 IllegalStateException("The download has not received enough data to prepare offline playback."),
@@ -127,27 +125,22 @@ class StreamDownloadExporter(
         val hasCurrentMarker = runCatching {
             marker.isFile && marker.readText().trim() == EXPORT_VALIDATION_VERSION
         }.getOrDefault(false)
-        // Exports produced before the validation marker existed are discarded
-        // and regenerated from the completed Media3 cache, rather than trusting
-        // an old short MP4 merely because the container can be opened.
         if (output.isFile && hasCurrentMarker && isValidExport(download, output)) {
             queuedExportIds.remove(downloadId)
             failedExports.remove(downloadId)
             readyExportIds.add(downloadId)
+            recoveryTemporaryFile(output).delete()
+            exportJournal.clear(downloadId)
             callback(Result.success(output))
             return
         }
+
+        // Duplicate callers join the active job. Another video's request must
+        // be rejected before touching any of the current video's staging files.
         if (activeExportId == downloadId) {
             callbacks.add(callback)
             return
         }
-        queuedExportIds.remove(downloadId)
-        readyExportIds.remove(downloadId)
-        failedExports.remove(downloadId)
-        if (output.exists()) output.delete()
-        marker.delete()
-        val temporary = temporaryFile(output)
-        temporary.delete()
         if (activeExportId != null) {
             failBeforeStart(
                 downloadId,
@@ -156,6 +149,7 @@ class StreamDownloadExporter(
             )
             return
         }
+
         if (!exportDirectory.exists() && !exportDirectory.mkdirs()) {
             failBeforeStart(
                 downloadId,
@@ -164,16 +158,39 @@ class StreamDownloadExporter(
             )
             return
         }
-
         if (!hasSpaceFor(download)) {
             failBeforeStart(downloadId, notEnoughStorage(download, cause = null), callback)
             return
         }
 
+        val temporary = temporaryFile(output)
+        preservePlayablePartialForRecovery(output, temporary)
+        output.delete()
+        marker.delete()
+        // The Media3 cache remains the source of truth. A previously verified
+        // fragmented-MP4 prefix stays available while preparation is rebuilt.
+        temporary.delete()
+
+        try {
+            exportJournal.save(downloadId)
+        } catch (error: Exception) {
+            failBeforeStart(downloadId, error, callback)
+            return
+        }
+
+        queuedExportIds.remove(downloadId)
+        readyExportIds.remove(downloadId)
+        failedExports.remove(downloadId)
         activeExportId = downloadId
         callbacks.add(callback)
+        exportTimeoutSuspended = isDownloadPaused(download.state)
+        runCatching { OfflineExportKeepAliveService.ensureRunning(appContext) }
+            .onFailure { error ->
+                Log.w(TAG, "Could not start the offline-export keep-alive service.", error)
+            }
         exportStartedAtMs = SystemClock.elapsedRealtime()
-        scheduleExportTimeout(downloadId, temporary)
+        if (!exportTimeoutSuspended) scheduleExportTimeout(downloadId, temporary)
+
         val canCopyProgressiveMp4 = canCopyProgressiveMp4FromCache(
             state = download.state,
             mimeType = download.request.mimeType,
@@ -202,6 +219,24 @@ class StreamDownloadExporter(
             startTransformer(download, temporary, output, inAppMuxer = false)
         }
     }
+
+    fun onDownloadStateChanged(download: Download) {
+        if (activeExportId != download.request.id) return
+        val paused = isDownloadPaused(download.state)
+        if (paused == exportTimeoutSuspended) return
+        exportTimeoutRunnable?.let(mainHandler::removeCallbacks)
+        exportTimeoutRunnable = null
+        exportTimeoutSuspended = paused
+        if (!paused) {
+            exportStartedAtMs = SystemClock.elapsedRealtime()
+            scheduleExportTimeout(download.request.id, temporaryFile(outputFile(download)))
+        }
+    }
+
+    private fun isDownloadPaused(state: Int): Boolean =
+        state == Download.STATE_STOPPED ||
+            state == Download.STATE_QUEUED ||
+            state == Download.STATE_RESTARTING
 
     /**
      * Remuxes [download] into [output]. Android's MediaMuxer rejects some
@@ -310,6 +345,11 @@ class StreamDownloadExporter(
     private fun scheduleExportTimeout(downloadId: String, temporary: File) {
         val timeout = Runnable {
             if (activeExportId != downloadId) return@Runnable
+            if (isDownloadPaused(store.getDownload(downloadId)?.state ?: Download.STATE_STOPPED)) {
+                exportTimeoutSuspended = true
+                exportTimeoutRunnable = null
+                return@Runnable
+            }
             if (!isOfflineExportTimedOut(
                     exportStartedAtMs,
                     SystemClock.elapsedRealtime(),
@@ -337,6 +377,7 @@ class StreamDownloadExporter(
     }
 
     fun deleteExport(downloadId: String) {
+        exportJournal.clear(downloadId)
         queuedExportIds.remove(downloadId)
         readyExportIds.remove(downloadId)
         failedExports.remove(downloadId)
@@ -352,6 +393,7 @@ class StreamDownloadExporter(
             ?.filter {
                 it.name.endsWith(suffix) ||
                     it.name.endsWith(suffix.removeSuffix(".mp4") + ".part.mp4") ||
+                    it.name.endsWith(suffix.removeSuffix(".mp4") + ".recovery.part.mp4") ||
                     it.name.endsWith("$suffix.validated")
             }
             ?.forEach(File::delete)
@@ -402,6 +444,8 @@ class StreamDownloadExporter(
         exportStartedAtMs = 0L
         val completedId = activeExportId
         if (completedId != null) {
+            exportJournal.clear(completedId)
+            exportTimeoutSuspended = false
             queuedExportIds.remove(completedId)
             if (result.isSuccess) {
                 readyExportIds.add(completedId)
@@ -417,6 +461,7 @@ class StreamDownloadExporter(
         activeTransformer = null
         activeExportId = null
         completedCallbacks.forEach { it(result) }
+        OfflineExportKeepAliveService.stop(appContext)
     }
 
     /** Reserve for the selected source estimate, or the observed bytes if larger. */
@@ -469,6 +514,31 @@ class StreamDownloadExporter(
 
     private fun temporaryFile(output: File): File =
         File(output.parentFile, output.name.removeSuffix(".mp4") + ".part.mp4")
+
+    private fun recoveryTemporaryFile(output: File): File =
+        File(output.parentFile, output.name.removeSuffix(".mp4") + ".recovery.part.mp4")
+
+    private fun preservePlayablePartialForRecovery(output: File, temporary: File) {
+        if (!temporary.isFile || playableFragmentedMp4PrefixLength(temporary) == null) return
+        val recovery = recoveryTemporaryFile(output)
+        val oldLength = recovery.takeIf { it.isFile }
+            ?.let(::playableFragmentedMp4PrefixLength) ?: 0L
+        val newLength = playableFragmentedMp4PrefixLength(temporary) ?: 0L
+        if (oldLength >= newLength && oldLength > 0L) return
+        val staged = File(recovery.parentFile, recovery.name + ".tmp")
+        runCatching {
+            temporary.copyTo(staged, overwrite = true)
+            if (recovery.exists()) check(recovery.delete()) {
+                "Could not replace the previous recovery prefix."
+            }
+            check(staged.renameTo(recovery)) {
+                "Could not preserve the previous playable offline prefix."
+            }
+        }.onFailure { error ->
+            staged.delete()
+            Log.w(TAG, "Could not preserve the previous partial offline export.", error)
+        }
+    }
 
     private fun validationMarker(output: File): File =
         File(output.parentFile, output.name + ".validated")
@@ -560,21 +630,22 @@ class StreamDownloadExporter(
 
     /** The .part file is exposed only while a validated fMP4 fragment exists. */
     fun playablePartialExport(downloadId: String): File? {
-        if (activeExportId != downloadId) return null
         val download = store.getDownload(downloadId) ?: return null
         if (!canPrepareOfflineVideo(download.state, download.bytesDownloaded)) return null
-        val partial = temporaryFile(outputFile(download))
-        return partial.takeIf(::hasPlayableFragmentedMp4Prefix)
+        val output = outputFile(download)
+        return listOf(temporaryFile(output), recoveryTemporaryFile(output))
+            .filter { playableFragmentedMp4PrefixLength(it) != null }
+            .maxByOrNull { playableFragmentedMp4PrefixLength(it) ?: 0L }
     }
 
-    /** Current file path for a pipe that tails an active export until finalization. */
+    /** The newest verified growing prefix, or the validated final file. */
     fun streamingExportFile(downloadId: String): File? {
         val download = store.getDownload(downloadId) ?: return null
-        if (activeExportId == downloadId) {
-            val partial = temporaryFile(outputFile(download))
-            if (partial.isFile) return partial
-        }
-        return existingExport(downloadId)
+        val output = outputFile(download)
+        val partial = listOf(temporaryFile(output), recoveryTemporaryFile(output))
+            .filter { playableFragmentedMp4PrefixLength(it) != null }
+            .maxByOrNull { playableFragmentedMp4PrefixLength(it) ?: 0L }
+        return partial ?: existingExport(downloadId)
     }
 
     fun existingExport(downloadId: String): File? {
@@ -590,6 +661,7 @@ class StreamDownloadExporter(
             queuedExportIds.remove(downloadId)
             readyExportIds.add(downloadId)
             failedExports.remove(downloadId)
+            recoveryTemporaryFile(output).delete()
         }
         return valid
     }

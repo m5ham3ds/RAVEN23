@@ -4,12 +4,11 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /**
- * Validates a complete fragmented-MP4 initialization segment and at least one
- * complete media fragment. A byte percentage or a growing file alone is not
- * sufficient to claim that the video can be played.
+ * Returns the end offset of the last complete fragmented-MP4 media fragment
+ * whose init segment proves both audio and video tracks are present.
  */
-internal fun hasPlayableFragmentedMp4Prefix(file: File): Boolean {
-    if (!file.isFile || file.length() < MIN_PARTIAL_MP4_BYTES) return false
+internal fun playableFragmentedMp4PrefixLength(file: File): Long? {
+    if (!file.isFile || file.length() < MIN_PARTIAL_MP4_BYTES) return null
 
     return runCatching {
         RandomAccessFile(file, "r").use { input ->
@@ -18,7 +17,8 @@ internal fun hasPlayableFragmentedMp4Prefix(file: File): Boolean {
             var hasMovieHeader = false
             var hasVideoTrack = false
             var hasAudioTrack = false
-            var seenFragment = false
+            var awaitingMediaData = false
+            var lastCompletePrefix = 0L
 
             while (input.filePointer + 8L <= fileLength) {
                 val boxStart = input.filePointer
@@ -26,20 +26,21 @@ internal fun hasPlayableFragmentedMp4Prefix(file: File): Boolean {
                 val type = readFourCc(input)
                 var headerSize = 8L
                 val boxSize = when (size32) {
-                    0L -> return@use false
+                    0L -> break
                     1L -> {
-                        if (boxStart + 16L > fileLength) return@use false
+                        if (boxStart + 16L > fileLength) break
                         headerSize = 16L
-                        input.readLong().also { if (it <= 0L) return@use false }
+                        val extendedSize = input.readLong()
+                        if (extendedSize <= 0L) break
+                        extendedSize
                     }
                     else -> size32
                 }
-                if (boxSize < headerSize) return@use false
+                if (boxSize < headerSize || boxSize > fileLength - boxStart) break
                 val boxEnd = boxStart + boxSize
-                if (boxEnd > fileLength) return@use false
 
                 when (type) {
-                    "ftyp" -> hasFileType = true
+                    "ftyp" -> hasFileType = boxSize >= headerSize + 8L
                     "moov" -> {
                         val handlers = findTrackHandlers(
                             input,
@@ -51,23 +52,28 @@ internal fun hasPlayableFragmentedMp4Prefix(file: File): Boolean {
                         hasAudioTrack = "soun" in handlers
                     }
                     "moof" -> {
-                        seenFragment = hasFileType &&
+                        awaitingMediaData = hasFileType &&
                             hasMovieHeader &&
                             hasVideoTrack &&
                             hasAudioTrack
                     }
                     "mdat" -> {
-                        if (seenFragment) return@use true
+                        if (awaitingMediaData) {
+                            lastCompletePrefix = boxEnd
+                            awaitingMediaData = false
+                        }
                     }
                 }
-
                 input.seek(boxEnd)
             }
 
-            false
+            lastCompletePrefix.takeIf { it >= MIN_PARTIAL_MP4_BYTES }
         }
-    }.getOrDefault(false)
+    }.getOrNull()
 }
+
+internal fun hasPlayableFragmentedMp4Prefix(file: File): Boolean =
+    playableFragmentedMp4PrefixLength(file) != null
 
 private fun findTrackHandlers(
     input: RandomAccessFile,
@@ -86,11 +92,13 @@ private fun findTrackHandlers(
             1L -> {
                 if (position + 16L > end) return handlers
                 headerSize = 16L
-                input.readLong().also { if (it <= 0L) return handlers }
+                val extendedSize = input.readLong()
+                if (extendedSize <= 0L) return handlers
+                extendedSize
             }
             else -> size32
         }
-        if (boxSize < headerSize || position + boxSize > end) return handlers
+        if (boxSize < headerSize || boxSize > end - position) return handlers
         val payloadStart = position + headerSize
         val boxEnd = position + boxSize
 

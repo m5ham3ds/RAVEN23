@@ -12,6 +12,11 @@ import org.junit.Test
 /** The unified offline BetterPlayer path depends on these completed-cache contracts. */
 class StreamDownloadStorePlayerContractTest {
     @Test
+    fun cacheOnlyReadFactoryDoesNotBlockWhenTheDownloaderOwnsTheNextSpan() {
+        assertEquals(0, cacheOnlyReadFlags())
+    }
+
+    @Test
     fun progressiveContainersMapToMedia3ProgressiveMimeTypes() {
         assertEquals(MimeTypes.VIDEO_MP4, progressiveMimeType("mp4"))
         assertEquals(MimeTypes.VIDEO_MP4, progressiveMimeType("progressive"))

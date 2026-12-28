@@ -7,16 +7,12 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Binder
+import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileNotFoundException
-import java.io.RandomAccessFile
-import java.io.IOException
-import java.util.concurrent.Executors
 import org.json.JSONObject
 
 /**
@@ -37,11 +33,6 @@ class Raven23PlayerMediaProvider : ContentProvider() {
     private val appContext get() = checkNotNull(context).applicationContext
     private val store by lazy { StreamDownloadStore.get(appContext) }
     private val exporter by lazy { StreamDownloadExporter.shared(appContext, store) }
-    private val pipeExecutor by lazy {
-        Executors.newCachedThreadPool { runnable ->
-            Thread(runnable, "raven23-player-media-pipe").apply { isDaemon = true }
-        }
-    }
 
     override fun onCreate(): Boolean = context != null
 
@@ -160,7 +151,7 @@ class Raven23PlayerMediaProvider : ContentProvider() {
     }
 
     private fun openVideo(downloadId: String): ParcelFileDescriptor {
-        val download = store.getDownload(downloadId)
+        store.getDownload(downloadId)
             ?: throw FileNotFoundException("RAVEN23 download no longer exists.")
         val partial = exporter.playablePartialExport(downloadId)
         val complete = exporter.existingExport(downloadId)
@@ -170,49 +161,26 @@ class Raven23PlayerMediaProvider : ContentProvider() {
         complete?.let {
             return ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY)
         }
-
-        // Tail the validated fragmented MP4. Newly muxed fragments are copied
-        // as they are appended, and the pipe closes after the final MP4 is ready.
-        val pipe = ParcelFileDescriptor.createPipe()
-        pipeExecutor.execute {
-            val output = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])
-            var copied = 0L
-            val deadline = android.os.SystemClock.elapsedRealtime() + STREAM_TIMEOUT_MS
-            try {
-                while (android.os.SystemClock.elapsedRealtime() < deadline) {
-                    val currentDownload = store.getDownload(downloadId) ?: break
-                    val file = exporter.streamingExportFile(downloadId)
-                    if (file != null && file.isFile && file.length() > copied) {
-                        RandomAccessFile(file, "r").use { input ->
-                            input.seek(copied)
-                            val buffer = ByteArray(DEFAULT_PIPE_BUFFER_BYTES)
-                            while (input.filePointer < input.length()) {
-                                val count = input.read(buffer)
-                                if (count <= 0) break
-                                output.write(buffer, 0, count)
-                                copied += count
-                                output.flush()
-                            }
-                        }
-                    }
-                    val finalExport = exporter.existingExport(downloadId)
-                    if (finalExport != null && copied >= finalExport.length()) break
-                    if (!exporter.isExportActive(downloadId) &&
-                        currentDownload.state !in setOf(
-                            Download.STATE_DOWNLOADING,
-                            Download.STATE_QUEUED,
-                            Download.STATE_RESTARTING,
-                        )
-                    ) break
-                    Thread.sleep(STREAM_POLL_MS)
-                }
-            } catch (error: Exception) {
-                Log.w(TAG, "Could not stream incremental offline export $downloadId", error)
-            } finally {
-                runCatching { output.close() }
-            }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            // API < 26 has no seekable proxy descriptor. A regular descriptor
+            // is still seekable within the verified prefix already written.
+            return ParcelFileDescriptor.open(
+                partial ?: throw FileNotFoundException("Partial media is not available."),
+                ParcelFileDescriptor.MODE_READ_ONLY,
+            )
         }
-        return pipe[0]
+        return GrowingExportProxyOpener.open(
+            context = appContext,
+            mediaId = downloadId,
+            fileProvider = { exporter.streamingExportFile(downloadId) },
+            prefixLengthProvider = { file -> playableFragmentedMp4PrefixLength(file) },
+            isProducing = {
+                exporter.isExportActive(downloadId) ||
+                    OfflineExportJournal(
+                        File(appContext.filesDir, OfflineExportKeepAliveService.JOURNAL_FILE_NAME),
+                    ).current() == downloadId
+            },
+        )
     }
 
     override fun getType(uri: Uri): String? {
@@ -268,8 +236,6 @@ class Raven23PlayerMediaProvider : ContentProvider() {
         const val AUTHORITY = "com.m5ham3d.raven23.offline-library"
         private const val PLAYER_PACKAGE = "com.m5ham3ds.raven23.player"
         private const val TAG = "Raven23PlayerMedia"
-        private const val DEFAULT_PIPE_BUFFER_BYTES = 256 * 1024
-        private const val STREAM_POLL_MS = 120L
-        private const val STREAM_TIMEOUT_MS = 30L * 60L * 1000L
+
     }
 }

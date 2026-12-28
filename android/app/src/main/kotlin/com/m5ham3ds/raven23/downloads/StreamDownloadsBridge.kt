@@ -820,6 +820,7 @@ class StreamDownloadsBridge(
         download: Download,
         finalException: Exception?,
     ) {
+        exporter.onDownloadStateChanged(download)
         if (download.bytesDownloaded > 0L &&
             download.state in setOf(Download.STATE_DOWNLOADING, Download.STATE_COMPLETED)
         ) {

@@ -216,6 +216,17 @@ internal class CacheWaitingDataSource(
             (requestedEndPosition == null || currentPosition >= requestedEndPosition!!)
 
     private fun checkDeadline() {
+        // An intentional pause is not a failed cache source. Reset the wait
+        // window while Media3 is stopped/queued so Resume can continue it.
+        if (downloadState() in setOf(
+                Download.STATE_STOPPED,
+                Download.STATE_QUEUED,
+                Download.STATE_RESTARTING,
+            )
+        ) {
+            startedAtNanos = System.nanoTime()
+            return
+        }
         val elapsedMs = (System.nanoTime() - startedAtNanos) / 1_000_000L
         if (elapsedMs >= maxWaitMs) {
             throw IOException("Timed out waiting for the next downloaded media segment.")

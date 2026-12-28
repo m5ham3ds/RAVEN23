@@ -92,6 +92,36 @@ class CacheWaitingDataSourceTest {
     }
 
     @Test
+    fun anIntentionalDownloadPauseDoesNotConsumeTheCacheWaitDeadline() {
+        val state = AtomicInteger(Download.STATE_STOPPED)
+        val available = AtomicInteger(0)
+        val factory = RangeFactory(available)
+        val waiting = CacheWaitingDataSource(
+            cacheFactory = factory,
+            downloadState = { state.get() },
+            waitIntervalMs = 5L,
+            maxWaitMs = 35L,
+        )
+        Thread {
+            Thread.sleep(110L)
+            available.set(1)
+            state.set(Download.STATE_DOWNLOADING)
+        }.start()
+
+        waiting.open(
+            DataSpec.Builder()
+                .setUri(Uri.parse("cache-only://movie/resumed-resource"))
+                .build(),
+        )
+        val buffer = ByteArray(8)
+        val count = waiting.read(buffer, 0, buffer.size)
+        waiting.close()
+
+        assertEquals(5, count)
+        assertEquals("hello", String(buffer, 0, count))
+    }
+
+    @Test
     fun doesNotWaitWhenTheDownloadHasFailed() {
         val state = AtomicInteger(Download.STATE_FAILED)
         val waiting = CacheWaitingDataSource(

@@ -40,6 +40,8 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+internal fun cacheOnlyReadFlags(): Int = 0
+
 internal fun progressiveMimeType(format: String): String = when (format.trim().lowercase()) {
     "mp4", "progressive", "unknown" -> MimeTypes.VIDEO_MP4
     "webm" -> MimeTypes.VIDEO_WEBM
@@ -418,7 +420,7 @@ class StreamDownloadStore private constructor(context: Context) {
         .setCacheKeyFactory(DownloadCacheReuse.keyFactory(DownloadRecoveryState.namespace(request)))
         .setUpstreamDataSourceFactory(null)
         .setCacheWriteDataSinkFactory(null)
-        .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
+        .setFlags(cacheOnlyReadFlags())
 
     fun waitingReadOnlyCacheFactory(request: DownloadRequest, downloadId: String): DataSource.Factory =
         CacheWaitingDataSourceFactory(

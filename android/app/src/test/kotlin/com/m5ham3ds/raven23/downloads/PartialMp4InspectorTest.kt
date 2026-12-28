@@ -1,5 +1,6 @@
 package com.m5ham3ds.raven23.downloads
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,7 @@ class PartialMp4InspectorTest {
             )
             file.writeBytes(bytes)
             assertTrue(hasPlayableFragmentedMp4Prefix(file))
+            assertEquals(bytes.size.toLong(), playableFragmentedMp4PrefixLength(file))
         } finally {
             file.delete()
         }
@@ -48,6 +50,7 @@ class PartialMp4InspectorTest {
                 .array()
             file.writeBytes(init + moof + incompleteMdat)
             assertFalse(hasPlayableFragmentedMp4Prefix(file))
+            assertEquals(null, playableFragmentedMp4PrefixLength(file))
         } finally {
             file.delete()
         }
@@ -64,6 +67,33 @@ class PartialMp4InspectorTest {
                     box("mdat", ByteArray(300)),
             )
             assertFalse(hasPlayableFragmentedMp4Prefix(file))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun reportsOnlyTheLastCompleteFragmentWhenTheNextFragmentIsStillBeingWritten() {
+        val file = File.createTempFile("raven23-partial-", ".mp4")
+        try {
+            val init = box("ftyp", ByteArray(8)) +
+                box(
+                    "moov",
+                    box("trak", box("mdia", box("hdlr", handler("vide")))) +
+                        box("trak", box("mdia", box("hdlr", handler("soun")))),
+                )
+            val firstFragment = box("moof", ByteArray(16)) + box("mdat", ByteArray(300))
+            val incompleteNext = ByteBuffer.allocate(8 + 20)
+                .order(ByteOrder.BIG_ENDIAN)
+                .putInt(8 + 400)
+                .put("mdat".toByteArray(Charsets.US_ASCII))
+                .put(ByteArray(20))
+                .array()
+            file.writeBytes(init + firstFragment + incompleteNext)
+            assertEquals(
+                (init.size + firstFragment.size).toLong(),
+                playableFragmentedMp4PrefixLength(file),
+            )
         } finally {
             file.delete()
         }

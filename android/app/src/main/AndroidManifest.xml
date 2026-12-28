@@ -256,12 +256,18 @@
         <service
             android:name=".downloads.StreamDownloadService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="dataSync">
             <intent-filter>
                 <action android:name="androidx.media3.exoplayer.downloadService.action.RESTART" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
+        <service
+            android:name=".downloads.OfflineExportKeepAliveService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="dataSync" />
         <provider
             android:name=".downloads.Raven23PlayerMediaProvider"
             android:authorities="com.m5ham3d.raven23.offline-library"

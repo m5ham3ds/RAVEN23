@@ -467,17 +467,22 @@ jobs:
           partial_mp4_test_source='app/src/test/kotlin/com/m5ham3ds/raven23/downloads/PartialMp4InspectorTest.kt'
           cache_waiting_test_class='com.m5ham3ds.raven23.downloads.CacheWaitingDataSourceTest'
           cache_waiting_test_source='app/src/test/kotlin/com/m5ham3ds/raven23/downloads/CacheWaitingDataSourceTest.kt'
+          growing_export_test_class='com.m5ham3ds.raven23.downloads.GrowingExportFileCallbackTest'
+          growing_export_test_source='app/src/test/kotlin/com/m5ham3ds/raven23/downloads/GrowingExportFileCallbackTest.kt'
+          export_journal_test_class='com.m5ham3ds.raven23.downloads.OfflineExportJournalTest'
+          export_journal_test_source='app/src/test/kotlin/com/m5ham3ds/raven23/downloads/OfflineExportJournalTest.kt'
           : > "$log_file"
           if [ ! -s "$test_source" ] || [ ! -s "$download_test_source" ] || \
-             [ ! -s "$partial_mp4_test_source" ] || [ ! -s "$cache_waiting_test_source" ]; then
-            printf 'A required focused Android test source is missing or empty: %s / %s / %s / %s\n' \
-              "$test_source" "$download_test_source" "$partial_mp4_test_source" "$cache_waiting_test_source" | tee -a "$log_file"
+             [ ! -s "$partial_mp4_test_source" ] || [ ! -s "$cache_waiting_test_source" ] || \
+             [ ! -s "$growing_export_test_source" ] || [ ! -s "$export_journal_test_source" ]; then
+            printf 'A required focused Android test source is missing or empty: %s / %s / %s / %s / %s / %s\n' \
+              "$test_source" "$download_test_source" "$partial_mp4_test_source" "$cache_waiting_test_source" "$growing_export_test_source" "$export_journal_test_source" | tee -a "$log_file"
             exit 2
           fi
-          printf 'Selected Android test classes: %s; %s; %s; %s\n' \
-            "$test_class" "$download_test_class" "$partial_mp4_test_class" "$cache_waiting_test_class" | tee -a "$log_file"
-          printf 'Test sources: %s; %s; %s; %s\n' \
-            "$test_source" "$download_test_source" "$partial_mp4_test_source" "$cache_waiting_test_source" | tee -a "$log_file"
+          printf 'Selected Android test classes: %s; %s; %s; %s; %s; %s\n' \
+            "$test_class" "$download_test_class" "$partial_mp4_test_class" "$cache_waiting_test_class" "$growing_export_test_class" "$export_journal_test_class" | tee -a "$log_file"
+          printf 'Test sources: %s; %s; %s; %s; %s; %s\n' \
+            "$test_source" "$download_test_source" "$partial_mp4_test_source" "$cache_waiting_test_source" "$growing_export_test_source" "$export_journal_test_source" | tee -a "$log_file"
           printf 'Pinned JUnit XML root: build/app/test-results (Gradle subproject buildDir)\n' | tee -a "$log_file"
           # Remove only previous test reports so a stale XML cannot satisfy this run.
           rm -rf ../build/app/test-results ../build/app/outputs/test-results ../build/app/reports/tests
@@ -486,13 +491,15 @@ jobs:
             --tests "$download_test_class" \
             --tests "$partial_mp4_test_class" \
             --tests "$cache_waiting_test_class" \
+            --tests "$growing_export_test_class" \
+            --tests "$export_journal_test_class" \
             --console=plain --no-daemon --stacktrace \
             2>&1 | tee -a "$log_file"
           command_status=${PIPESTATUS[0]}
           printf '\nJUnit XML files discovered under repository build/app:\n' | tee -a "$log_file"
           find ../build/app -type f -name 'TEST-*.xml' -print | sort | tee -a "$log_file" || true
           if [ "$command_status" -eq 0 ]; then
-            # Do not accept a green Gradle task unless both selected test classes
+            # Do not accept a green Gradle task unless all selected test classes
             # executed their exact expected cases from JUnit XML or console events.
             python3 - <<'PYTHON' 2>&1 | tee -a "$log_file"
           from collections import Counter
@@ -508,6 +515,7 @@ jobs:
                   'unsupportedVersionsAndNonFiniteValuesRemainRejected',
               },
               'com.m5ham3ds.raven23.downloads.StreamDownloadStorePlayerContractTest': {
+                  'cacheOnlyReadFactoryDoesNotBlockWhenTheDownloaderOwnsTheNextSpan',
                   'progressiveContainersMapToMedia3ProgressiveMimeTypes',
                   'refreshedLinksRespectDeclaredContainerForOpaqueSignedUrls',
                   'selectedVideoHeightUsesExactAdvertisedRendition',
@@ -537,11 +545,23 @@ jobs:
                   'acceptsOnlyCompleteInitAndAudioVideoMediaFragment',
                   'rejectsAnIncompleteMdatEvenWhenInitAndTracksExist',
                   'rejectsMissingAudioOrVideoTrack',
+                  'reportsOnlyTheLastCompleteFragmentWhenTheNextFragmentIsStillBeingWritten',
               },
               'com.m5ham3ds.raven23.downloads.CacheWaitingDataSourceTest': {
                   'waitsForTheFirstCachedRangeWithoutUsingAnUpstreamSource',
                   'reopensAtTheFirstUnreadByteWhenTheNextCacheRangeArrives',
                   'doesNotWaitWhenTheDownloadHasFailed',
+                  'anIntentionalDownloadPauseDoesNotConsumeTheCacheWaitDeadline',
+              },
+              'com.m5ham3ds.raven23.downloads.GrowingExportFileCallbackTest': {
+                  'supportsRandomReadsAtOffsetsOtherThanZero',
+                  'readsOnlyThroughTheLastVerifiedPrefix',
+                  'aReadAtTheGrowingTailWaitsForNewlyVerifiedBytes',
+                  'releaseUnblocksAnyReadWaitingForTheNextFragment',
+              },
+              'com.m5ham3ds.raven23.downloads.OfflineExportJournalTest': {
+                  'journalIsRecoverableFromANewInstance',
+                  'clearingAnOlderJobCannotClearANewerJob',
               },
           }
           log_path = Path('../build-artifacts/android-mihon-abi-test.log')
@@ -1001,7 +1021,7 @@ jobs:
               ('Flutter analyze', 'STEP_ANALYZE'),
               ('Focused auth/subtitle/owner-transfer/Manga/Home/Anime/Mihon/navigation/reader Flutter pre-build tests', 'STEP_FLUTTER_TESTS'),
               ('Generate Android Gradle Wrapper after required checks', 'STEP_GRADLE_WRAPPER'),
-              ('Focused Android ABI and offline-download unit tests (2 classes)', 'STEP_ANDROID_UNIT_TESTS'),
+              ('Focused Android ABI and offline-download unit tests (6 classes)', 'STEP_ANDROID_UNIT_TESTS'),
               ('Build APK', 'STEP_BUILD_APK'),
               ('APK size/ABI audit', 'STEP_APK_AUDIT'),
               ('Upload APK artifact', 'STEP_UPLOAD_APK'),
