@@ -81,6 +81,25 @@ class ConfigRepository {
     });
   }
 
+  Map<String, dynamic> _mergeBootstrapData(
+    Map<String, dynamic> base,
+    Map<String, dynamic> published,
+  ) {
+    final merged = Map<String, dynamic>.from(base);
+    for (final entry in published.entries) {
+      final previous = merged[entry.key];
+      if (previous is Map && entry.value is Map) {
+        merged[entry.key] = _mergeBootstrapData(
+          Map<String, dynamic>.from(previous),
+          Map<String, dynamic>.from(entry.value as Map),
+        );
+      } else {
+        merged[entry.key] = entry.value;
+      }
+    }
+    return merged;
+  }
+
   Future<BootstrapConfig> refresh({
     bool requireSource = false,
     bool persistLegacy = true,
@@ -105,8 +124,17 @@ class ConfigRepository {
           envelope['data'] is! Map<String, dynamic>) {
         throw const FormatException('Invalid bootstrap response');
       }
-      final data =
+      final publishedData =
           Map<String, dynamic>.from(envelope['data'] as Map<String, dynamic>);
+      // Update-only bootstrap responses must not erase legacy config or the
+      // last validated full snapshot during rollout.
+      final cachedBase = snapshot?['data'];
+      final baseConfig = cachedBase is Map<String, dynamic>
+          ? Map<String, dynamic>.from(cachedBase)
+          : requireSource
+              ? const BootstrapConfig().toJson()
+              : (await loadCached()).toJson();
+      final data = _mergeBootstrapData(baseConfig, publishedData);
       if (requireSource &&
           !{'firebase', 'laravel'}.contains(data['config_source'])) {
         throw const FormatException('Invalid config source');

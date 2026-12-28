@@ -35,16 +35,25 @@ class AppUpdateService {
     required int latestBuildNumber,
     required int minimumBuildNumber,
   }) {
-    final remoteBuild = effectiveBuildNumber(
-      latestBuildNumber: latestBuildNumber,
-      minimumBuildNumber: minimumBuildNumber,
-    );
     final currentBuild = int.tryParse(packageInfo.buildNumber) ?? 0;
-    if (remoteBuild > 0) return currentBuild < remoteBuild;
+    if (latestBuildNumber > 0) return currentBuild < latestBuildNumber;
 
     final normalizedRemote = remoteVersion.trim();
     return normalizedRemote.isNotEmpty &&
         compareVersions(normalizedRemote, packageInfo.version) > 0;
+  }
+
+  static bool isMandatory({
+    required PackageInfo packageInfo,
+    required bool forcedUpdate,
+    required int latestBuildNumber,
+    required int minimumBuildNumber,
+  }) {
+    if (!forcedUpdate) return false;
+    final currentBuild = int.tryParse(packageInfo.buildNumber) ?? 0;
+    final requiredBuild =
+        minimumBuildNumber > 0 ? minimumBuildNumber : latestBuildNumber;
+    return requiredBuild > 0 && currentBuild < requiredBuild;
   }
 
   static String notificationId({

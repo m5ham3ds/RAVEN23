@@ -339,6 +339,26 @@ class AppDependencyProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _maintenanceMode = false;
+  bool get maintenanceMode => _maintenanceMode;
+
+  String _maintenanceMessage = '';
+  String get maintenanceMessage => _maintenanceMessage;
+
+  void setMaintenanceConfiguration({
+    required bool enabled,
+    required String message,
+  }) {
+    final normalizedMessage = message.trim();
+    if (_maintenanceMode == enabled &&
+        _maintenanceMessage == normalizedMessage) {
+      return;
+    }
+    _maintenanceMode = enabled;
+    _maintenanceMessage = normalizedMessage;
+    notifyListeners();
+  }
+
   bool _isForcedUpdate = false;
   bool get isForcedUpdate => _isForcedUpdate;
 
