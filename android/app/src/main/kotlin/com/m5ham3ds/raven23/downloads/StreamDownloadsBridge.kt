@@ -785,9 +785,10 @@ class StreamDownloadsBridge(
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         eventSink = events
         queueCompletedDownloads()
-        emitDownloads()
         if (!polling) {
             polling = true
+            // The first event must be based on the same live snapshot used by
+            // subsequent progress samples, not a stale SQLite-only read.
             downloadManagerHandler.post(progressPoller)
         } else {
             downloadManagerHandler.post {
