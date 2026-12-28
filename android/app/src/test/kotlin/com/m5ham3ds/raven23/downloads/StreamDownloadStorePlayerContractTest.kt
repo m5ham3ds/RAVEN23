@@ -56,6 +56,37 @@ class StreamDownloadStorePlayerContractTest {
     }
 
     @Test
+    fun terminalDownloadSnapshotOverridesAStalePersistedActiveRow() {
+        fun download(id: String, state: Int, bytes: Long): Download {
+            val request = DownloadRequest.Builder(
+                id,
+                Uri.parse("https://media.example/$id.m3u8"),
+            ).build()
+            return Download(
+                request,
+                state,
+                1L,
+                2L,
+                -1L,
+                Download.STOP_REASON_NONE,
+                Download.FAILURE_REASON_NONE,
+                DownloadProgress().apply { bytesDownloaded = bytes },
+            )
+        }
+
+        val staleIndexRow = download("finished", Download.STATE_DOWNLOADING, 1_000L)
+        val completedSnapshot = download("finished", Download.STATE_COMPLETED, 4_000L)
+        val merged = mergeCurrentDownloadSnapshots(
+            listOf(staleIndexRow),
+            listOf(completedSnapshot),
+        )
+
+        assertEquals(1, merged.size)
+        assertEquals(Download.STATE_COMPLETED, merged.single().state)
+        assertEquals(4_000L, merged.single().bytesDownloaded)
+    }
+
+    @Test
     fun hlsOfflineManifestRequiresEndListAndKnownDuration() {
         assertEquals(null, hlsOfflineDurationMs(false, 42_000_000L))
         assertEquals(null, hlsOfflineDurationMs(true, 0L))

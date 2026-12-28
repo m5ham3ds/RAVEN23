@@ -82,6 +82,8 @@ class StreamDownloadStore private constructor(context: Context) {
     private val downloadExecutor: ExecutorService = Executors.newFixedThreadPool(4)
     @Volatile
     private var currentDownloadsSnapshot: Map<String, Download> = emptyMap()
+    @Volatile
+    private var terminalDownloadsSnapshot: Map<String, Download> = emptyMap()
     private val subtitleDirectory = File(appContext.filesDir, "offline_subtitles")
 
     private val recovery = DownloadRecoveryState(File(appContext.filesDir, "offline_requests"))
@@ -435,28 +437,39 @@ class StreamDownloadStore private constructor(context: Context) {
      * event stream can consume the same fresh snapshot from any thread.
      */
     fun refreshCurrentDownloadsSnapshot() {
-        currentDownloadsSnapshot = downloadManager.currentDownloads.associateBy { it.request.id }
+        val current = downloadManager.currentDownloads.associateBy { it.request.id }
+        currentDownloadsSnapshot = current
+        if (current.isNotEmpty()) {
+            // A resumed/retried item becomes active again and supersedes its
+            // previously terminal snapshot.
+            terminalDownloadsSnapshot = terminalDownloadsSnapshot.toMutableMap().apply {
+                current.keys.forEach(::remove)
+            }
+        }
     }
 
     /** Called by DownloadManager.Listener on its application looper. */
     fun updateCurrentDownloadSnapshot(download: Download) {
-        val next = currentDownloadsSnapshot.toMutableMap()
-        when (download.state) {
-            Download.STATE_COMPLETED, Download.STATE_FAILED -> next.remove(download.request.id)
-            else -> next[download.request.id] = download
+        val id = download.request.id
+        if (download.state == Download.STATE_COMPLETED || download.state == Download.STATE_FAILED) {
+            currentDownloadsSnapshot = currentDownloadsSnapshot.toMutableMap().apply { remove(id) }
+            terminalDownloadsSnapshot = terminalDownloadsSnapshot.toMutableMap().apply { put(id, download) }
+        } else {
+            terminalDownloadsSnapshot = terminalDownloadsSnapshot.toMutableMap().apply { remove(id) }
+            currentDownloadsSnapshot = currentDownloadsSnapshot.toMutableMap().apply { put(id, download) }
         }
-        currentDownloadsSnapshot = next
     }
 
     fun removeCurrentDownloadSnapshot(downloadId: String) {
-        if (downloadId !in currentDownloadsSnapshot) return
-        currentDownloadsSnapshot = currentDownloadsSnapshot.toMutableMap().apply {
-            remove(downloadId)
-        }
+        currentDownloadsSnapshot = currentDownloadsSnapshot.toMutableMap().apply { remove(downloadId) }
+        terminalDownloadsSnapshot = terminalDownloadsSnapshot.toMutableMap().apply { remove(downloadId) }
     }
 
     fun getDownload(id: String): Download? {
-        val current = currentDownloadsSnapshot[id] ?: downloadIndex.getDownload(id) ?: return null
+        val current = currentDownloadsSnapshot[id]
+            ?: terminalDownloadsSnapshot[id]
+            ?: downloadIndex.getDownload(id)
+            ?: return null
         return effectiveDownload(current)
     }
 
@@ -478,8 +491,10 @@ class StreamDownloadStore private constructor(context: Context) {
         downloadIndex.getDownloads().use { cursor ->
             while (cursor.moveToNext()) persisted.add(cursor.download)
         }
+        val terminal = terminalDownloadsSnapshot.values.toList()
         val current = currentDownloadsSnapshot.values.toList()
-        return mergeCurrentDownloadSnapshots(persisted, current).map(::effectiveDownload)
+        val withTerminal = mergeCurrentDownloadSnapshots(persisted, terminal)
+        return mergeCurrentDownloadSnapshots(withTerminal, current).map(::effectiveDownload)
     }
 
     fun readOnlyCacheFactory(request: DownloadRequest): CacheDataSource.Factory = CacheDataSource.Factory()
