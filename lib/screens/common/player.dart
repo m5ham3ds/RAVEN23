@@ -180,6 +180,18 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
       widget.offlineDownload != null &&
       widget.offlineFilePath?.trim().isNotEmpty == true;
 
+  bool get _offlineDownloadIsComplete {
+    final initial = widget.offlineDownload;
+    if (initial == null) return true;
+    final current = context.read<OfflineDownloadProvider>().downloadForId(initial.id);
+    return current?.isComplete ?? initial.isComplete;
+  }
+
+  bool get _mayReportPlaybackCompleted => shouldAcceptPlaybackCompletion(
+        isOfflinePlayback: _isOfflinePlayback,
+        offlineDownloadCompleted: _offlineDownloadIsComplete,
+      );
+
   void _showOfflineActionUnavailable() {
     if (!mounted) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -1338,6 +1350,13 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
         }
         break;
       case BetterPlayerEventType.finished:
+        if (!_mayReportPlaybackCompleted) {
+          debugPrint(
+            '[Player][OFFLINE_PARTIAL_END_IGNORED] '
+            'downloadId=${widget.offlineDownload?.id}; the source download is not complete',
+          );
+          break;
+        }
         debugPrint('[Player] BetterPlayer reported finished');
         _handlePlaybackCompleted(source: 'native');
         break;
@@ -1587,6 +1606,11 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
 
         if (duration != null && duration.inMilliseconds > 0) {
           if (_preRollActive) return;
+
+          // A growing MP4 prefix can temporarily report only its current
+          // fragment duration. It is not the end of the source download, so
+          // do not run completion/next-episode logic against that short prefix.
+          if (!_mayReportPlaybackCompleted) return;
 
           // Completion exclusively owns the post-play surface. Without this
           // guard the periodic monitor sees 100% progress and recreates the
