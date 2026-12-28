@@ -32,6 +32,12 @@ class BootstrapViewModel extends ChangeNotifier {
       'flixquest_api_instances':
           jsonEncode(value.network.raven23ApiInstances),
     }, dependencies);
+    dependencies.setMaintenanceConfiguration(
+      enabled: value.runtimeSettings['maintenance_mode'] == true,
+      message: value.runtimeSettings['maintenance_message'] is String
+          ? value.runtimeSettings['maintenance_message'] as String
+          : '',
+    );
     dependencies.displayWatchNowButton = value.features.enableStream;
     dependencies.displayDownloadButton = value.features.enableDownload;
     dependencies.displayLiveTV = value.features.enableLiveTv;

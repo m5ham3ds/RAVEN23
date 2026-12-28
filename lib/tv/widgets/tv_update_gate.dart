@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../provider/app_dependency_provider.dart';
 import '../../screens/common/update_screen.dart';
+import '../../screens/common/maintenance_screen.dart';
 import '../../services/app_update_service.dart';
 import '../focus/tv_keymap.dart';
 import 'tv_loading_skeletons.dart';
@@ -56,6 +57,16 @@ class _TvUpdateGateState extends State<TvUpdateGate>
   Widget build(BuildContext context) {
     Localizations.localeOf(context);
     final config = context.watch<AppDependencyProvider>();
+    if (config.maintenanceMode) {
+      _blocking = true;
+      return TvKeymap(
+        onBack: SystemNavigator.pop,
+        child: MaintenanceScreen(
+          message: config.maintenanceMessage,
+          television: true,
+        ),
+      );
+    }
     return FutureBuilder<PackageInfo>(
         future: _packageInfo,
         builder: (context, snapshot) {
@@ -87,13 +98,13 @@ class _TvUpdateGateState extends State<TvUpdateGate>
                           onPressed: SystemNavigator.pop),
                     ]));
           }
-          final available = AppUpdateService.isAvailable(
+          final mandatory = AppUpdateService.isMandatory(
               packageInfo: snapshot.data!,
-              remoteVersion: config.latestAppVersion,
+              forcedUpdate: config.isForcedUpdate,
               latestBuildNumber: config.latestBuildNumber,
               minimumBuildNumber: config.minimumBuildNumber);
-          _blocking = available;
-          if (!available) return widget.child;
+          _blocking = mandatory;
+          if (!mandatory) return widget.child;
           return Navigator(
               key: _updateNavigatorKey,
               onGenerateRoute: (_) => MaterialPageRoute<void>(

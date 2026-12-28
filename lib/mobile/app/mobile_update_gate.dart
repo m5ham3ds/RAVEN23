@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../design/app_palette.dart';
 import '../../provider/app_dependency_provider.dart';
 import '../../screens/common/update_screen.dart';
+import '../../screens/common/maintenance_screen.dart';
 import '../../services/app_update_service.dart';
 
 /// Wraps the phone app's navigator so a mandatory update blocks every page,
@@ -50,15 +51,19 @@ class _MobileUpdateGateState extends State<MobileUpdateGate>
   @override
   Widget build(BuildContext context) {
     final config = context.watch<AppDependencyProvider>();
+    if (config.maintenanceMode) {
+      _blocking = true;
+      return MaintenanceScreen(message: config.maintenanceMessage);
+    }
     return FutureBuilder<PackageInfo>(
       future: _packageInfo,
       builder: (context, snapshot) {
         final packageInfo = snapshot.data;
         _blocking = config.isForcedUpdate &&
             (packageInfo == null ||
-                AppUpdateService.isAvailable(
+                AppUpdateService.isMandatory(
                   packageInfo: packageInfo,
-                  remoteVersion: config.latestAppVersion,
+                  forcedUpdate: config.isForcedUpdate,
                   latestBuildNumber: config.latestBuildNumber,
                   minimumBuildNumber: config.minimumBuildNumber,
                 ));
