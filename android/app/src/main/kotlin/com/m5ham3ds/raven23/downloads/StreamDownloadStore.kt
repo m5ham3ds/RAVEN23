@@ -443,7 +443,7 @@ class StreamDownloadStore private constructor(context: Context) {
             // A resumed/retried item becomes active again and supersedes its
             // previously terminal snapshot.
             terminalDownloadsSnapshot = terminalDownloadsSnapshot.toMutableMap().apply {
-                current.keys.forEach(::remove)
+                current.keys.forEach { remove(it) }
             }
         }
     }
