@@ -16,10 +16,21 @@ void main() {
     identity = DeviceIdentity(
       harness.preferences,
       deviceName: () async => 'RAVEN23 test device',
+      deviceFingerprint: () async => 'a' * 64,
     );
   });
 
   tearDown(() => harness.dispose());
+
+  test('invalid stable fingerprint is omitted while legacy UUID remains', () async {
+    final invalid = DeviceIdentity(
+      harness.preferences,
+      deviceFingerprint: () async => 'not-a-hash',
+    );
+    final fields = await invalid.fields();
+    expect(fields['device_id'], isA<String>());
+    expect(fields, isNot(contains('device_fingerprint')));
+  });
 
   test(
     'install device identity remains stable across sign-out and account switch',
@@ -30,6 +41,11 @@ void main() {
       expect(firstId, isNotEmpty);
       expect(
         RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(firstId!),
+        isTrue,
+      );
+      expect(first['device_fingerprint'], 'a' * 64);
+      expect(
+        RegExp(r'^[a-f0-9]{64}$').hasMatch(first['device_fingerprint'] as String),
         isTrue,
       );
 

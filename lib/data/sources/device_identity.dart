@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:raven23/core/storage/kv_store.dart';
 import 'package:raven23/data/repositories/billing_repository.dart'
@@ -10,11 +12,20 @@ import 'package:raven23/services/device_presentation_service.dart';
 /// install across sign-outs, so signing in again replaces this device's old
 /// session instead of taking another place under the account's device limit.
 class DeviceIdentity {
-  DeviceIdentity(this.preferences, {Future<String?> Function()? deviceName})
-      : _deviceName = deviceName ?? _platformDeviceName;
+  DeviceIdentity(
+    this.preferences, {
+    Future<String?> Function()? deviceName,
+    Future<String?> Function()? deviceFingerprint,
+  })  : _deviceName = deviceName ?? _platformDeviceName,
+        _deviceFingerprint = deviceFingerprint ?? _platformDeviceFingerprint;
+
   final KvStore preferences;
   final Future<String?> Function() _deviceName;
+  final Future<String?> Function() _deviceFingerprint;
+
   static const _idKey = 'session.device_id';
+  static const MethodChannel _identityChannel =
+      MethodChannel('raven23/device_identity');
 
   Future<Map<String, Object>> fields() async {
     var id = preferences.getString(_idKey);
@@ -26,8 +37,23 @@ class DeviceIdentity {
     try {
       name = (await _deviceName())?.trim();
     } catch (_) {/* The list then shows the platform alone. */}
+
+    String? fingerprint;
+    if (Platform.isAndroid) {
+      try {
+        fingerprint = (await _deviceFingerprint())?.trim().toLowerCase();
+        if (fingerprint != null &&
+            !RegExp(r'^[a-f0-9]{64}$').hasMatch(fingerprint)) {
+          fingerprint = null;
+        }
+      } catch (_) {
+        // The UUID remains available when Android ID is unavailable.
+      }
+    }
+
     return {
       'device_id': id,
+      if (fingerprint != null) 'device_fingerprint': fingerprint,
       'platform': DevicePresentationService.instance.isTelevision
           ? 'tv'
           : Platform.isIOS
@@ -36,6 +62,11 @@ class DeviceIdentity {
       if (name != null && name.isNotEmpty)
         'device_name': name.length > 100 ? name.substring(0, 100) : name,
     };
+  }
+
+  static Future<String?> _platformDeviceFingerprint() async {
+    if (!Platform.isAndroid) return null;
+    return _identityChannel.invokeMethod<String>('getFingerprint');
   }
 
   static Future<String?> _platformDeviceName() async {

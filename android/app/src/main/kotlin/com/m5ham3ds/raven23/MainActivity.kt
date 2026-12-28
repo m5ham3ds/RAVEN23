@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.KeyEvent
 import android.webkit.WebView
 import android.widget.Toast
@@ -31,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import java.security.MessageDigest
 
 class MainActivity: FlutterActivity() {
     private var downloadsBridge: StreamDownloadsBridge? = null
@@ -48,6 +50,7 @@ class MainActivity: FlutterActivity() {
     private var mangaReaderVolumeChannel: MethodChannel? = null
     private var mangaVolumeKeyPaging = false
     private var sourceHealthChannel: MethodChannel? = null
+    private var deviceIdentityChannel: MethodChannel? = null
     private var pendingSourceHealthOpen = false
 
     override fun provideFlutterEngine(context: Context): FlutterEngine? =
@@ -66,6 +69,47 @@ class MainActivity: FlutterActivity() {
         Raven23Application.retainFlutterEngine(flutterEngine)
         if (intent?.getBooleanExtra(SourceHealthForegroundService.EXTRA_OPEN_HEALTH_CHECK, false) == true) {
             pendingSourceHealthOpen = true
+        }
+        deviceIdentityChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "raven23/device_identity",
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getFingerprint" -> {
+                        val androidId = Settings.Secure.getString(
+                            contentResolver,
+                            Settings.Secure.ANDROID_ID,
+                        )
+                        if (androidId.isNullOrBlank()) {
+                            result.error(
+                                "ANDROID_ID_UNAVAILABLE",
+                                "Android did not provide an app-scoped device identifier.",
+                                null,
+                            )
+                        } else {
+                            try {
+                                // Only the namespaced SHA-256 derivative leaves
+                                // native code. The raw ANDROID_ID is never returned.
+                                val namespaced = "com.m5ham3ds.raven23:device-fingerprint:v1:" + androidId
+                                val digest = MessageDigest.getInstance("SHA-256")
+                                    .digest(namespaced.toByteArray(Charsets.UTF_8))
+                                val fingerprint = digest.joinToString("") {
+                                    "%02x".format(it.toInt() and 0xff)
+                                }
+                                result.success(fingerprint)
+                            } catch (error: Exception) {
+                                result.error(
+                                    "DEVICE_FINGERPRINT_FAILED",
+                                    error.message,
+                                    null,
+                                )
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         }
         sourceHealthChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -310,6 +354,8 @@ class MainActivity: FlutterActivity() {
         // is active. Popping or swiping away the Activity must not cancel them.
         if (SourceHealthForegroundService.isActive) return
         sourceHealthChannel?.setMethodCallHandler(null)
+        deviceIdentityChannel?.setMethodCallHandler(null)
+        deviceIdentityChannel = null
         sourceHealthChannel = null
         streamingDndBridge?.dispose()
         streamingDndBridge = null
