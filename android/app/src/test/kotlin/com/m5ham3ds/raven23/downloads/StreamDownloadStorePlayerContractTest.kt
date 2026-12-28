@@ -1,16 +1,60 @@
 package com.m5ham3ds.raven23.downloads
 
 import androidx.media3.common.MimeTypes
+import android.net.Uri
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadRequest
+import androidx.media3.exoplayer.offline.DownloadProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The unified offline BetterPlayer path depends on these completed-cache contracts. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], manifest = Config.NONE)
 class StreamDownloadStorePlayerContractTest {
+    @Test
+    fun currentDownloadSnapshotOverridesPersistedProgressAndKeepsTerminalRows() {
+        fun download(id: String, state: Int, bytes: Long, percent: Float): Download {
+            val request = DownloadRequest.Builder(
+                id,
+                Uri.parse("https://media.example/$id.m3u8"),
+            ).build()
+            return Download(
+                request,
+                state,
+                1L,
+                2L,
+                -1L,
+                Download.STOP_REASON_NONE,
+                Download.FAILURE_REASON_NONE,
+                DownloadProgress().apply {
+                    bytesDownloaded = bytes
+                    percentDownloaded = percent
+                },
+            )
+        }
+
+        val persistedActive = download("active", Download.STATE_DOWNLOADING, 100L, 1f)
+        val persistedComplete = download("complete", Download.STATE_COMPLETED, 900L, 100f)
+        val liveActive = download("active", Download.STATE_DOWNLOADING, 450L, 4.5f)
+
+        val merged = mergeCurrentDownloadSnapshots(
+            listOf(persistedActive, persistedComplete),
+            listOf(liveActive),
+        )
+
+        assertEquals(2, merged.size)
+        assertEquals(450L, merged.single { it.request.id == "active" }.bytesDownloaded)
+        assertEquals(4.5f, merged.single { it.request.id == "active" }.percentDownloaded)
+        assertEquals(Download.STATE_COMPLETED, merged.single { it.request.id == "complete" }.state)
+    }
+
     @Test
     fun exportCannotBeFinalizedWhileOnlyAPartialDownloadExists() {
         assertFalse(canFinalizeOfflineExport(Download.STATE_DOWNLOADING))
