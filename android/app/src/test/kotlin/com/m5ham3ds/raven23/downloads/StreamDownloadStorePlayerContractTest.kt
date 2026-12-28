@@ -56,6 +56,43 @@ class StreamDownloadStorePlayerContractTest {
     }
 
     @Test
+    fun hlsOfflineManifestRequiresEndListAndKnownDuration() {
+        assertEquals(null, hlsOfflineDurationMs(false, 42_000_000L))
+        assertEquals(null, hlsOfflineDurationMs(true, 0L))
+        assertEquals(42_000L, hlsOfflineDurationMs(true, 42_000_000L))
+    }
+
+    @Test
+    fun dashOfflineManifestMustBeStaticAndHaveKnownDuration() {
+        assertEquals(null, dashOfflineDurationMs(true, 2_400_000L))
+        assertEquals(null, dashOfflineDurationMs(false, -1L))
+        assertEquals(2_400_000L, dashOfflineDurationMs(false, 2_400_000L))
+    }
+
+    @Test
+    fun finiteManifestDurationMustMatchTheRequestedTitleNotAShortClip() {
+        assertTrue(isOfflineManifestDurationCompatible(2_700_000L, 2_800_000L))
+        assertFalse(isOfflineManifestDurationCompatible(10_000L, 2_800_000L))
+        assertFalse(isOfflineManifestDurationCompatible(0L, 2_800_000L))
+    }
+
+    @Test
+    fun sourceCompletionFinalizesTheExistingStagedExportInsteadOfStartingOver() {
+        assertEquals(
+            OfflineExportCompletionDecision.FINALIZE_STAGED_EXPORT,
+            offlineExportCompletionDecision(Download.STATE_COMPLETED, true),
+        )
+        assertEquals(
+            OfflineExportCompletionDecision.FAIL_WITHOUT_STAGED_EXPORT,
+            offlineExportCompletionDecision(Download.STATE_COMPLETED, false),
+        )
+        assertEquals(
+            OfflineExportCompletionDecision.WAIT_FOR_DOWNLOAD,
+            offlineExportCompletionDecision(Download.STATE_DOWNLOADING, true),
+        )
+    }
+
+    @Test
     fun exportCannotBeFinalizedWhileOnlyAPartialDownloadExists() {
         assertFalse(canFinalizeOfflineExport(Download.STATE_DOWNLOADING))
         assertFalse(canFinalizeOfflineExport(Download.STATE_QUEUED))

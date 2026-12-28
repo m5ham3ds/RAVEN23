@@ -517,6 +517,10 @@ jobs:
               },
               'com.m5ham3ds.raven23.downloads.StreamDownloadStorePlayerContractTest': {
                   'currentDownloadSnapshotOverridesPersistedProgressAndKeepsTerminalRows',
+                  'hlsOfflineManifestRequiresEndListAndKnownDuration',
+                  'dashOfflineManifestMustBeStaticAndHaveKnownDuration',
+                  'finiteManifestDurationMustMatchTheRequestedTitleNotAShortClip',
+                  'sourceCompletionFinalizesTheExistingStagedExportInsteadOfStartingOver',
                   'exportCannotBeFinalizedWhileOnlyAPartialDownloadExists',
                   'cacheOnlyReadFactoryDoesNotBlockWhenTheDownloaderOwnsTheNextSpan',
                   'progressiveContainersMapToMedia3ProgressiveMimeTypes',
