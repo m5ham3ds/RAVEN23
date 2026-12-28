@@ -359,6 +359,7 @@ jobs:
             test/subtitle_provider_orchestrator_test.dart
             test/subtitle_provider_tag_test.dart
             test/offline_download_test.dart
+            test/player_completion_detector_test.dart
             test/offline_download_ids_test.dart
             test/playback_stream_cache_test.dart
             test/video_providers/unified/episode_identity_normalizer_test.dart
