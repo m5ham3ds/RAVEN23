@@ -12,6 +12,15 @@ import org.junit.Test
 /** The unified offline BetterPlayer path depends on these completed-cache contracts. */
 class StreamDownloadStorePlayerContractTest {
     @Test
+    fun exportCannotBeFinalizedWhileOnlyAPartialDownloadExists() {
+        assertFalse(canFinalizeOfflineExport(Download.STATE_DOWNLOADING))
+        assertFalse(canFinalizeOfflineExport(Download.STATE_QUEUED))
+        assertFalse(canFinalizeOfflineExport(Download.STATE_STOPPED))
+        assertFalse(canFinalizeOfflineExport(Download.STATE_RESTARTING))
+        assertTrue(canFinalizeOfflineExport(Download.STATE_COMPLETED))
+    }
+
+    @Test
     fun cacheOnlyReadFactoryDoesNotBlockWhenTheDownloaderOwnsTheNextSpan() {
         assertEquals(0, cacheOnlyReadFlags())
     }

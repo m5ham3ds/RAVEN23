@@ -92,6 +92,44 @@ class CacheWaitingDataSourceTest {
     }
 
     @Test
+    fun knownLengthOfOneCachedSpanDoesNotMeanTheWholeResourceHasEnded() {
+        val state = AtomicInteger(Download.STATE_DOWNLOADING)
+        val range = AtomicInteger(0)
+        val factory = RangeFactory(range)
+        val waiting = CacheWaitingDataSource(
+            cacheFactory = factory,
+            downloadState = { state.get() },
+            waitIntervalMs = 5L,
+            maxWaitMs = 1_000L,
+        )
+        val output = StringBuilder()
+        val buffer = ByteArray(8)
+
+        Thread {
+            Thread.sleep(30L)
+            range.set(1)
+            Thread.sleep(70L)
+            range.set(2)
+            Thread.sleep(70L)
+            state.set(Download.STATE_COMPLETED)
+        }.start()
+
+        val spec = DataSpec.Builder()
+            .setUri(Uri.parse("cache-only://movie/known-length-resource"))
+            .build()
+        assertEquals(C.LENGTH_UNSET.toLong(), waiting.open(spec))
+        while (true) {
+            val count = waiting.read(buffer, 0, buffer.size)
+            if (count == C.RESULT_END_OF_INPUT) break
+            if (count > 0) output.append(String(buffer, 0, count))
+        }
+        waiting.close()
+
+        assertEquals("helloworld", output.toString())
+        assertTrue(factory.createdSources.get() >= 3)
+    }
+
+    @Test
     fun anIntentionalDownloadPauseDoesNotConsumeTheCacheWaitDeadline() {
         val state = AtomicInteger(Download.STATE_STOPPED)
         val available = AtomicInteger(0)
@@ -180,7 +218,9 @@ class CacheWaitingDataSourceTest {
                     }
                     position = 0
                     opened = true
-                    return C.LENGTH_UNSET.toLong()
+                    // Simulate CacheDataSource returning a known length for
+                    // just the current cache span, not the whole resource.
+                    return data.size.toLong()
                 }
 
                 override fun read(buffer: ByteArray, offset: Int, length: Int): Int {

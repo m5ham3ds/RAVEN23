@@ -510,10 +510,12 @@ class StreamDownloadsBridge(
     private fun queueAutomaticExport(downloadId: String) {
         if (!automaticExportIds.add(downloadId)) return
         requestVideoExport(downloadId) { exported ->
-            automaticExportIds.remove(downloadId)
             exported.exceptionOrNull()?.let { error ->
                 Log.w(TAG, "Automatic offline preparation failed for $downloadId.", error)
             }
+            // Keep the ID latched for this download lifetime. DownloadManager
+            // emits many progress callbacks; a failed/early-ended export must
+            // not be restarted from byte zero on each callback.
         }
     }
 
@@ -830,6 +832,7 @@ class StreamDownloadsBridge(
     }
 
     override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
+        automaticExportIds.remove(download.request.id)
         discardQueuedVideoExport(download.request.id)
         exporter.deleteExport(download.request.id)
         emitDownloads()

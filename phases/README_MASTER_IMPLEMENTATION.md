@@ -964,3 +964,10 @@ The corrective change restores `applicationId` and Google OAuth metadata to the 
 - [`PARTIAL-PLAYBACK-SEEK-DOWNLOAD-AND-EXPORT-LIFECYCLE-2026-12-28.md`](reports/PARTIAL-PLAYBACK-SEEK-DOWNLOAD-AND-EXPORT-LIFECYCLE-2026-12-28.md) — replaces the partial-playback pipe with seekable random-offset reads bounded by the last complete MP4 fragment, removes nested cache blocking, preserves verified partial export data, and runs export work in a dedicated foreground service with an atomic recovery journal. Adds pause-aware cache wait/watchdog handling and native regression tests.
 
 **Verification boundary:** source changes require a fresh GitHub Actions run. No CI result, APK artifact, or physical-device acceptance is claimed before the run completes. A force-stop can still destroy the in-memory Transformer; on restart, the service reconstructs work from the durable Media3 cache while retaining the last verified partial file.
+
+
+## 28 December 2026 — Partial export early-EOF and repeated-start repair
+
+- [`PARTIAL-PLAYBACK-EARLY-EOF-AND-EXPORT-RETRY-GUARD-2026-12-28.md`](reports/PARTIAL-PLAYBACK-EARLY-EOF-AND-EXPORT-RETRY-GUARD-2026-12-28.md) — fixes cache-span length being mistaken for whole-resource EOF, keeps export open across cache gaps, gates finalization on actual Media3 download completion plus full MP4 validation, prevents repeated automatic export from each progress callback, requires a verified completion marker before READY, and removes the duplicate recovery MP4 copy.
+
+**Verification boundary:** a fresh CI run must compile the Android source and execute the new cache-span/finalization tests. Physical-device verification of uninterrupted 1%-to-100% download/export remains required; no device success is claimed yet.

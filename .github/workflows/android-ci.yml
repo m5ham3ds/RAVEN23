@@ -515,6 +515,7 @@ jobs:
                   'unsupportedVersionsAndNonFiniteValuesRemainRejected',
               },
               'com.m5ham3ds.raven23.downloads.StreamDownloadStorePlayerContractTest': {
+                  'exportCannotBeFinalizedWhileOnlyAPartialDownloadExists',
                   'cacheOnlyReadFactoryDoesNotBlockWhenTheDownloaderOwnsTheNextSpan',
                   'progressiveContainersMapToMedia3ProgressiveMimeTypes',
                   'refreshedLinksRespectDeclaredContainerForOpaqueSignedUrls',
@@ -552,6 +553,7 @@ jobs:
                   'reopensAtTheFirstUnreadByteWhenTheNextCacheRangeArrives',
                   'doesNotWaitWhenTheDownloadHasFailed',
                   'anIntentionalDownloadPauseDoesNotConsumeTheCacheWaitDeadline',
+                  'knownLengthOfOneCachedSpanDoesNotMeanTheWholeResourceHasEnded',
               },
               'com.m5ham3ds.raven23.downloads.GrowingExportFileCallbackTest': {
                   'supportsRandomReadsAtOffsetsOtherThanZero',

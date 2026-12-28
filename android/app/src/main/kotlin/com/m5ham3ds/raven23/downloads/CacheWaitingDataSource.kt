@@ -60,11 +60,12 @@ internal class CacheWaitingDataSource(
         startedAtNanos = System.nanoTime()
         lastOpenError = null
 
-        val sourceLength = openAtCurrentPosition()
-        if (sourceLength != C.LENGTH_UNSET.toLong()) {
-            resolvedEndPosition = currentPosition + sourceLength
-        }
-        return sourceLength
+        openAtCurrentPosition()
+        // CacheDataSource may report only the currently cached span length.
+        // The caller's DataSpec length is the only authoritative resource end.
+        // Returning an open-ended request here lets read() wait at every cache
+        // gap until the downloader fills it instead of declaring early EOF.
+        return dataSpec.length
     }
 
     @Throws(IOException::class)
@@ -92,6 +93,9 @@ internal class CacheWaitingDataSource(
                 val bytesRead = source.read(buffer, offset, length)
                 if (bytesRead > 0) {
                     currentPosition += bytesRead
+                    // The wait deadline measures an idle cache gap, not the
+                    // total length of a long download/export session.
+                    startedAtNanos = System.nanoTime()
                     return bytesRead
                 }
                 if (bytesRead != C.RESULT_END_OF_INPUT) return bytesRead
@@ -162,11 +166,9 @@ internal class CacheWaitingDataSource(
                 }
                 currentDataSource = source
                 lastOpenError = null
-                if (length != C.LENGTH_UNSET.toLong()) {
-                    resolvedEndPosition = currentPosition + length
-                } else if (requestedEndPosition != null) {
-                    resolvedEndPosition = requestedEndPosition
-                }
+                // Do not turn this source-open length into the resource
+                // end. For cache-only reads it can be just one available span.
+                // resolvedEndPosition is set solely from the caller DataSpec.
                 return length
             } catch (error: IOException) {
                 runCatching { source.close() }
