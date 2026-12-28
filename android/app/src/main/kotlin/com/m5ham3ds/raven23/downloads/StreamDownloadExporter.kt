@@ -30,6 +30,23 @@ import java.util.concurrent.Executors
 
 internal const val OFFLINE_EXPORT_TIMEOUT_MS = 30L * 60L * 1000L
 
+internal enum class OfflineExportCompletionDecision {
+    WAIT_FOR_DOWNLOAD,
+    FINALIZE_STAGED_EXPORT,
+    FAIL_WITHOUT_STAGED_EXPORT,
+}
+
+internal fun offlineExportCompletionDecision(
+    downloadState: Int,
+    hasStagedExport: Boolean,
+): OfflineExportCompletionDecision = when {
+    downloadState != Download.STATE_COMPLETED ->
+        OfflineExportCompletionDecision.WAIT_FOR_DOWNLOAD
+    hasStagedExport -> OfflineExportCompletionDecision.FINALIZE_STAGED_EXPORT
+    else -> OfflineExportCompletionDecision.FAIL_WITHOUT_STAGED_EXPORT
+}
+
+
 internal fun isOfflineExportTimedOut(
     startedAtMs: Long,
     nowMs: Long,
@@ -115,27 +132,31 @@ class StreamDownloadExporter(
 
     fun export(downloadId: String, callback: (Result<File>) -> Unit) {
         val download = store.getDownload(downloadId)
-        if (download == null || !canPrepareOfflineVideo(download.state, download.bytesDownloaded)) {
+        if (download == null) {
             failBeforeStart(
                 downloadId,
-                IllegalStateException("The download has not received enough data to prepare offline playback."),
+                IllegalStateException("The download was not found."),
                 callback,
             )
             return
         }
 
-        val output = outputFile(download)
-        val marker = validationMarker(output)
-        val hasCurrentMarker = runCatching {
-            marker.isFile && marker.readText().trim() == EXPORT_VALIDATION_VERSION
-        }.getOrDefault(false)
-        if (output.isFile && hasCurrentMarker && isValidExport(download, output)) {
-            queuedExportIds.remove(downloadId)
-            failedExports.remove(downloadId)
-            readyExportIds.add(downloadId)
-            legacyRecoveryTemporaryFile(output).delete()
-            exportJournal.clear(downloadId)
-            callback(Result.success(output))
+        // A validated export is a durable cache hit. Opening the player again
+        // must never schedule another Transformer run.
+        existingExport(downloadId)?.let { ready ->
+            callback(Result.success(ready))
+            return
+        }
+        terminalFailureMessage(downloadId)?.let { message ->
+            callback(Result.failure(StreamDownloadExportException("EXPORT_INCOMPLETE", message, null)))
+            return
+        }
+        if (!canPrepareOfflineVideo(download.state, download.bytesDownloaded)) {
+            failBeforeStart(
+                downloadId,
+                IllegalStateException("The download has not received enough data to prepare offline playback."),
+                callback,
+            )
             return
         }
 
@@ -167,14 +188,34 @@ class StreamDownloadExporter(
             return
         }
 
+        val output = outputFile(download)
         val temporary = temporaryFile(output)
-        output.delete()
-        marker.delete()
-        // Keep exactly one growing MP4 export. The Media3 download cache is
-        // durable across process death, so an abandoned partial muxer file can
-        // be rebuilt without copying it into a second full-size recovery file.
-        temporary.delete()
-        legacyRecoveryTemporaryFile(output).delete()
+        val recovery = legacyRecoveryTemporaryFile(output)
+        val journalledJob = exportJournal.current() == downloadId
+        val stagedBeforeStart = bestStagedExport(output)
+
+        // After a process restart the Transformer itself cannot be serialized.
+        // Preserve the last verified prefix by renaming it, while rebuilding
+        // from the durable download cache. This avoids deleting the only
+        // playable bytes and never creates a second full-size MP4 copy.
+        if (journalledJob && stagedBeforeStart != null) {
+            if (stagedBeforeStart == temporary) {
+                recovery.delete()
+                if (!temporary.renameTo(recovery)) {
+                    failBeforeStart(
+                        downloadId,
+                        IOException("Could not preserve the last playable offline video prefix."),
+                        callback,
+                    )
+                    return
+                }
+            } else {
+                temporary.delete()
+            }
+        } else {
+            temporary.delete()
+            recovery.delete()
+        }
 
         try {
             exportJournal.save(downloadId)
@@ -195,6 +236,14 @@ class StreamDownloadExporter(
             }
         exportStartedAtMs = SystemClock.elapsedRealtime()
         if (!exportTimeoutSuspended) scheduleExportTimeout(downloadId, temporary)
+
+        // A completed download recovered with a staged MP4 gets finalized from
+        // those exact bytes. If those bytes are short, fail closed and retain
+        // the partial file; never restart the full export silently.
+        if (download.state == Download.STATE_COMPLETED && stagedBeforeStart != null) {
+            finalizeExport(download, stagedBeforeStart, output)
+            return
+        }
 
         val canCopyProgressiveMp4 = canCopyProgressiveMp4FromCache(
             state = download.state,
@@ -232,18 +281,28 @@ class StreamDownloadExporter(
                 Download.STATE_COMPLETED -> {
                     awaitingDownloadCompletion = false
                     exportTimeoutSuspended = false
-                    val output = outputFile(download)
-                    val temporary = temporaryFile(output)
-                    // This is only a safety restart after an unexpected early
-                    // Transformer EOF. Reuse one staging file; do not duplicate
-                    // the partial export into a second recovery file.
-                    temporary.delete()
-                    exportStartedAtMs = SystemClock.elapsedRealtime()
-                    scheduleExportTimeout(download.request.id, temporary)
-                    // This is a safety recovery for an unexpected early EOF.
-                    // Under normal operation the cache reader stays alive
-                    // through all cache gaps and this restart is never needed.
-                    startTransformer(download, temporary, output, inAppMuxer = false)
+                    val output = outputFile(download.request.id)
+                    val staged = bestStagedExport(output)
+                    when (offlineExportCompletionDecision(download.state, staged != null)) {
+                        OfflineExportCompletionDecision.FINALIZE_STAGED_EXPORT -> {
+                            // The same incremental export already contains the
+                            // downloaded media. Validate and publish it; never
+                            // delete it and run a second export from byte zero.
+                            finalizeExport(download, checkNotNull(staged), output)
+                        }
+                        OfflineExportCompletionDecision.FAIL_WITHOUT_STAGED_EXPORT -> {
+                            finish(
+                                Result.failure(
+                                    StreamDownloadExportException(
+                                        "EXPORT_INCOMPLETE",
+                                        "The source download completed without a complete staged MP4. The original download cache was preserved; retry the export after checking the source.",
+                                        null,
+                                    ),
+                                ),
+                            )
+                        }
+                        OfflineExportCompletionDecision.WAIT_FOR_DOWNLOAD -> Unit
+                    }
                 }
                 Download.STATE_FAILED -> {
                     awaitingDownloadCompletion = false
@@ -385,7 +444,8 @@ class StreamDownloadExporter(
         }
         val validationError = validateExport(latestDownload, temporary)
         if (validationError != null) {
-            temporary.delete()
+            // Keep the last staged bytes for diagnosis and preview. Never
+            // destroy the only export while reporting an incomplete source.
             finish(Result.failure(validationError))
             return
         }
@@ -459,6 +519,7 @@ class StreamDownloadExporter(
     fun deleteExport(downloadId: String) {
         if (activeExportId == downloadId) awaitingDownloadCompletion = false
         exportJournal.clear(downloadId)
+        clearTerminalFailure(downloadId)
         queuedExportIds.remove(downloadId)
         readyExportIds.remove(downloadId)
         failedExports.remove(downloadId)
@@ -482,6 +543,12 @@ class StreamDownloadExporter(
 
     /** Returns the remuxer's real progress when the current export exposes it. */
     fun progress(downloadId: String): Map<String, Any?> {
+        existingExport(downloadId)?.let {
+            return mapOf("state" to "ready", "progress" to 100)
+        }
+        terminalFailureMessage(downloadId)?.let { message ->
+            return mapOf("state" to "failed", "progress" to null, "error" to message)
+        }
         if (activeExportId != downloadId) {
             if (downloadId in queuedExportIds) {
                 return mapOf("state" to "queued", "progress" to null)
@@ -532,10 +599,20 @@ class StreamDownloadExporter(
             if (result.isSuccess) {
                 readyExportIds.add(completedId)
                 failedExports.remove(completedId)
+                clearTerminalFailure(completedId)
             } else {
                 readyExportIds.remove(completedId)
-                failedExports[completedId] = result.exceptionOrNull()?.message
-                    ?: "Could not prepare this video."
+                val error = result.exceptionOrNull()
+                val message = error?.message ?: "Could not prepare this video."
+                failedExports[completedId] = message
+                if (error is StreamDownloadExportException && error.code == "EXPORT_INCOMPLETE") {
+                    runCatching {
+                        exportDirectory.mkdirs()
+                        failureFile(completedId).writeText(message)
+                    }.onFailure { writeError ->
+                        Log.w(TAG, "Could not persist offline export validation failure.", writeError)
+                    }
+                }
             }
         }
         val completedCallbacks = callbacks.toList()
@@ -600,16 +677,48 @@ class StreamDownloadExporter(
     private fun legacyRecoveryTemporaryFile(output: File): File =
         File(output.parentFile, output.name.removeSuffix(".mp4") + ".recovery.part.mp4")
 
+    private fun failureFile(downloadId: String): File {
+        val safeId = downloadId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(96)
+        return File(exportDirectory, "$safeId.export-failure")
+    }
+
+    fun terminalFailureMessage(downloadId: String): String? = runCatching {
+        failureFile(downloadId).takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+    fun clearTerminalFailure(downloadId: String) {
+        failedExports.remove(downloadId)
+        failureFile(downloadId).delete()
+    }
+
+    fun resetAfterExplicitRetry(downloadId: String) {
+        clearTerminalFailure(downloadId)
+        val download = store.getDownload(downloadId) ?: return
+        if (existingExport(downloadId) != null) return
+        val output = outputFile(download)
+        temporaryFile(output).delete()
+        legacyRecoveryTemporaryFile(output).delete()
+        validationMarker(output).delete()
+        queuedExportIds.remove(downloadId)
+        readyExportIds.remove(downloadId)
+    }
+
+    private fun bestStagedExport(output: File): File? =
+        listOf(temporaryFile(output), legacyRecoveryTemporaryFile(output))
+            .filter { it.isFile && playableFragmentedMp4PrefixLength(it) != null }
+            .maxByOrNull { file -> playableFragmentedMp4PrefixLength(file) ?: 0L }
+
     private fun validationMarker(output: File): File =
         File(output.parentFile, output.name + ".validated")
 
     private fun validateExport(download: Download, file: File): Exception? {
         if (isValidExport(download, file)) return null
-        val expectedMs = StreamDownloadStore.requestMetadata(download.request)
-            .optLong("expectedDurationMs", 0L)
+        val metadata = StreamDownloadStore.requestMetadata(download.request)
+        val expectedMs = metadata.optLong("manifestDurationMs", 0L)
+            .takeIf { it > 0L }
+            ?: metadata.optLong("expectedDurationMs", 0L)
         val message = if (expectedMs > 0L) {
-            "The offline video is incomplete. Expected about ${expectedMs / 60000L} minutes; " +
-                "the exported file is shorter or unreadable. Retry the download before playing it."
+            "The offline video is incomplete. The exported media is shorter than the finite source duration of about ${expectedMs / 60000L} minutes. The original download cache has been preserved."
         } else {
             "This saved download has no trusted source duration, so RAVEN23 cannot verify that it is complete. " +
                 "Refresh the title details and download it again before offline playback."
@@ -645,10 +754,12 @@ class StreamDownloadExporter(
             ) {
                 false
             } else {
-                val expectedMs = StreamDownloadStore.requestMetadata(download.request)
-                    .optLong("expectedDurationMs", 0L)
-                if (expectedMs > 0L) {
-                    isOfflineExportDurationComplete(durationMs, expectedMs)
+                val metadata = StreamDownloadStore.requestMetadata(download.request)
+                val sourceDurationMs = metadata.optLong("manifestDurationMs", 0L)
+                    .takeIf { it > 0L }
+                    ?: metadata.optLong("expectedDurationMs", 0L)
+                if (sourceDurationMs > 0L) {
+                    isOfflineExportDurationComplete(durationMs, sourceDurationMs)
                 } else {
                     canCopyProgressiveMp4FromCache(
                         state = download.state,
@@ -691,38 +802,44 @@ class StreamDownloadExporter(
     /** The .part file is exposed only while a validated fMP4 fragment exists. */
     fun playablePartialExport(downloadId: String): File? {
         val download = store.getDownload(downloadId) ?: return null
-        if (!canPrepareOfflineVideo(download.state, download.bytesDownloaded)) return null
-        val output = outputFile(download)
-        return temporaryFile(output)
-            .takeIf { playableFragmentedMp4PrefixLength(it) != null }
+        if (download.state == Download.STATE_COMPLETED ||
+            download.state == Download.STATE_FAILED ||
+            terminalFailureMessage(downloadId) != null ||
+            !canPrepareOfflineVideo(download.state, download.bytesDownloaded)
+        ) return null
+        return bestStagedExport(outputFile(download))
     }
 
-    /** Prefer the completed MP4; otherwise expose the newest verified growing prefix. */
+    /** Prefer the completed MP4; otherwise expose the longest verified live prefix. */
     fun streamingExportFile(downloadId: String): File? {
         existingExport(downloadId)?.let { return it }
         val download = store.getDownload(downloadId) ?: return null
-        val output = outputFile(download)
-        return temporaryFile(output).takeIf {
-            playableFragmentedMp4PrefixLength(it) != null
-        }
+        if (download.state == Download.STATE_COMPLETED ||
+            download.state == Download.STATE_FAILED ||
+            terminalFailureMessage(downloadId) != null
+        ) return null
+        return bestStagedExport(outputFile(download))
     }
 
     fun existingExport(downloadId: String): File? {
         val download = store.getDownload(downloadId) ?: return null
         if (download.state != Download.STATE_COMPLETED) return null
         val output = outputFile(download)
+        if (!output.isFile || !isValidExport(download, output)) return null
         val marker = validationMarker(output)
         val validMarker = runCatching {
             marker.isFile && marker.readText().trim() == EXPORT_VALIDATION_VERSION
         }.getOrDefault(false)
-        val valid = output.takeIf { validMarker && isValidExport(download, it) }
-        if (valid != null) {
-            queuedExportIds.remove(downloadId)
-            readyExportIds.add(downloadId)
-            failedExports.remove(downloadId)
-            legacyRecoveryTemporaryFile(output).delete()
+        if (!validMarker) {
+            runCatching { marker.writeText(EXPORT_VALIDATION_VERSION) }
+            if (!marker.isFile || marker.readText().trim() != EXPORT_VALIDATION_VERSION) return null
         }
-        return valid
+        queuedExportIds.remove(downloadId)
+        readyExportIds.add(downloadId)
+        failedExports.remove(downloadId)
+        clearTerminalFailure(downloadId)
+        legacyRecoveryTemporaryFile(output).delete()
+        return output
     }
 
     companion object {
