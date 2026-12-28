@@ -241,6 +241,28 @@ class StreamDownloadStore private constructor(context: Context) {
                             }
                         }
                     }
+                    if (normalizedFormat == "hls" || normalizedFormat == "dash") {
+                        val manifestDurationMs = checkNotNull(
+                            offlineManifestDurationMs(helper.manifest),
+                        ) {
+                            if (normalizedFormat == "hls") {
+                                "The HLS playlist is not a finite VOD playlist. RAVEN23 requires an ENDLIST and a known duration; a live or partial playlist cannot be marked as a completed download."
+                            } else {
+                                "The DASH manifest is dynamic or has no finite duration. RAVEN23 cannot safely mark it as a complete offline download."
+                            }
+                        }
+                        val expectedDurationMs = metadata.optLong("expectedDurationMs", 0L)
+                        check(
+                            expectedDurationMs <= 0L ||
+                                isOfflineManifestDurationCompatible(
+                                    manifestDurationMs,
+                                    expectedDurationMs,
+                                ),
+                        ) {
+                            "The selected source duration does not match the requested movie or episode. The download was not queued, preventing a short clip from being marked as the full title."
+                        }
+                        metadata.put("manifestDurationMs", manifestDurationMs)
+                    }
                     if (metadata.optJSONObject("source") != null) {
                         check(tracksInfoAvailable) { "The original download tracks are unavailable." }
                         val expected = metadata.optJSONArray("selectedTracks")
@@ -556,6 +578,7 @@ class StreamDownloadStore private constructor(context: Context) {
             "offlineSubtitlePath" to metadata.optString("offlineSubtitlePath").ifBlank { null },
             "offlineSubtitleName" to metadata.optString("offlineSubtitleName").ifBlank { null },
             "expectedDurationMs" to metadata.optLong("expectedDurationMs").takeIf { it > 0L },
+            "manifestDurationMs" to metadata.optLong("manifestDurationMs").takeIf { it > 0L },
             "estimatedDownloadBytes" to metadata.optLong("estimatedDownloadBytes").takeIf { it > 0L },
             "streamIdentity" to metadata.optJSONObject("streamIdentity")?.let { identity ->
                 buildMap<String, Any?> {
