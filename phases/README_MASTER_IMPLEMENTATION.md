@@ -971,3 +971,10 @@ The corrective change restores `applicationId` and Google OAuth metadata to the 
 - [`PARTIAL-PLAYBACK-EARLY-EOF-AND-EXPORT-RETRY-GUARD-2026-12-28.md`](reports/PARTIAL-PLAYBACK-EARLY-EOF-AND-EXPORT-RETRY-GUARD-2026-12-28.md) — fixes cache-span length being mistaken for whole-resource EOF, keeps export open across cache gaps, gates finalization on actual Media3 download completion plus full MP4 validation, prevents repeated automatic export from each progress callback, requires a verified completion marker before READY, and removes the duplicate recovery MP4 copy.
 
 **Verification boundary:** a fresh CI run must compile the Android source and execute the new cache-span/finalization tests. Physical-device verification of uninterrupted 1%-to-100% download/export remains required; no device success is claimed yet.
+
+
+## 28 December 2026 — Live download progress and partial-playback completion gate
+
+- [`LIVE-DOWNLOAD-PROGRESS-AND-PARTIAL-PLAYBACK-STATE-2026-12-28.md`](reports/LIVE-DOWNLOAD-PROGRESS-AND-PARTIAL-PLAYBACK-STATE-2026-12-28.md) — replaces SQLite-only progress polling with a shared Media3 `DownloadManager.currentDownloads` snapshot on its application looper, makes cache-wait state checks consume that same live snapshot, and blocks false offline playback completion while the source download is still partial.
+
+**Verification boundary:** final-head Android/Flutter CI and physical-device verification are required. The change does not claim that seeking across not-yet-exported fragments is device-verified.
