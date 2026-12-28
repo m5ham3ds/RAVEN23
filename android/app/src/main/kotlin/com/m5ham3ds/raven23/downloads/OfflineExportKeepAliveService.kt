@@ -76,6 +76,7 @@ class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
         }
         store = StreamDownloadStore.get(applicationContext)
         exporter = StreamDownloadExporter.shared(applicationContext, store)
+        store.refreshCurrentDownloadsSnapshot()
         store.downloadManager.addListener(this)
     }
 
@@ -99,11 +100,15 @@ class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
         download: Download,
         finalException: Exception?,
     ) {
+        // Keep the shared cache reader state fresh even when the Flutter
+        // Activity and its EventChannel have already been destroyed.
+        store.updateCurrentDownloadSnapshot(download)
         exporter.onDownloadStateChanged(download)
     }
 
     override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
         // The player/Flutter activity may no longer be alive to receive this event.
+        store.removeCurrentDownloadSnapshot(download.request.id)
         exporter.deleteExport(download.request.id)
     }
 

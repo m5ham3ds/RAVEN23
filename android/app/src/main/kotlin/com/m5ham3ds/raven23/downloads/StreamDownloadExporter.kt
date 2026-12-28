@@ -440,7 +440,9 @@ class StreamDownloadExporter(
                 .build()
                 .also { it.start(download.request.toMediaItem(), temporary.absolutePath) }
         } catch (error: Exception) {
-            temporary.delete()
+            if (playableFragmentedMp4PrefixLength(temporary) == null) {
+                temporary.delete()
+            }
             if (activeExportId == downloadId) {
                 finish(Result.failure(describeFailure(download, error)))
             }
@@ -461,13 +463,11 @@ class StreamDownloadExporter(
             return
         }
         if (output.exists() && !output.delete()) {
-            temporary.delete()
-            finish(Result.failure(IOException("Could not replace the previous offline video.")))
+            finish(Result.failure(IOException("Could not replace the previous offline video. The staged media was preserved.")))
             return
         }
         if (!temporary.renameTo(output)) {
-            temporary.delete()
-            finish(Result.failure(IOException("Could not finalize the offline video file.")))
+            finish(Result.failure(IOException("Could not finalize the offline video file. The staged media was preserved.")))
             return
         }
         // Do not report READY unless the validation marker is durably present.
