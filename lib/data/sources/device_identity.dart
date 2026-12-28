@@ -16,12 +16,16 @@ class DeviceIdentity {
     this.preferences, {
     Future<String?> Function()? deviceName,
     Future<String?> Function()? deviceFingerprint,
+    bool? supportsStableDeviceIdentity,
   })  : _deviceName = deviceName ?? _platformDeviceName,
-        _deviceFingerprint = deviceFingerprint ?? _platformDeviceFingerprint;
+        _deviceFingerprint = deviceFingerprint ?? _platformDeviceFingerprint,
+        _supportsStableDeviceIdentity =
+            supportsStableDeviceIdentity ?? Platform.isAndroid;
 
   final KvStore preferences;
   final Future<String?> Function() _deviceName;
   final Future<String?> Function() _deviceFingerprint;
+  final bool _supportsStableDeviceIdentity;
 
   static const _idKey = 'session.device_id';
   static const MethodChannel _identityChannel =
@@ -39,7 +43,7 @@ class DeviceIdentity {
     } catch (_) {/* The list then shows the platform alone. */}
 
     String? fingerprint;
-    if (Platform.isAndroid) {
+    if (_supportsStableDeviceIdentity) {
       try {
         fingerprint = (await _deviceFingerprint())?.trim().toLowerCase();
         if (fingerprint != null &&

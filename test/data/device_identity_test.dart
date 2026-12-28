@@ -17,6 +17,7 @@ void main() {
       harness.preferences,
       deviceName: () async => 'RAVEN23 test device',
       deviceFingerprint: () async => 'a' * 64,
+      supportsStableDeviceIdentity: true,
     );
   });
 
@@ -26,6 +27,7 @@ void main() {
     final invalid = DeviceIdentity(
       harness.preferences,
       deviceFingerprint: () async => 'not-a-hash',
+      supportsStableDeviceIdentity: true,
     );
     final fields = await invalid.fields();
     expect(fields['device_id'], isA<String>());
