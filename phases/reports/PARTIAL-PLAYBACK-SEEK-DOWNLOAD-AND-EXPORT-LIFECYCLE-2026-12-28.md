@@ -23,7 +23,7 @@ Baseline: `c624d7d5424c807c1487db21363aacdc2d6f0f64`
 
 The correction replaces the pipe with a seekable proxy descriptor that reads the actual requested byte offset and exposes only the complete fragmented-MP4 prefix. A partial read waits for the next verified fragment while the exporter is active. The last verified prefix is preserved in a separate recovery file before a new preparation generation replaces the staging file.
 
-The export job is journaled atomically and kept alive in a dedicated foreground service with `START_STICKY` and `stopWithTask=false`. The Media3 download remains owned by the existing DownloadService, which is also explicitly independent of the Activity task. Download pause state suspends the export watchdog and cache wait deadline; resuming restarts them. Missing cache ranges remain cache-only and do not fall through to the network.
+When finalization succeeds, open proxy readers switch to the validated completed MP4 before the recovery prefix is removed, so a player already in partial playback can continue through the end. The export job is journaled atomically and kept alive in a dedicated foreground service with `START_STICKY` and `stopWithTask=false`. The Media3 download remains owned by the existing DownloadService, which is also explicitly independent of the Activity task. Download pause state suspends the export watchdog and cache wait deadline; resuming restarts them. Missing cache ranges remain cache-only and do not fall through to the network.
 
 ## Recovery boundary
 

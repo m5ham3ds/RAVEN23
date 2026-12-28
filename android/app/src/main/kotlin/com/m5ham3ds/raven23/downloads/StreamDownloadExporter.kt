@@ -339,6 +339,7 @@ class StreamDownloadExporter(
         }
         // The marker distinguishes exports validated by this version.
         runCatching { validationMarker(output).writeText(EXPORT_VALIDATION_VERSION) }
+        recoveryTemporaryFile(output).delete()
         finish(Result.success(output))
     }
 
@@ -638,14 +639,14 @@ class StreamDownloadExporter(
             .maxByOrNull { playableFragmentedMp4PrefixLength(it) ?: 0L }
     }
 
-    /** The newest verified growing prefix, or the validated final file. */
+    /** Prefer the completed MP4; otherwise expose the newest verified growing prefix. */
     fun streamingExportFile(downloadId: String): File? {
+        existingExport(downloadId)?.let { return it }
         val download = store.getDownload(downloadId) ?: return null
         val output = outputFile(download)
-        val partial = listOf(temporaryFile(output), recoveryTemporaryFile(output))
+        return listOf(temporaryFile(output), recoveryTemporaryFile(output))
             .filter { playableFragmentedMp4PrefixLength(it) != null }
             .maxByOrNull { playableFragmentedMp4PrefixLength(it) ?: 0L }
-        return partial ?: existingExport(downloadId)
     }
 
     fun existingExport(downloadId: String): File? {
