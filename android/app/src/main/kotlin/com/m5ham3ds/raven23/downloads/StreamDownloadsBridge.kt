@@ -407,6 +407,15 @@ class StreamDownloadsBridge(
             return
         }
 
+        exporter.existingExport(id)?.let { ready ->
+            result.success(ready.absolutePath)
+            return
+        }
+        exporter.terminalFailureMessage(id)?.let { message ->
+            result.error("EXPORT_FAILED", message, null)
+            return
+        }
+
         requestVideoExport(id) { outcome ->
             outcome.exceptionOrNull()?.let { error ->
                 Log.w(TAG, "Offline playback preparation failed for $id.", error)
@@ -426,16 +435,24 @@ class StreamDownloadsBridge(
                     return
                 }
 
-                // The partial export is exposed only after its fMP4 init,
-                // audio/video tracks and first complete media fragment validate.
-                if (exporter.playablePartialExport(id) != null) {
-                    result.success(uri.toString())
-                    return
-                }
-
                 val complete = exporter.existingExport(id)
                 if (complete != null) {
                     result.success(complete.absolutePath)
+                    return
+                }
+
+                exporter.terminalFailureMessage(id)?.let { message ->
+                    result.error("EXPORT_FAILED", message, null)
+                    return
+                }
+
+                // A growing MP4 is a preview only while the original source is
+                // still downloading. Once DownloadManager says COMPLETED, only
+                // the fully validated final MP4 may be opened.
+                if (current.state != Download.STATE_COMPLETED &&
+                    exporter.playablePartialExport(id) != null
+                ) {
+                    result.success(uri.toString())
                     return
                 }
 
@@ -512,6 +529,8 @@ class StreamDownloadsBridge(
 
     private fun queueAutomaticExport(downloadId: String) {
         if (!automaticExportIds.add(downloadId)) return
+        if (exporter.terminalFailureMessage(downloadId) != null) return
+        if (exporter.existingExport(downloadId) != null) return
         requestVideoExport(downloadId) { exported ->
             exported.exceptionOrNull()?.let { error ->
                 Log.w(TAG, "Automatic offline preparation failed for $downloadId.", error)
@@ -705,6 +724,7 @@ class StreamDownloadsBridge(
             result.error("INVALID_ID", "A download id is required.", null)
             return
         }
+        exporter.resetAfterExplicitRetry(id)
         val download = store.getDownload(id)
         val request = store.originalRequest(id)
         if (download == null || request == null) {
@@ -780,7 +800,18 @@ class StreamDownloadsBridge(
         }.ifEmpty { null }
 
     private fun downloadMaps(): List<Map<String, Any?>> =
-        store.getDownloads().map(store::downloadToMap)
+        store.getDownloads().map { download ->
+            val item = store.downloadToMap(download).toMutableMap()
+            if (download.state == Download.STATE_COMPLETED) {
+                exporter.terminalFailureMessage(download.request.id)?.let { message ->
+                    // Keep the completed source bytes/cache, but do not label
+                    // an unverified or truncated media export as a full title.
+                    item["state"] = "failed"
+                    item["error"] = message
+                }
+            }
+            item
+        }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         eventSink = events
