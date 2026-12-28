@@ -2,6 +2,38 @@ import 'package:raven23/screens/common/player/player_completion_detector.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('offline playback completion gate', () {
+    test('does not complete an offline player while its download is partial', () {
+      expect(
+        shouldAcceptPlaybackCompletion(
+          isOfflinePlayback: true,
+          offlineDownloadCompleted: false,
+        ),
+        isFalse,
+      );
+    });
+
+    test('allows completion after the offline download is completed', () {
+      expect(
+        shouldAcceptPlaybackCompletion(
+          isOfflinePlayback: true,
+          offlineDownloadCompleted: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('does not change completion behavior for online streams', () {
+      expect(
+        shouldAcceptPlaybackCompletion(
+          isOfflinePlayback: false,
+          offlineDownloadCompleted: false,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   group('PlayerCompletionDetector', () {
     test('completes when playback reaches the exact end', () {
       final detector = PlayerCompletionDetector();
