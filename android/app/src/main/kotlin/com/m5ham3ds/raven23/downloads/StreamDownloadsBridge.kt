@@ -39,7 +39,10 @@ class StreamDownloadsBridge(
     private val exporter = StreamDownloadExporter.shared(appContext, store)
     private val fileExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val downloadManagerHandler = Handler(store.downloadManager.applicationLooper)
+    @Volatile
     private var eventSink: EventChannel.EventSink? = null
+    @Volatile
     private var polling = false
     private var pendingLegacySave: PendingLegacySave? = null
     private val pendingEnqueues = mutableMapOf<String, Any>()
@@ -785,21 +788,30 @@ class StreamDownloadsBridge(
         emitDownloads()
         if (!polling) {
             polling = true
-            mainHandler.post(progressPoller)
+            downloadManagerHandler.post(progressPoller)
+        } else {
+            downloadManagerHandler.post {
+                store.refreshCurrentDownloadsSnapshot()
+                emitDownloads()
+            }
         }
     }
 
     override fun onCancel(arguments: Any?) {
         eventSink = null
         polling = false
-        mainHandler.removeCallbacks(progressPoller)
+        downloadManagerHandler.removeCallbacks(progressPoller)
     }
 
     private val progressPoller = object : Runnable {
         override fun run() {
             if (!polling) return
+            // DownloadManager.Listener does not emit byte-level progress
+            // callbacks. Sample its live state on its required application
+            // looper, then publish the same snapshot to every Flutter page.
+            store.refreshCurrentDownloadsSnapshot()
             emitDownloads()
-            mainHandler.postDelayed(this, 750L)
+            downloadManagerHandler.postDelayed(this, 750L)
         }
     }
 
@@ -813,6 +825,7 @@ class StreamDownloadsBridge(
     }
 
     override fun onInitialized(downloadManager: DownloadManager) {
+        store.refreshCurrentDownloadsSnapshot()
         queueCompletedDownloads()
         emitDownloads()
     }
@@ -822,6 +835,7 @@ class StreamDownloadsBridge(
         download: Download,
         finalException: Exception?,
     ) {
+        store.updateCurrentDownloadSnapshot(download)
         exporter.onDownloadStateChanged(download)
         if (download.bytesDownloaded > 0L &&
             download.state in setOf(Download.STATE_DOWNLOADING, Download.STATE_COMPLETED)
@@ -832,6 +846,7 @@ class StreamDownloadsBridge(
     }
 
     override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
+        store.removeCurrentDownloadSnapshot(download.request.id)
         automaticExportIds.remove(download.request.id)
         discardQueuedVideoExport(download.request.id)
         exporter.deleteExport(download.request.id)
