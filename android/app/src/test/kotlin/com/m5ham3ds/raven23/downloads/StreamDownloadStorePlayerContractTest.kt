@@ -87,6 +87,18 @@ class StreamDownloadStorePlayerContractTest {
     }
 
     @Test
+    fun retryAfterSourceCompletionDoesNotRequeueTheOriginalDownload() {
+        assertFalse(shouldRequeueSourceForOfflineRetry(Download.STATE_COMPLETED))
+    }
+
+    @Test
+    fun retryBeforeSourceCompletionStillRequeuesTheOriginalDownload() {
+        assertTrue(shouldRequeueSourceForOfflineRetry(Download.STATE_DOWNLOADING))
+        assertTrue(shouldRequeueSourceForOfflineRetry(Download.STATE_FAILED))
+        assertTrue(shouldRequeueSourceForOfflineRetry(Download.STATE_STOPPED))
+    }
+
+    @Test
     fun hlsOfflineManifestRequiresEndListAndKnownDuration() {
         assertEquals(null, hlsOfflineDurationMs(false, 42_000_000L))
         assertEquals(null, hlsOfflineDurationMs(true, 0L))

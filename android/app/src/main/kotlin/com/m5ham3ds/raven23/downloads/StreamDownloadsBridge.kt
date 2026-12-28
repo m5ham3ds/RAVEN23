@@ -28,6 +28,9 @@ import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.Executors
 
+internal fun shouldRequeueSourceForOfflineRetry(downloadState: Int): Boolean =
+    downloadState != Download.STATE_COMPLETED
+
 @UnstableApi
 class StreamDownloadsBridge(
     private val activity: Activity,
@@ -724,15 +727,39 @@ class StreamDownloadsBridge(
             result.error("INVALID_ID", "A download id is required.", null)
             return
         }
-        exporter.resetAfterExplicitRetry(id)
-        automaticExportIds.remove(id)
-        discardQueuedVideoExport(id)
         val download = store.getDownload(id)
         val request = store.originalRequest(id)
         if (download == null || request == null) {
             result.error("DOWNLOAD_ERROR", "Download not found: $id", null)
             return
         }
+
+        // If the original media source is already complete, retry only the
+        // failed MP4 verification/remux from the durable Media3 cache. Never
+        // re-enqueue the original URL and download the full movie again.
+        if (!shouldRequeueSourceForOfflineRetry(download.state)) {
+            exporter.existingExport(id)?.let {
+                result.success(null)
+                emitDownloads()
+                return
+            }
+            exporter.resetAfterExplicitRetry(id)
+            automaticExportIds.remove(id)
+            discardQueuedVideoExport(id)
+            automaticExportIds.add(id)
+            requestVideoExport(id) { retry ->
+                retry.exceptionOrNull()?.let { error ->
+                    Log.w(TAG, "Cached offline export retry failed for $id.", error)
+                }
+                emitDownloads()
+            }
+            result.success(null)
+            return
+        }
+
+        exporter.resetAfterExplicitRetry(id)
+        automaticExportIds.remove(id)
+        discardQueuedVideoExport(id)
         val metadata = StreamDownloadStore.requestMetadata(request)
         val estimate = metadata.optLong("estimatedDownloadBytes").takeIf { it > 0L }
         val available = appContext.filesDir.usableSpace
