@@ -515,6 +515,7 @@ jobs:
                   'unsupportedVersionsAndNonFiniteValuesRemainRejected',
               },
               'com.m5ham3ds.raven23.downloads.StreamDownloadStorePlayerContractTest': {
+                  'currentDownloadSnapshotOverridesPersistedProgressAndKeepsTerminalRows',
                   'exportCannotBeFinalizedWhileOnlyAPartialDownloadExists',
                   'cacheOnlyReadFactoryDoesNotBlockWhenTheDownloaderOwnsTheNextSpan',
                   'progressiveContainersMapToMedia3ProgressiveMimeTypes',
