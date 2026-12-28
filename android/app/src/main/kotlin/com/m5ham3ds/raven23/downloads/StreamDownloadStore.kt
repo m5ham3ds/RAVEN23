@@ -28,6 +28,18 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.DownloaderFactory
 import androidx.media3.exoplayer.offline.ProgressiveDownloader
+
+internal fun mergeCurrentDownloadSnapshots(
+    persistedDownloads: List<Download>,
+    currentDownloads: List<Download>,
+): List<Download> {
+    val merged = linkedMapOf<String, Download>()
+    persistedDownloads.forEach { merged[it.request.id] = it }
+    // DownloadManager snapshots contain live byte-level progress and take
+    // precedence over the last value persisted in DownloadIndex/SQLite.
+    currentDownloads.forEach { merged[it.request.id] = it }
+    return merged.values.toList()
+}
 import androidx.media3.exoplayer.scheduler.Requirements
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,6 +79,8 @@ class StreamDownloadStore private constructor(context: Context) {
     private val databaseProvider = StandaloneDatabaseProvider(appContext)
     private val downloadIndex = DefaultDownloadIndex(databaseProvider)
     private val downloadExecutor: ExecutorService = Executors.newFixedThreadPool(4)
+    @Volatile
+    private var currentDownloadsSnapshot: Map<String, Download> = emptyMap()
     private val subtitleDirectory = File(appContext.filesDir, "offline_subtitles")
 
     private val recovery = DownloadRecoveryState(File(appContext.filesDir, "offline_requests"))
@@ -392,7 +406,36 @@ class StreamDownloadStore private constructor(context: Context) {
 
     fun originalRequest(id: String): DownloadRequest? = downloadIndex.getDownload(id)?.request
 
-    fun getDownload(id: String): Download? = downloadIndex.getDownload(id)?.let(::effectiveDownload)
+    /**
+     * Must be called on DownloadManager.applicationLooper. Media3 progress
+     * samples are intentionally cached here so cache readers and Flutter's
+     * event stream can consume the same fresh snapshot from any thread.
+     */
+    fun refreshCurrentDownloadsSnapshot() {
+        currentDownloadsSnapshot = downloadManager.currentDownloads.associateBy { it.request.id }
+    }
+
+    /** Called by DownloadManager.Listener on its application looper. */
+    fun updateCurrentDownloadSnapshot(download: Download) {
+        val next = currentDownloadsSnapshot.toMutableMap()
+        when (download.state) {
+            Download.STATE_COMPLETED, Download.STATE_FAILED -> next.remove(download.request.id)
+            else -> next[download.request.id] = download
+        }
+        currentDownloadsSnapshot = next
+    }
+
+    fun removeCurrentDownloadSnapshot(downloadId: String) {
+        if (downloadId !in currentDownloadsSnapshot) return
+        currentDownloadsSnapshot = currentDownloadsSnapshot.toMutableMap().apply {
+            remove(downloadId)
+        }
+    }
+
+    fun getDownload(id: String): Download? {
+        val current = currentDownloadsSnapshot[id] ?: downloadIndex.getDownload(id) ?: return null
+        return effectiveDownload(current)
+    }
 
     private fun effectiveDownload(download: Download): Download {
         val resolved = runCatching { recovery.current(download.request) }
@@ -408,11 +451,12 @@ class StreamDownloadStore private constructor(context: Context) {
     }
 
     fun getDownloads(): List<Download> {
-        val result = mutableListOf<Download>()
+        val persisted = mutableListOf<Download>()
         downloadIndex.getDownloads().use { cursor ->
-            while (cursor.moveToNext()) result.add(effectiveDownload(cursor.download))
+            while (cursor.moveToNext()) persisted.add(cursor.download)
         }
-        return result
+        val current = currentDownloadsSnapshot.values.toList()
+        return mergeCurrentDownloadSnapshots(persisted, current).map(::effectiveDownload)
     }
 
     fun readOnlyCacheFactory(request: DownloadRequest): CacheDataSource.Factory = CacheDataSource.Factory()
