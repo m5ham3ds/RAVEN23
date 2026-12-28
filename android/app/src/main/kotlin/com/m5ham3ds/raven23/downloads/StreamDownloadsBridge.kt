@@ -725,6 +725,8 @@ class StreamDownloadsBridge(
             return
         }
         exporter.resetAfterExplicitRetry(id)
+        automaticExportIds.remove(id)
+        discardQueuedVideoExport(id)
         val download = store.getDownload(id)
         val request = store.originalRequest(id)
         if (download == null || request == null) {
