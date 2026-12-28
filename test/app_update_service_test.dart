@@ -31,6 +31,33 @@ void main() {
     );
   });
 
+  test('mandatory threshold is independent from the latest optional release', () {
+    final between = PackageInfo(
+      appName: 'RAVEN23', packageName: 'com.example.raven23',
+      version: '4.4.0', buildNumber: '450',
+    );
+    expect(AppUpdateService.isAvailable(
+      packageInfo: between, remoteVersion: '5.0.0',
+      latestBuildNumber: 500, minimumBuildNumber: 400,
+    ), isTrue);
+    expect(AppUpdateService.isMandatory(
+      packageInfo: between, forcedUpdate: true,
+      latestBuildNumber: 500, minimumBuildNumber: 400,
+    ), isFalse);
+    final below = PackageInfo(
+      appName: 'RAVEN23', packageName: 'com.example.raven23',
+      version: '4.3.9', buildNumber: '399',
+    );
+    expect(AppUpdateService.isMandatory(
+      packageInfo: below, forcedUpdate: true,
+      latestBuildNumber: 500, minimumBuildNumber: 400,
+    ), isTrue);
+    expect(AppUpdateService.isMandatory(
+      packageInfo: below, forcedUpdate: false,
+      latestBuildNumber: 500, minimumBuildNumber: 400,
+    ), isFalse);
+  });
+
   test('semantic version fallback only reports newer releases', () {
     expect(
       AppUpdateService.isAvailable(

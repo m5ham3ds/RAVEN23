@@ -14,6 +14,10 @@
 - Phone and TV update gates use the same mandatory threshold.
 - Maintenance settings from public bootstrap block the complete phone / TV app shell and show the administrator's public message. Bootstrap stays reachable while maintenance is active.
 
+## Tests
+
+Added regressions for sparse bootstrap preservation, Laravel version headers, optional-versus-mandatory build thresholds and maintenance screen transitions.
+
 ## Acceptance boundary
 
 The source change does not deploy the backend, distribute an APK or prove physical-device behavior. Verify it against the deployed API and phone/TV packages before activating the policy for users.

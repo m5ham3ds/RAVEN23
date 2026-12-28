@@ -70,3 +70,8 @@ Guest-to-account ownership transfer and legacy-owner re-key remain explicit one-
 All automated CI gates for PHASE73 and the associated Android build passed. Automatic startup/login paths now schedule the upload-only worker rather than invoking syncAll; guest ownership transfer and legacy-owner re-key remain explicit one-off operations.
 
 Physical-device acceptance is still required. On the Android device, verify that local pending edits upload once when the account first becomes eligible; repeated reopen/background/foreground cycles before 12 hours do not trigger another upload; local edits remain pending until their next due upload; an upload-only request does not download or apply remote data or display a normal sync-complete notification; and the next upload becomes due after 12 hours. CI alone is not a physical-device pass.
+
+
+## Coordinated ADMIN/backend update integration — 28 December 2026
+
+The next cross-repository work is tracked in `phases/PHASE74_BACKEND_RELEASE_BOOTSTRAP_CLIENT_UPDATE_AND_MAINTENANCE.md`. It is scoped to version headers, sparse bootstrap preservation, minimum-build comparison and the maintenance screen; it does not modify playback, subtitles, downloads or account-sync behavior.

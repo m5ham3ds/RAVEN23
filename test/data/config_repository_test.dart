@@ -92,6 +92,45 @@ void main() {
     expect(config.occasionalTheme.activeThemeId, 'custom_campaign');
     expect(restarted.lastValidatedAt, originalTime);
   });
+  test('sparse release bootstrap preserves legacy configuration', () async {
+    await sharedPrefsSingleton.setString(
+        AppDependencies.RAVEN23_LOGO_URL, 'https://legacy.test/logo.png');
+    await sharedPrefsSingleton.setStringList(
+        AppDependencies.RAVEN23_API_INSTANCES, ['https://legacy-scraper.test']);
+    final legacy = AppDependencies();
+    await legacy.setRaven23APIUrl('https://legacy-scraper.test/api');
+    await legacy.setTmdbProxy('https://legacy-proxy.test');
+
+    adapter.enqueueJson({
+      'success': true,
+      'data': {
+        'config_source': 'laravel',
+        'updates': {
+          'forced_update': false,
+          'latest_version': '5.0.0',
+          'latest_build_number': 500,
+          'min_build_number': 400,
+          'app_download_url': 'https://downloads.example.test/raven23.apk',
+          'change_log': 'Security update',
+          'update_deadline_at': '2026-12-29T12:00:00+00:00',
+        },
+        'runtime_settings': {
+          'maintenance_mode': true,
+          'maintenance_message': 'Scheduled maintenance',
+        },
+      },
+    }, headers: {'etag': ['"sparse-v1"']});
+
+    final config = await ConfigRepository(dio, store).refresh();
+    expect(config.updates.latestBuildNumber, 500);
+    expect(config.branding.appLogoUrl, 'https://legacy.test/logo.png');
+    expect(config.network.raven23ApiInstances, ['https://legacy-scraper.test']);
+    expect(config.network.raven23ApiUrlV2, 'https://legacy-scraper.test/api');
+    expect(config.network.tmdbProxy, 'https://legacy-proxy.test');
+    expect(config.runtimeSettings['maintenance_mode'], isTrue);
+    expect(config.runtimeSettings['maintenance_message'], 'Scheduled maintenance');
+  });
+
   test('offline empty cache enables playback downloads and live TV', () async {
     adapter.enqueueError();
     final config = await ConfigRepository(dio, store).refresh();

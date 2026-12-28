@@ -44,7 +44,7 @@ class MaintenanceScreen extends StatelessWidget {
                     'RAVEN23',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: palette.textPrimary,
+                      color: palette.foreground,
                       fontSize: television ? 30 : 24,
                       fontWeight: FontWeight.w800,
                     ),
@@ -54,7 +54,7 @@ class MaintenanceScreen extends StatelessWidget {
                     arabic ? 'التطبيق في وضع الصيانة' : 'RAVEN23 is under maintenance',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: palette.textPrimary,
+                      color: palette.foreground,
                       fontSize: television ? 25 : 20,
                       fontWeight: FontWeight.w700,
                     ),
@@ -65,7 +65,7 @@ class MaintenanceScreen extends StatelessWidget {
                     textAlign: TextAlign.center,
                     textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
                     style: TextStyle(
-                      color: palette.textSecondary,
+                      color: palette.secondaryText,
                       fontSize: television ? 19 : 16,
                       height: 1.55,
                     ),

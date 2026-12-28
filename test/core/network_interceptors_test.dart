@@ -6,6 +6,8 @@ import 'package:raven23/core/config/app_environment.dart';
 import 'package:raven23/core/error/failure.dart';
 import 'package:raven23/core/network/dio_factory.dart';
 import 'package:raven23/core/network/interceptors/logging_interceptor.dart';
+import 'package:raven23/core/network/interceptors/header_interceptor.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/callback_dio.dart';
@@ -97,6 +99,29 @@ void main() {
         options: Options(headers: {'Authorization': 'Bearer bearer-secret'}));
     expect(logs.join(' '), contains('POST example.com/api'));
     expect(logs.join(' '), isNot(contains('secret')));
+  });
+
+  test('Laravel client sends installed app version headers', () async {
+    final adapter = FakeDioAdapter()..enqueueJson({'success': true});
+    final dio = Dio(BaseOptions(
+      baseUrl: 'https://backend.example.test/api/v1/',
+      extra: {'raven23VersionHeaders': true},
+    ));
+    dio.interceptors.add(HeaderInterceptor(
+      packageInfoLoader: () async => PackageInfo(
+        appName: 'RAVEN23',
+        packageName: 'com.m5ham3ds.raven23',
+        version: '5.0.0',
+        buildNumber: '500',
+      ),
+    ));
+    dio.httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    await dio.get<Object>('config/bootstrap');
+    final headers = adapter.requests.single.headers;
+    expect(headers['X-RAVEN23-BUILD'], '500');
+    expect(headers['X-RAVEN23-VERSION'], '5.0.0');
+    expect(headers['X-RAVEN23-PLATFORM'], isNotEmpty);
   });
 
   test(

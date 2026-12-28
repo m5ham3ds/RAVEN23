@@ -3,6 +3,7 @@ import 'package:raven23/mobile/app/mobile_update_gate.dart';
 import 'package:raven23/provider/app_dependency_provider.dart';
 import 'package:raven23/provider/settings_provider.dart';
 import 'package:raven23/screens/common/update_screen.dart';
+import 'package:raven23/screens/common/maintenance_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -48,6 +49,33 @@ void main() {
             (_) async => '/tmp/raven23-mobile-update-tests');
     config = AppDependencyProvider();
     release();
+  });
+
+  testWidgets('maintenance mode replaces the app shell with the server message',
+      (tester) async {
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppDependencyProvider>.value(value: config),
+        ChangeNotifierProvider(create: (_) => SettingsProvider()),
+      ],
+      child: MaterialApp(
+        builder: (_, navigator) => MobileUpdateGate(child: navigator!),
+        home: const Scaffold(body: Text('Home content')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Home content'), findsOneWidget);
+    config.setMaintenanceConfiguration(
+      enabled: true,
+      message: 'Scheduled maintenance window',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Home content'), findsNothing);
+    expect(find.byType(MaintenanceScreen), findsOneWidget);
+    expect(find.text('Scheduled maintenance window'), findsOneWidget);
+    config.setMaintenanceConfiguration(enabled: false, message: '');
+    await tester.pumpAndSettle();
+    expect(find.text('Home content'), findsOneWidget);
   });
 
   testWidgets(
