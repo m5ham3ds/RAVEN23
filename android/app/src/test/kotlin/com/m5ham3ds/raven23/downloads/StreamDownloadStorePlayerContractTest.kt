@@ -1,5 +1,6 @@
 package com.m5ham3ds.raven23.downloads
 
+import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import android.net.Uri
 import androidx.media3.datasource.cache.CacheDataSource
@@ -332,6 +333,12 @@ class StreamDownloadStorePlayerContractTest {
         assertTrue(isOfflineExportTimedOut(1_000L, 31_000L, 30_000L))
         assertFalse(isOfflineExportTimedOut(31_000L, 30_000L, 30_000L))
         assertFalse(isOfflineExportTimedOut(1_000L, 31_000L, 0L))
+    }
+
+    @Test
+    fun cacheOnlyExportDoesNotAbortOnExpectedGapsBetweenDownloadedSpans() {
+        assertEquals(C.TIME_UNSET, offlineExportMaxDelayBetweenMuxerSamplesUs())
+        assertEquals(30L * 60L * 1000L, OFFLINE_EXPORT_TIMEOUT_MS)
     }
 
     @Test

@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.format.Formatter
 import android.util.Log
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
@@ -29,6 +30,14 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 
 internal const val OFFLINE_EXPORT_TIMEOUT_MS = 30L * 60L * 1000L
+
+/**
+ * Cache-only export intentionally waits between downloaded spans. Transformer’s
+ * default muxer-sample timeout treats these expected cache gaps as a dead
+ * pipeline. Keep the explicit application watchdog above, but remove that
+ * shorter per-sample timeout for this offline cache reader.
+ */
+internal fun offlineExportMaxDelayBetweenMuxerSamplesUs(): Long = C.TIME_UNSET
 
 internal enum class OfflineExportRecoveryDecision {
     WAIT_FOR_SOURCE,
@@ -513,6 +522,7 @@ class StreamDownloadExporter(
         }
         try {
             activeTransformer = Transformer.Builder(appContext)
+                .setMaxDelayBetweenMuxerSamplesMs(offlineExportMaxDelayBetweenMuxerSamplesUs())
                 .setAssetLoaderFactory(
                     SquarePixelAspectAssetLoaderFactory(assetLoaderFactory),
                 )
@@ -779,7 +789,8 @@ class StreamDownloadExporter(
             .joinToString(" <- ")
             .take(420)
         val base = if (error is ExportException && error.isMuxingError()) {
-            "MP4 conversion failed. The original downloaded video remains saved and can still be played in RAVEN23."
+            "MP4 conversion failed. The original download remains saved in RAVEN23, but playback needs a validated MP4 export. " +
+                "Use Retry to rebuild it from the saved download; the video does not need to be downloaded again."
         } else {
             "Offline video preparation failed. The original downloaded video remains saved."
         }

@@ -537,6 +537,7 @@ jobs:
                   'unsupportedProgressiveContainerIsRejected',
                   'offlineExportRejectsShortSegmentsButAllowsSmallRuntimeDifferences',
                   'offlineExportWatchdogHasABoundedDeadline',
+                  'cacheOnlyExportDoesNotAbortOnExpectedGapsBetweenDownloadedSpans',
                   'vixSrcRefreshBuildsNewSignedMasterPlaylistUrlFromEmbed',
                   'vixSrcRefreshResolvesRelativeAndProtocolRelativeEmbedUrls',
                   'playerReflectionTargetsStillExist',

@@ -65,6 +65,28 @@ class _OfflinePlayerScreenState extends State<OfflinePlayerScreen> {
     }
   }
 
+  Future<void> _retryPreparation() async {
+    if (!mounted) return;
+    setState(() {
+      _started = true;
+      _preparing = true;
+      _error = null;
+    });
+    try {
+      // Native retry clears the terminal export marker and rebuilds from the
+      // completed Media3 cache. It does not requeue or redownload the source.
+      await context.read<OfflineDownloadProvider>().retry(widget.download.id);
+      if (!mounted) return;
+      await _prepareLocalFile();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _preparing = false;
+        _error = error.toString();
+      });
+    }
+  }
+
   List<OfflineDownload> _seriesDownloads() {
     final all = context.read<OfflineDownloadProvider>().downloads;
     final current = widget.download;
@@ -324,16 +346,9 @@ class _OfflinePlayerScreenState extends State<OfflinePlayerScreen> {
                   ),
                   const SizedBox(height: 18),
                   FilledButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _started = true;
-                        _preparing = true;
-                        _error = null;
-                      });
-                      unawaited(_prepareLocalFile());
-                    },
+                    onPressed: () => unawaited(_retryPreparation()),
                     icon: const Icon(Icons.refresh),
-                    label: const Text('Retry'),
+                    label: const Text('Retry from saved download'),
                   ),
                 ],
               ],
