@@ -327,6 +327,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
   late final String _analyticsSessionId;
   late final WellnessPlaybackTracker _wellnessTracker;
   DateTime? _lastWellnessCheckpointAt;
+  DateTime? _lastOfflineProgressCheckpointAt;
   DateTime? _analyticsPlayingStartedAt;
   DateTime? _analyticsBufferingStartedAt;
   int _analyticsWatchedMs = 0;
@@ -922,35 +923,27 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
           ..._externalSubtitles.appliedSubtitles,
         ];
         final savedSubtitle = widget.offlineDownload!.offlineSubtitlePath?.trim();
-        final savedSubtitleName =
-            widget.offlineDownload!.offlineSubtitleName?.trim().isNotEmpty == true
-                ? widget.offlineDownload!.offlineSubtitleName!.trim()
-                : savedSubtitle?.split(Platform.pathSeparator).last ?? tr('subtitle');
-        final hasSelectedPreferredOfflineSubtitle = offlineSubtitles.any(
-          (source) =>
-              source.selectedByDefault == true &&
-              _subtitleLabelMatchesLanguage(
-                source.name,
-                settings.defaultSubtitleLanguage,
-              ),
+        final savedSubtitleName = offlineSubtitleDisplayName(
+          widget.offlineDownload!.offlineSubtitleName,
+          filePath: savedSubtitle,
         );
+        BetterPlayerSubtitlesSource? savedSubtitleSource;
         if (savedSubtitle?.isNotEmpty == true &&
-            await File(savedSubtitle!).exists() &&
-            !offlineSubtitles.any(
-              (source) => source.urls?.contains(savedSubtitle) == true,
-            )) {
-          offlineSubtitles.add(
-            BetterPlayerSubtitlesSource(
-              type: BetterPlayerSubtitlesSourceType.file,
-              urls: <String>[savedSubtitle],
-              name: savedSubtitleName,
-              selectedByDefault: !hasSelectedPreferredOfflineSubtitle &&
-                  _subtitleLabelMatchesLanguage(
-                    savedSubtitleName,
-                    settings.defaultSubtitleLanguage,
-                  ),
-            ),
+            await File(savedSubtitle!).exists()) {
+          final savedIndex = offlineSubtitles.indexWhere(
+            (source) => source.urls?.contains(savedSubtitle) == true,
           );
+          savedSubtitleSource = BetterPlayerSubtitlesSource(
+            type: BetterPlayerSubtitlesSourceType.file,
+            urls: <String>[savedSubtitle],
+            name: savedSubtitleName,
+            selectedByDefault: true,
+          );
+          if (savedIndex >= 0) {
+            offlineSubtitles[savedIndex] = savedSubtitleSource;
+          } else {
+            offlineSubtitles.add(savedSubtitleSource);
+          }
         }
         if (!mounted || _adBlockStopped) return;
         final offlinePath = widget.offlineFilePath!.trim();
@@ -969,8 +962,9 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
               );
         await _betterPlayerController.setupDataSource(offlineDataSource);
         if (!mounted || _adBlockStopped) return;
-        BetterPlayerSubtitlesSource? preferredOfflineSource;
+        BetterPlayerSubtitlesSource? preferredOfflineSource = savedSubtitleSource;
         for (final source in offlineSubtitles) {
+          if (preferredOfflineSource != null) break;
           if (source.selectedByDefault == true &&
               _subtitleLabelMatchesLanguage(
                 source.name,
@@ -996,6 +990,28 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
                 .duration
                 ?.inSeconds ??
             0;
+        final offlineDownload = widget.offlineDownload!;
+        final storedElapsed = widget.mediaType == MediaType.movie
+            ? await _dataManagement.savedMovieElapsedSeconds(
+                offlineDownload.contentId ?? widget.movieMetadata?.movieId ?? 0,
+              )
+            : await _dataManagement.savedEpisodeElapsedSeconds(
+                seriesId: offlineDownload.contentId ?? widget.tvMetadata?.tvId ?? 0,
+                seasonNumber: offlineDownload.seasonNumber ?? widget.tvMetadata?.seasonNumber ?? 0,
+                episodeNumber: offlineDownload.episodeNumber ?? widget.tvMetadata?.episodeNumber ?? 0,
+              );
+        final resumeSeconds = offlinePlaybackResumePositionSeconds(
+          savedElapsedSeconds: storedElapsed ??
+              (widget.mediaType == MediaType.movie
+                  ? widget.movieMetadata?.elapsed
+                  : widget.tvMetadata?.elapsed),
+          durationSeconds: duration,
+        );
+        if (resumeSeconds != null) {
+          await _betterPlayerController.seekTo(Duration(seconds: resumeSeconds));
+          debugPrint('[Player][OFFLINE] restored resume position seconds=$resumeSeconds');
+        }
+        if (!mounted || _adBlockStopped) return;
         _hasPlaybackInitialized = true;
         debugPrint('[Player][OFFLINE] local file ready durationSeconds=$duration');
       } catch (error) {
@@ -1602,6 +1618,15 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
                 now.difference(_lastWellnessCheckpointAt!).inSeconds >= 30)) {
           _lastWellnessCheckpointAt = now;
           _saveWellnessSession();
+        }
+        if (_isOfflinePlayback &&
+            !_preRollActive &&
+            value.isPlaying &&
+            !value.isBuffering &&
+            (_lastOfflineProgressCheckpointAt == null ||
+                now.difference(_lastOfflineProgressCheckpointAt!).inSeconds >= 30)) {
+          _lastOfflineProgressCheckpointAt = now;
+          _saveRecentProgress();
         }
 
         if (duration != null && duration.inMilliseconds > 0) {

@@ -133,7 +133,7 @@ class OfflineDownloadProvider extends ChangeNotifier {
   }
 
   bool _isAutomaticExportPending(OfflineExportProgress progress) =>
-      const {'queued', 'starting', 'available', 'unavailable'}
+      const {'queued', 'starting', 'waiting', 'available', 'unavailable'}
           .contains(progress.state);
 
   void _refreshAutomaticExportProgress(String id) {

@@ -10,6 +10,17 @@ import '../../../functions/function.dart';
 import '../../../models/recently_watched.dart';
 import '../../../provider/recently_watched_provider.dart';
 
+int? offlinePlaybackResumePositionSeconds({
+  required int? savedElapsedSeconds,
+  required int durationSeconds,
+}) {
+  final saved = savedElapsedSeconds;
+  if (saved == null || saved < 5 || durationSeconds <= 0) return null;
+  final maximum = (durationSeconds * 0.85).floor().clamp(0, durationSeconds - 5);
+  if (saved > maximum) return null;
+  return saved;
+}
+
 class PlayerDataManagement {
   PlayerDataManagement({
     RecentlyWatchedMoviesController? recentlyWatchedMoviesController,
@@ -22,6 +33,52 @@ class PlayerDataManagement {
 
   final RecentlyWatchedMoviesController recentlyWatchedMoviesController;
   final RecentlyWatchedEpisodeController recentlyWatchedEpisodeController;
+
+  Future<int?> savedMovieElapsedSeconds(int movieId) async {
+    if (movieId <= 0) return null;
+    try {
+      final rows = await recentlyWatchedMoviesController.getRecentMovieList();
+      for (final row in rows) {
+        if (row.id == movieId && !row.isDeleted) {
+          final elapsed = row.elapsed;
+          if (elapsed != null && elapsed > 0) return elapsed;
+          return null;
+        }
+      }
+    } catch (_) {
+      // Resume is best-effort; a database read failure must not block playback.
+    }
+    return null;
+  }
+
+  Future<int?> savedEpisodeElapsedSeconds({
+    required int seriesId,
+    required int seasonNumber,
+    required int episodeNumber,
+  }) async {
+    if (seriesId <= 0 || seasonNumber < 0 || episodeNumber <= 0) return null;
+    try {
+      final rows = await recentlyWatchedEpisodeController.getEpisodeList();
+      final matching = rows.where(
+        (row) =>
+            !row.isDeleted &&
+            row.seriesId == seriesId &&
+            row.seasonNum == seasonNumber &&
+            row.episodeNum == episodeNumber &&
+            (row.elapsed ?? 0) > 0,
+      );
+      RecentEpisode? newest;
+      for (final row in matching) {
+        if (newest == null || row.updatedAtUtc > newest.updatedAtUtc) {
+          newest = row;
+        }
+      }
+      return newest?.elapsed;
+    } catch (_) {
+      // Resume is best-effort; a database read failure must not block playback.
+    }
+    return null;
+  }
 
   Future<void> insertRecentMovieData({
     required BuildContext context,
@@ -44,12 +101,12 @@ class PlayerDataManagement {
     RecentMovie rMov = RecentMovie(
       dateTime: dt,
       elapsed: elapsed,
-      id: movieMetadata.movieId!,
-      posterPath: movieMetadata.posterPath!,
-      releaseYear: movieMetadata.releaseYear!,
+      id: movieMetadata.movieId ?? 0,
+      posterPath: movieMetadata.posterPath ?? '',
+      releaseYear: movieMetadata.releaseYear ?? 0,
       remaining: remaining,
-      title: movieMetadata.movieName,
-      backdropPath: movieMetadata.backdropPath!,
+      title: movieMetadata.movieName ?? '',
+      backdropPath: movieMetadata.backdropPath ?? movieMetadata.posterPath ?? '',
     );
 
     double percentage = (elapsed / duration) * 100;
@@ -103,15 +160,15 @@ class PlayerDataManagement {
     RecentEpisode rEpisode = RecentEpisode(
       dateTime: dt,
       elapsed: elapsed,
-      id: tvMetadata.episodeId!,
-      posterPath: tvMetadata.posterPath!,
+      id: tvMetadata.episodeId ?? tvMetadata.episodeNumber ?? 0,
+      posterPath: tvMetadata.posterPath ?? '',
       backdropPath: backdropPath ?? tvMetadata.posterPath,
       remaining: remaining,
-      seriesName: tvMetadata.seriesName!,
-      episodeName: tvMetadata.episodeName!,
-      episodeNum: tvMetadata.episodeNumber!,
-      seasonNum: tvMetadata.seasonNumber!,
-      seriesId: tvMetadata.tvId!,
+      seriesName: tvMetadata.seriesName ?? '',
+      episodeName: tvMetadata.episodeName ?? '',
+      episodeNum: tvMetadata.episodeNumber ?? 0,
+      seasonNum: tvMetadata.seasonNumber ?? 0,
+      seriesId: tvMetadata.tvId ?? 0,
       isAnime: tvMetadata.isAnime,
     );
 

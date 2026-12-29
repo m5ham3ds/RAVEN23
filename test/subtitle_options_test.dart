@@ -20,6 +20,29 @@ const _wyzie = 'https://scraper.test/api/v2/subtitles/wyzie';
 const _natsuki = 'https://scraper.test/api/v2/subtitles/natsuki';
 
 void main() {
+  group('offlineSubtitleDisplayName', () {
+    test('strips private file paths and subtitle extensions', () {
+      expect(
+        offlineSubtitleDisplayName(
+          '/data/user/0/com.raven23/files/offline_subtitles/Arabic.ass',
+        ),
+        'Arabic',
+      );
+    });
+
+    test('keeps a simple language and provider label unchanged', () {
+      expect(offlineSubtitleDisplayName('Arabic · OpenSubtitles'), 'Arabic · OpenSubtitles');
+    });
+
+    test('uses a safe subtitle fallback when no name is available', () {
+      expect(
+        offlineSubtitleDisplayName(null, filePath: '/private/subtitle.srt'),
+        'subtitle',
+      );
+      expect(offlineSubtitleDisplayName(null), 'Subtitle');
+    });
+  });
+
   group('buildSubtitleOptions', () {
     test('keeps every distinct track as its own row and numbers them', () {
       final first = _network('English', '$_wyzie/1.vtt');

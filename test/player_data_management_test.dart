@@ -16,9 +16,13 @@ import 'package:provider/provider.dart';
 
 class _Movies implements RecentlyWatchedMoviesController {
   final contains = Completer<bool>();
+  List<RecentMovie> recentRows = const [];
 
   @override
   Future<bool> contain(int id) => contains.future;
+
+  @override
+  Future<List<RecentMovie>> getRecentMovieList() async => recentRows;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -26,9 +30,13 @@ class _Movies implements RecentlyWatchedMoviesController {
 
 class _Episodes implements RecentlyWatchedEpisodeController {
   final contains = Completer<bool>();
+  List<RecentEpisode> recentRows = const [];
 
   @override
   Future<bool> contain(int id) => contains.future;
+
+  @override
+  Future<List<RecentEpisode>> getEpisodeList() async => recentRows;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -123,6 +131,113 @@ class _Recent extends ChangeNotifier implements RecentProvider {
 }
 
 void main() {
+  testWidgets('offline movie resume lookup restores its saved progress', (tester) async {
+    await mount(tester);
+    movies.recentRows = [
+      RecentMovie(
+        id: 42,
+        title: 'Movie',
+        releaseYear: 2026,
+        elapsed: 317,
+        remaining: 900,
+        dateTime: '2026-12-29',
+        posterPath: '',
+        backdropPath: '',
+      ),
+    ];
+    expect(await data.savedMovieElapsedSeconds(42), 317);
+    expect(await data.savedMovieElapsedSeconds(99), isNull);
+  });
+
+  testWidgets('offline episode resume lookup matches series, season and episode', (tester) async {
+    await mount(tester);
+    episodes.recentRows = [
+      RecentEpisode(
+        id: 11,
+        seriesId: 7,
+        seriesName: 'Series',
+        episodeName: 'Pilot',
+        episodeNum: 1,
+        seasonNum: 1,
+        posterPath: '',
+        dateTime: '2026-12-29',
+        elapsed: 0,
+        remaining: 1,
+      ),
+      RecentEpisode(
+        id: 12,
+        seriesId: 7,
+        seriesName: 'Series',
+        episodeName: 'Second',
+        episodeNum: 2,
+        seasonNum: 1,
+        posterPath: '',
+        dateTime: '2026-12-29',
+        elapsed: 155,
+        remaining: 800,
+      ),
+      RecentEpisode(
+        id: 22,
+        seriesId: 8,
+        seriesName: 'Other series',
+        episodeName: 'Pilot',
+        episodeNum: 1,
+        seasonNum: 1,
+        posterPath: '',
+        dateTime: '2026-12-29',
+        elapsed: 499,
+        remaining: 500,
+      ),
+    ];
+    expect(
+      await data.savedEpisodeElapsedSeconds(
+        seriesId: 7,
+        seasonNumber: 1,
+        episodeNumber: 2,
+      ),
+      155,
+    );
+    expect(
+      await data.savedEpisodeElapsedSeconds(
+        seriesId: 7,
+        seasonNumber: 2,
+        episodeNumber: 2,
+      ),
+      isNull,
+    );
+  });
+
+  test('offline playback resume position is clamped before the completion threshold', () {
+    expect(
+      offlinePlaybackResumePositionSeconds(
+        savedElapsedSeconds: 317,
+        durationSeconds: 1200,
+      ),
+      317,
+    );
+    expect(
+      offlinePlaybackResumePositionSeconds(
+        savedElapsedSeconds: 1050,
+        durationSeconds: 1200,
+      ),
+      isNull,
+    );
+    expect(
+      offlinePlaybackResumePositionSeconds(
+        savedElapsedSeconds: 1198,
+        durationSeconds: 1200,
+      ),
+      isNull,
+    );
+    expect(
+      offlinePlaybackResumePositionSeconds(
+        savedElapsedSeconds: 0,
+        durationSeconds: 1200,
+      ),
+      isNull,
+    );
+  });
+
   late _Movies movies;
   late _Episodes episodes;
   late _Recent recent;

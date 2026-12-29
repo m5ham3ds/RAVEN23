@@ -219,6 +219,7 @@ class _DownloadCard extends StatelessWidget {
                             Text(
                               switch (export.state) {
                                 'queued' => 'Waiting for preparation…',
+                                'waiting' => 'Waiting for the download to finish…',
                                 'ready' => 'Ready for offline playback',
                                 'failed' => export.error ?? 'Preparation failed',
                                 'available' when export.progress != null =>
@@ -235,6 +236,17 @@ class _DownloadCard extends StatelessWidget {
                             ),
                           ],
                         ),
+                        if (export.state == 'waiting' &&
+                            export.error?.isNotEmpty == true) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            export.error!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: palette.mutedText),
+                          ),
+                        ],
                         const SizedBox(height: 6),
                       ],
                       LinearProgressIndicator(
