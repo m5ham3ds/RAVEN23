@@ -993,3 +993,12 @@ The corrective change restores `applicationId` and Google OAuth metadata to the 
 - [`LIVE-DOWNLOAD-PROGRESS-AND-PARTIAL-PLAYBACK-STATE-2026-12-28.md`](reports/LIVE-DOWNLOAD-PROGRESS-AND-PARTIAL-PLAYBACK-STATE-2026-12-28.md) — replaces SQLite-only progress polling with a shared Media3 `DownloadManager.currentDownloads` snapshot on its application looper, makes cache-wait state checks consume that same live snapshot, and blocks false offline playback completion while the source download is still partial.
 
 **Verification boundary:** final-head Android/Flutter CI and physical-device verification are required. The change does not claim that seeking across not-yet-exported fragments is device-verified.
+
+
+## 30 December 2026 — Laravel public configuration client contract CI
+
+- The Backend's versioned public snapshot, ADMIN editor and RAVEN23 client parser/cache contract are green in source CI.
+- RAVEN23 Android Release build on ARM64 passed; Flutter pre-build tests 792/792 and focused Android ABI/offline tests 60/60 passed. Laravel HTTP E2E passed.
+- The client snapshot contract covers cold 200, process restart with ETag 304, and offline last-known-good cache, excluding TMDB secrets and the internal Backend URL.
+- APK: 45.48 MiB, package `com.m5ham3ds.raven23`, version 4.4.0 (versionCode 12), arm64-v8a only. SHA-256 `74990ada5bba0324115bce415d2e1c6290900cc183cb5d02ac5675888c780d00`. It is signed with the CI development key, not the production distribution key.
+- `MigrationFlags.config` remains disabled. Physical device and Android TV cold/offline checks are still required before the Laravel config migration is accepted for rollout.
