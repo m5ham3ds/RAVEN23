@@ -297,7 +297,7 @@ void main() {
       // Sparse server policy updates must not wipe local fields that are not
       // part of this public bootstrap contract.
       expect(provider.raven23Logo, 'Legacy device logo');
-      expect(provider.raven23APIURL, 'https://legacy-scraper.test');
+      expect(provider.configuredRaven23APIURL, 'https://legacy-scraper.test');
       expect(provider.raven23APIInstances, [
         'https://legacy-a.test',
         'https://legacy-b.test',

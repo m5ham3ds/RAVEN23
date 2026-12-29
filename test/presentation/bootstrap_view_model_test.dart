@@ -64,6 +64,7 @@ void main() {
           ],
           'occasional_theme': {
             'enabled': true,
+            'effects_enabled': true,
             'themes': [
               {
                 'id': 'enkutatash',
