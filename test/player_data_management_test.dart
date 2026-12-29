@@ -131,6 +131,91 @@ class _Recent extends ChangeNotifier implements RecentProvider {
 }
 
 void main() {
+  late _Movies movies;
+  late _Episodes episodes;
+  late _Recent recent;
+  late _Video video;
+  late _Player player;
+  late PlayerDataManagement data;
+  late BuildContext context;
+
+  Future<void> mount(WidgetTester tester) async {
+    movies = _Movies();
+    episodes = _Episodes();
+    recent = _Recent();
+    video = _Video(50);
+    player = _Player(video);
+    data = PlayerDataManagement(
+      recentlyWatchedMoviesController: movies,
+      recentlyWatchedEpisodeController: episodes,
+    );
+    addTearDown(recent.dispose);
+    addTearDown(video.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<RecentProvider>.value(
+        value: recent,
+        child: Builder(builder: (value) {
+          context = value;
+          return const SizedBox();
+        }),
+      ),
+    );
+  }
+
+  Future<void> save(bool movie,
+      {int duration = 100, bool lastEpisode = false}) {
+    if (movie) {
+      return data.insertRecentMovieData(
+        context: context,
+        betterPlayerController: player,
+        duration: duration,
+        movieMetadata: MovieStreamMetadata(
+          movieId: 1,
+          movieName: 'Movie',
+          posterPath: '/poster.jpg',
+          backdropPath: '/backdrop.jpg',
+          releaseYear: 2026,
+          elapsed: 0,
+          isAdult: false,
+          releaseDate: '2026-01-01',
+        ),
+      );
+    }
+    return data.insertRecentEpisodeData(
+      context: context,
+      betterPlayerController: player,
+      duration: duration,
+      tvMetadata: TVStreamMetadata(
+        tvId: 1,
+        episodeId: 11,
+        seriesName: 'Series',
+        episodeName: 'Pilot',
+        episodeNumber: 1,
+        seasonNumber: 1,
+        posterPath: '/poster.jpg',
+        elapsed: 0,
+        airDate: '2020-01-01',
+        seasonEpisodes: [
+          EpisodeMetadata(
+            episodeId: 11,
+            episodeName: 'Pilot',
+            episodeNumber: 1,
+            seasonNumber: 1,
+            stillPath: '/still.jpg',
+          ),
+          if (!lastEpisode)
+            EpisodeMetadata(
+              episodeId: 12,
+              episodeName: 'Second',
+              episodeNumber: 2,
+              seasonNumber: 1,
+              airDate: '2020-01-02',
+            ),
+        ],
+      ),
+    );
+  }
+
   testWidgets('offline movie resume lookup restores its saved progress', (tester) async {
     await mount(tester);
     movies.recentRows = [
@@ -237,91 +322,6 @@ void main() {
       isNull,
     );
   });
-
-  late _Movies movies;
-  late _Episodes episodes;
-  late _Recent recent;
-  late _Video video;
-  late _Player player;
-  late PlayerDataManagement data;
-  late BuildContext context;
-
-  Future<void> mount(WidgetTester tester) async {
-    movies = _Movies();
-    episodes = _Episodes();
-    recent = _Recent();
-    video = _Video(50);
-    player = _Player(video);
-    data = PlayerDataManagement(
-      recentlyWatchedMoviesController: movies,
-      recentlyWatchedEpisodeController: episodes,
-    );
-    addTearDown(recent.dispose);
-    addTearDown(video.dispose);
-    await tester.pumpWidget(
-      ChangeNotifierProvider<RecentProvider>.value(
-        value: recent,
-        child: Builder(builder: (value) {
-          context = value;
-          return const SizedBox();
-        }),
-      ),
-    );
-  }
-
-  Future<void> save(bool movie,
-      {int duration = 100, bool lastEpisode = false}) {
-    if (movie) {
-      return data.insertRecentMovieData(
-        context: context,
-        betterPlayerController: player,
-        duration: duration,
-        movieMetadata: MovieStreamMetadata(
-          movieId: 1,
-          movieName: 'Movie',
-          posterPath: '/poster.jpg',
-          backdropPath: '/backdrop.jpg',
-          releaseYear: 2026,
-          elapsed: 0,
-          isAdult: false,
-          releaseDate: '2026-01-01',
-        ),
-      );
-    }
-    return data.insertRecentEpisodeData(
-      context: context,
-      betterPlayerController: player,
-      duration: duration,
-      tvMetadata: TVStreamMetadata(
-        tvId: 1,
-        episodeId: 11,
-        seriesName: 'Series',
-        episodeName: 'Pilot',
-        episodeNumber: 1,
-        seasonNumber: 1,
-        posterPath: '/poster.jpg',
-        elapsed: 0,
-        airDate: '2020-01-01',
-        seasonEpisodes: [
-          EpisodeMetadata(
-            episodeId: 11,
-            episodeName: 'Pilot',
-            episodeNumber: 1,
-            seasonNumber: 1,
-            stillPath: '/still.jpg',
-          ),
-          if (!lastEpisode)
-            EpisodeMetadata(
-              episodeId: 12,
-              episodeName: 'Second',
-              episodeNumber: 2,
-              seasonNumber: 1,
-              airDate: '2020-01-02',
-            ),
-        ],
-      ),
-    );
-  }
 
   for (final movie in [true, false]) {
     final kind = movie ? 'movie' : 'episode';
