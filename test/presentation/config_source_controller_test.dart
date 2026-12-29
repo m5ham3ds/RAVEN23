@@ -29,8 +29,12 @@ class FakeFirebaseConfigSource implements FirebaseConfigSource {
   BootstrapConfig? payload;
   Future<BootstrapConfig?>? pending;
   int fetches = 0;
+  int updateSubscriptions = 0;
   @override
-  Stream<void> get updates => hints.stream;
+  Stream<void> get updates {
+    updateSubscriptions++;
+    return hints.stream;
+  }
   @override
   Future<BootstrapConfig?> refresh() async {
     fetches++;
@@ -203,6 +207,41 @@ void main() {
       expect(provider.popupTrigger(PlaybackAdStage.download), isNull);
       expect(provider.telegramChannelUrl, isNull);
       expect(provider.abiDownloadUrls, isEmpty);
+    },
+  );
+
+  test(
+    'Laravel bootstrap works with Firebase disabled and never touches its SDK',
+    () async {
+      controller.dispose();
+      controller = ConfigSourceController(
+        repository,
+        BootstrapViewModel(repository, provider),
+        store,
+        firebase,
+        firebaseFallbackEnabled: false,
+      );
+
+      await controller.hydrate();
+      respond('laravel', logo: 'Production Laravel', stream: true);
+      await controller.boot();
+
+      expect(provider.raven23Logo, 'Production Laravel');
+      expect(provider.displayWatchNowButton, isTrue);
+      expect(firebase.fetches, 0);
+      expect(firebase.updateSubscriptions, 0);
+
+      // A Firebase update cannot reach this controller in a Firebase-free
+      // production build, so the Laravel-selected snapshot remains in force.
+      firebase.payload = firebaseConfigSnapshot({
+        'app_logo_url': 'Must not replace Laravel',
+        'enable_stream': false,
+      });
+      firebase.hints.add(null);
+      await pumpEventQueue();
+      expect(provider.raven23Logo, 'Production Laravel');
+      expect(provider.displayWatchNowButton, isTrue);
+      expect(adapter.requests, hasLength(1));
     },
   );
 

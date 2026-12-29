@@ -14,12 +14,21 @@ import 'refresh_controller.dart';
 /// for the old provider to finish, and a slow Laravel never holds Firebase back.
 class ConfigSourceController implements ConfigLifecycle {
   ConfigSourceController(
-      this.repository, this.viewModel, this.store, this.firebase,
-      {this.selectorTimeout = const Duration(seconds: 6)});
+    this.repository,
+    this.viewModel,
+    this.store,
+    this.firebase, {
+    this.selectorTimeout = const Duration(seconds: 6),
+    this.firebaseFallbackEnabled = true,
+  });
   final ConfigRepository repository;
   final BootstrapViewModel viewModel;
   final KvStore store;
   final FirebaseConfigSource firebase;
+
+  /// When false, Laravel is the only configuration source. This is used by
+  /// production builds that intentionally compile without Firebase.
+  final bool firebaseFallbackEnabled;
 
   /// How long a refresh waits on Laravel before keeping the cached choice. A
   /// late answer is still persisted and applies on the next refresh.
@@ -36,7 +45,7 @@ class ConfigSourceController implements ConfigLifecycle {
   bool _disposed = false;
 
   void _listen() {
-    if (_disposed || _subscription != null) return;
+    if (_disposed || _subscription != null || !firebaseFallbackEnabled) return;
     try {
       _subscription = firebase.updates.listen((_) {
         unawaited(onPushData({'type': 'config_updated'}));
@@ -124,7 +133,10 @@ class ConfigSourceController implements ConfigLifecycle {
   Future<void> _applySelection(BootstrapConfig config, int generation) async {
     bool current() => !_disposed && generation == _generation;
     if (!current()) return;
-    if (config.configSource == 'laravel') {
+    if (config.configSource == 'laravel' || !firebaseFallbackEnabled) {
+      // In Firebase-free builds never wait on, listen to, or access the
+      // Firebase SDK. An absent/invalid backend selector leaves safe defaults
+      // (or the repository's last validated Laravel snapshot) in place.
       _apply(config);
       return;
     }

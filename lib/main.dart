@@ -233,7 +233,9 @@ void main() async {
       ? AdEventsController(injector.adsRepository)
       : null;
   ConfigLifecycle? configController;
-  if (AppRuntime.firebaseEnabled &&
+  // Laravel bootstrap is the production authority for update and
+  // maintenance policy. It must run even when Firebase is disabled.
+  if (!AppRuntime.localDevelopment &&
       (!kDebugMode || injector.migrationFlags.config)) {
     final bootstrap = BootstrapViewModel(
       injector.configRepository,
@@ -244,6 +246,7 @@ void main() async {
       bootstrap,
       injector.kvStore,
       SdkFirebaseConfigSource(),
+      firebaseFallbackEnabled: AppRuntime.firebaseEnabled,
     );
     await sourceController.hydrate();
     configController = sourceController;
