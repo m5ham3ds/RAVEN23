@@ -147,7 +147,7 @@ class StreamDownloadStorePlayerContractTest {
         assertTrue(normalized.content.contains("مرحبا بك\nالسطر الثاني"))
         assertFalse(normalized.content.contains("{"))
         assertFalse(normalized.content.contains("Arabic Typesetting"))
-        assertFalse(normalized.content.contains("\3c"))
+        assertFalse(normalized.content.contains("\\3c"))
     }
 
     @Test

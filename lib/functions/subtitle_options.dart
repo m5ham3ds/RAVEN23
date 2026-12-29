@@ -21,8 +21,19 @@ String offlineSubtitleDisplayName(String? rawName, {String? filePath}) {
       .split('/')
       .last
       .trim();
-  final display = basename
-      .replaceFirst(RegExp(r'\.(?:srt|vtt|ass|ssa)
+  var display = basename;
+  for (final extension in const ['.srt', '.vtt', '.ass', '.ssa']) {
+    if (display.toLowerCase().endsWith(extension)) {
+      display = display.substring(0, display.length - extension.length);
+      break;
+    }
+  }
+  display = display.trim();
+  if (display.isEmpty || display.contains('://')) return 'Subtitle';
+  return display;
+}
+
+/// The `#2` marker ExternalSubtitleService already appends to a name when it
 /// The `#2` marker ExternalSubtitleService already appends to a name when it
 /// adds a second file for a language. It is a sequence number, not part of the
 /// language, so it is stripped before grouping and never appended twice.

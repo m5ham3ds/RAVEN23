@@ -730,15 +730,16 @@ class StreamDownloadStore private constructor(context: Context) {
                 sourceUrl = url,
             )
             val name = OfflineSubtitleFormat.displayName(rawName, url)
-            output = subtitleFile(id, normalized.extension)
-            output.writeText(normalized.content, StandardCharsets.UTF_8)
-            if (output.length() > 0L) {
-                metadata.put("offlineSubtitlePath", output.absolutePath)
+            val destination = subtitleFile(id, normalized.extension)
+            output = destination
+            destination.writeText(normalized.content, StandardCharsets.UTF_8)
+            if (destination.length() > 0L) {
+                metadata.put("offlineSubtitlePath", destination.absolutePath)
                 metadata.put("offlineSubtitleName", name)
                 metadata.put("subtitleStatus", "ready")
                 metadata.remove("subtitleError")
             } else {
-                output.delete()
+                destination.delete()
                 metadata.put("subtitleStatus", "failed")
                 metadata.put("subtitleError", "The downloaded subtitle file is empty.")
             }

@@ -15,7 +15,7 @@ int? offlinePlaybackResumePositionSeconds({
   required int durationSeconds,
 }) {
   final saved = savedElapsedSeconds;
-  if (saved == null || saved < 5 || durationSeconds <= 0) return null;
+  if (saved == null || saved < 5 || durationSeconds <= 5) return null;
   final maximum = (durationSeconds * 0.85).floor().clamp(0, durationSeconds - 5);
   if (saved > maximum) return null;
   return saved;
