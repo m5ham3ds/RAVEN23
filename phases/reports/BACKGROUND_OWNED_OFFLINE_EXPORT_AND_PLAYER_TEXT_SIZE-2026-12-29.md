@@ -9,7 +9,7 @@ The incremental Transformer is now scheduled and owned by `OfflineExportKeepAliv
 
 The service restores the active ID from the AtomicFile journal, rebuilds automatic candidates from the persisted Media3 download index, and resumes interrupted work from the retained cache/staging files after process recreation. It remains independent from the launcher task (`android:stopWithTask="false"`) and does not stop when the user dismisses the Activity task. The exporter no longer shuts down the foreground service when one item finishes; the service drains queued items and exits only after its queue and journal are empty.
 
-A partial CPU wake lock is held only while export work is active and released when the queue becomes idle or the service is destroyed. The manifest now declares `android.permission.WAKE_LOCK`.
+A partial CPU wake lock is held only while export work is active and released when the queue becomes idle or the service is destroyed. The manifest declares `WAKE_LOCK` and `FOREGROUND_SERVICE_MEDIA_PROCESSING`. On Android 15/API 35 and later, the export service uses the `mediaProcessing` foreground-service type, which matches MP4 transcoding; older Android versions continue to use `dataSync`. The service handles Android's foreground-service timeout by stopping promptly while preserving its journal/staged data so the next foreground session can resume.
 
 ## Player Settings
 

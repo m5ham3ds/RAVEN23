@@ -1,5 +1,6 @@
 package com.m5ham3ds.raven23.downloads
 
+import android.content.pm.ServiceInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -39,6 +40,18 @@ class OfflineExportJournalTest {
         } finally {
             directory.deleteRecursively()
         }
+    }
+
+    @Test
+    fun offlineExportUsesMediaProcessingForegroundTypeOnAndroid15AndLater() {
+        assertEquals(
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            offlineExportForegroundServiceType(34),
+        )
+        assertEquals(
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING,
+            offlineExportForegroundServiceType(35),
+        )
     }
 
     @Test

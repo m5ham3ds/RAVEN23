@@ -580,6 +580,7 @@ jobs:
               'com.m5ham3ds.raven23.downloads.OfflineExportJournalTest': {
                   'journalIsRecoverableFromANewInstance',
                   'clearingAnOlderJobCannotClearANewerJob',
+                  'offlineExportUsesMediaProcessingForegroundTypeOnAndroid15AndLater',
                   'backgroundExportQueueIsFifoAndDeduplicatesActiveAndPendingIds',
                   'removingAPendingExportLeavesTheActiveExportUntouched',
               },

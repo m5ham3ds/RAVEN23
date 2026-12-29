@@ -626,6 +626,33 @@ class StreamDownloadExporter(
         mainHandler.postDelayed(timeout, OFFLINE_EXPORT_TIMEOUT_MS)
     }
 
+    /**
+     * Android 15+ applies a six-hour-per-24-hour limit to mediaProcessing FGS.
+     * When the OS calls Service.onTimeout, cancel the live Transformer but keep
+     * the durable journal and staging file. A later user-visible session will
+     * restart the same export from the already-downloaded Media3 cache.
+     */
+    fun suspendForForegroundServiceTimeout() {
+        val suspendedId = activeExportId ?: return
+        exportTimeoutRunnable?.let(mainHandler::removeCallbacks)
+        exportTimeoutRunnable = null
+        exportStartedAtMs = 0L
+        exportTimeoutSuspended = true
+        awaitingDownloadCompletion = false
+        waitingExportDiagnostic = null
+        retryWithInAppMuxerOnCompletion = false
+        val transformer = activeTransformer
+        activeTransformer = null
+        activeExportId = null
+        queuedExportIds.remove(suspendedId)
+        readyExportIds.remove(suspendedId)
+        failedExports.remove(suspendedId)
+        // Intentionally keep OfflineExportJournal and all staging files.
+        callbacks.clear()
+        Log.w(TAG, "Suspended export $suspendedId at the Android FGS time limit; journal preserved.")
+        transformer?.cancel()
+    }
+
     fun deleteExport(downloadId: String) {
         if (activeExportId == downloadId) awaitingDownloadCompletion = false
         exportJournal.clear(downloadId)

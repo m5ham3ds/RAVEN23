@@ -56,6 +56,14 @@ internal class OfflineExportJournal(file: File) {
     }
 }
 
+/** API 35+ identifies transcoding as mediaProcessing; older Android uses dataSync. */
+internal fun offlineExportForegroundServiceType(sdkInt: Int): Int =
+    if (sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+    } else {
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+    }
+
 /** FIFO contract: at most one active export and no duplicate pending IDs. */
 internal class OfflineExportQueue {
     private val pending = linkedSetOf<String>()
@@ -143,7 +151,7 @@ class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                offlineExportForegroundServiceType(Build.VERSION.SDK_INT),
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)
@@ -199,6 +207,18 @@ class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
         removeQueuedExportInternal(download.request.id)
         exporter.deleteExport(download.request.id)
         drainExportQueue()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        val activeId = journal.current()
+        Log.w(
+            TAG,
+            "Android foreground-service time limit reached for $activeId (type=$fgsType). " +
+                "Stopping this service and preserving the export journal for the next foreground session.",
+        )
+        if (::exporter.isInitialized) exporter.suspendForForegroundServiceTimeout()
+        releaseCpuWakeLock()
+        stopSelf(startId)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
