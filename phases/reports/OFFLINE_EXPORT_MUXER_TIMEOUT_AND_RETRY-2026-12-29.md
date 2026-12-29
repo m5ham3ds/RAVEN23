@@ -29,4 +29,12 @@ https://developer.android.com/media/media3/transformer/troubleshooting
 
 ## Verification status
 
-Source-level changes are committed on `main`. Android contract tests, Flutter analysis/tests, APK build, ABI audit and Laravel HTTP E2E are pending the CI run for this commit. Physical-device playback/export has not been performed by CI and remains a required owner-side acceptance check.
+**CI ACCEPTED** on app main `3cadeac2757f9be48cd84e63cf58270b984a931c`.
+
+- Android workflow [#52430935457](https://github.com/m5ham3ds/RAVEN23/actions/runs/52430935457): SUCCESS.
+- Laravel HTTP Integration [#52430935235](https://github.com/m5ham3ds/RAVEN23/actions/runs/52430935235): SUCCESS.
+- Focused Flutter suite: 736 tests / 89 files passed.
+- Focused Android suite: 57 contracts passed (3 Mihon ABI + 54 offline download/Media3), no skipped/fail/error cases.
+- APK artifact `18108065852`: 47,534,521 bytes, ARM64 only, package `com.m5ham3ds.raven23`, signer SHA-1 `5f5910d24c0328b2ae71ab4ec4c24340fd961610`.
+
+Physical-device export and retry acceptance remains open. The tests prove the cache-gap setting and the state policy that prevents a completed source from being re-queued; they do not simulate the full Android Media3/Transformer callback lifecycle on the owner's handset. Confirm real progressive download completion, one validated export, playback, and retry from the saved cache without a second download. No Render deployment or production change occurred.

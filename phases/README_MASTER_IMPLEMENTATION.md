@@ -1,3 +1,18 @@
+# Current verified main status — 29 December 2026
+
+**Current RAVEN23 main:** `3cadeac2757f9be48cd84e63cf58270b984a931c`.
+
+- Android CI [#52430935457](https://github.com/m5ham3ds/RAVEN23/actions/runs/52430935457): PASS. 736 Flutter tests / 89 files; 57 Android ABI/offline contracts; ARM64 Release APK audited and uploaded.
+- Laravel HTTP Integration [#52430935235](https://github.com/m5ham3ds/RAVEN23/actions/runs/52430935235): PASS against current Backend main using disposable PostgreSQL.
+- APK: artifact `18108065852`; 47,534,521 bytes; package `com.m5ham3ds.raven23`; `arm64-v8a` only; signing SHA-1 `5f5910d24c0328b2ae71ab4ec4c24340fd961610`; SHA-256 `2a80b64036f2772741207d9ae1eaf9c1e98ccb81e9ff144f751ac514992c9f4f`.
+- Offline export cache-gap / retry correction is CI-accepted. It removes Transformer’s per-sample wait timeout for cache-only gaps, preserves the app-level watchdog, and retries a failed MP4 remux from the completed Media3 cache without re-downloading the source.
+- Remaining physical checks: complete a real HLS/progressive download, verify the single final MP4 export and playback, retry from saved cache after a simulated export failure, pause/resume while remaining on Downloads, and confirm reinstall-resistant device block/restore.
+- Full Laravel configuration cutover (PHASE65A / Backend PHASE14) remains partial: Phase20 exposes release/maintenance bootstrap only; full feature/branding/network/ads/banner/theme publication awaits the protected ADMIN configuration workflow decision. Do not enable the config migration flag early.
+
+**No Render deployment or production release publication was performed by these CI runs.** The CI development signature is not a production distribution signature.
+
+---
+
 # PHASE72 — Playback source lock and exact rendition selection
 
 - Date: 26 December 2026
