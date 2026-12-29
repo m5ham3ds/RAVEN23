@@ -235,6 +235,17 @@ void main() {
         ['https://legacy-a.test', 'https://legacy-b.test'],
       );
 
+      // An older Firebase-configured release may have left a Firebase
+      // bootstrap snapshot and ETag. Laravel-only builds must ignore both.
+      await store.setJson('config.bootstrap.snapshot', {
+        'data': firebaseConfigSnapshot({
+          'app_logo_url': 'Stale Firebase logo',
+          'enable_stream': false,
+        }).toJson(),
+        'etag': '"stale-firebase-validator"',
+        'validated_at': DateTime.now().toUtc().toIso8601String(),
+      });
+
       controller.dispose();
       provider.dispose();
       provider = AppDependencyProvider();
@@ -275,6 +286,13 @@ void main() {
         'etag': ['"production-laravel-1"'],
       });
       await controller.boot();
+
+      expect(adapter.requests, hasLength(1));
+      expect(
+        adapter.requests.single.headers.containsKey('If-None-Match'),
+        isFalse,
+        reason: 'A cached Firebase ETag must not validate a Laravel response.',
+      );
 
       // Sparse server policy updates must not wipe local fields that are not
       // part of this public bootstrap contract.

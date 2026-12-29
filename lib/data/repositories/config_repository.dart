@@ -19,7 +19,10 @@ class ConfigRepository {
   static const _snapshotKey = 'config.bootstrap.snapshot';
   static const _etagKey = 'config.bootstrap.etag';
 
-  Map<String, dynamic>? _snapshot({bool requireSource = false}) {
+  Map<String, dynamic>? _snapshot({
+    bool requireSource = false,
+    String? preferredSource,
+  }) {
     final value = _store.getJson(_snapshotKey);
     if (value is! Map<String, dynamic> ||
         value['data'] is! Map<String, dynamic>) {
@@ -30,6 +33,10 @@ class ConfigRepository {
           BootstrapConfig.fromJson(value['data'] as Map<String, dynamic>);
       if (requireSource &&
           !{'firebase', 'laravel'}.contains(config.configSource)) {
+        return null;
+      }
+      if (preferredSource != null &&
+          config.configSource != preferredSource) {
         return null;
       }
       return value;
@@ -46,14 +53,20 @@ class ConfigRepository {
   Future<BootstrapConfig> loadCached({
     bool requireSource = false,
     bool preferSnapshot = true,
+    String? preferredSource,
   }) async {
     final snapshot = preferSnapshot
-        ? _snapshot(requireSource: requireSource)
+        ? _snapshot(
+            requireSource: requireSource,
+            preferredSource: preferredSource,
+          )
         : null;
     if (snapshot != null) {
       return BootstrapConfig.fromJson(snapshot['data'] as Map<String, dynamic>);
     }
-    if (requireSource) return const BootstrapConfig();
+    if (requireSource && preferredSource == null) {
+      return const BootstrapConfig();
+    }
     // First cutover can be offline before Laravel has ever returned a payload.
     final update = _legacy.getUpdateConfiguration();
     final theme = await _legacy.getOccasionalTheme();
@@ -108,8 +121,12 @@ class ConfigRepository {
   Future<BootstrapConfig> refresh({
     bool requireSource = false,
     bool persistLegacy = true,
+    String? preferredSource,
   }) async {
-    final snapshot = _snapshot(requireSource: requireSource);
+    final snapshot = _snapshot(
+      requireSource: requireSource,
+      preferredSource: preferredSource,
+    );
     final etag = snapshot?['etag'];
     try {
       var response = await _fetch(etag is String ? etag : null);
@@ -144,6 +161,9 @@ class ConfigRepository {
       if (requireSource && !supportedSources.contains(publishedSource)) {
         throw const FormatException('Missing config source');
       }
+      if (preferredSource != null && publishedSource != preferredSource) {
+        throw const FormatException('Unexpected config source');
+      }
 
       // Keep the last good snapshot only while the same authority is active.
       // A source change must not carry Firebase-only flags or theme data into
@@ -155,9 +175,13 @@ class ConfigRepository {
           cachedBase['config_source'] != publishedSource;
       final baseConfig = cachedBase is Map<String, dynamic> && !sourceChanged
           ? Map<String, dynamic>.from(cachedBase)
-          : requireSource
+          : requireSource && preferredSource == null
               ? const BootstrapConfig().toJson()
-              : (await loadCached(preferSnapshot: !sourceChanged)).toJson();
+              : (await loadCached(
+                  preferSnapshot: !sourceChanged,
+                  preferredSource: preferredSource,
+                ))
+                  .toJson();
       final data = _mergeBootstrapData(baseConfig, publishedData);
       if (data.containsKey('occasional_theme')) {
         try {

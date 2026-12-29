@@ -71,9 +71,13 @@ class ConfigSourceController implements ConfigLifecycle {
   void _apply(BootstrapConfig config) =>
       viewModel.apply(config, preserveThemeSelection: true);
 
+  String? get _preferredSource =>
+      firebaseFallbackEnabled ? null : 'laravel';
+
   Future<void> hydrate() async {
     final config = await repository.loadCached(
-      requireSource: firebaseFallbackEnabled,
+      requireSource: true,
+      preferredSource: _preferredSource,
     );
     if (_disposed) return;
     if (!firebaseFallbackEnabled) {
@@ -125,13 +129,15 @@ class ConfigSourceController implements ConfigLifecycle {
         _hintPending = false;
         config = await repository
             .refresh(
-              requireSource: firebaseFallbackEnabled,
+              requireSource: true,
               persistLegacy: !firebaseFallbackEnabled,
+              preferredSource: _preferredSource,
             )
             .timeout(
               selectorTimeout,
               onTimeout: () => repository.loadCached(
-                requireSource: firebaseFallbackEnabled,
+                requireSource: true,
+                preferredSource: _preferredSource,
               ),
             );
       } while (_hintPending && !_disposed);
