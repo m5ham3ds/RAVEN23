@@ -300,6 +300,8 @@ jobs:
           : > "$log_file"
           test_files=(
             test/core/app_environment_test.dart
+            test/core/app_runtime_test.dart
+            test/presentation/config_source_controller_test.dart
             test/core/owner_transfer_gate_test.dart
             test/core/dio_factory_test.dart
             test/core/auth_injector_test.dart

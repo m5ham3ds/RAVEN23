@@ -235,8 +235,10 @@ void main() async {
   ConfigLifecycle? configController;
   // Laravel bootstrap is the production authority for update and
   // maintenance policy. It must run even when Firebase is disabled.
-  if (!AppRuntime.localDevelopment &&
-      (!kDebugMode || injector.migrationFlags.config)) {
+  if (AppRuntime.shouldLoadBackendConfig(
+    debugMode: kDebugMode,
+    configMigrationEnabled: injector.migrationFlags.config,
+  )) {
     final bootstrap = BootstrapViewModel(
       injector.configRepository,
       appDependencyProvider,

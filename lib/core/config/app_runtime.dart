@@ -20,6 +20,15 @@ class AppRuntime {
   /// This build preset keeps account endpoints local-only until a backend is configured.
   static const bool useLocalServices = localDevelopment;
 
+  /// Release builds always load the public Laravel runtime policy, including
+  /// builds with Firebase disabled. Debug builds retain the explicit test gate.
+  static bool shouldLoadBackendConfig({
+    required bool debugMode,
+    required bool configMigrationEnabled,
+    bool localOnly = localDevelopment,
+  }) =>
+      !localOnly && (!debugMode || configMigrationEnabled);
+
   /// Public Laravel announcements stay off until Backend publishes and tests
   /// the matching messages/active API contract.
   static const bool publicAnnouncementsEnabled = bool.fromEnvironment(
