@@ -34,7 +34,6 @@ String offlineSubtitleDisplayName(String? rawName, {String? filePath}) {
 }
 
 /// The `#2` marker ExternalSubtitleService already appends to a name when it
-/// The `#2` marker ExternalSubtitleService already appends to a name when it
 /// adds a second file for a language. It is a sequence number, not part of the
 /// language, so it is stripped before grouping and never appended twice.
 final RegExp _numberedNamePattern = RegExp(r'\s*#\d+');

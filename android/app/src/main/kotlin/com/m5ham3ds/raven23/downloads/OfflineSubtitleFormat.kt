@@ -47,7 +47,7 @@ internal object OfflineSubtitleFormat {
 
         if (format.contains("ass") || format.contains("ssa") ||
             (normalized.contains("[Events]", ignoreCase = true) &&
-                Regex("^Dialogue:", RegexOption.MULTILINE).containsMatchIn(normalized))
+                Regex("(?im)^\\s*Dialogue:").containsMatchIn(normalized))
         ) {
             return NormalizedOfflineSubtitle("vtt", assToWebVtt(normalized))
         }
