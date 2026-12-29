@@ -81,7 +81,8 @@ class OfflineExportJournalTest {
 
         assertTrue(queue.removePending("movie_pending"))
         assertFalse(queue.removePending("movie_active"))
-        assertEquals("movie_active", queue.takeNext())
+        assertTrue(queue.isActive("movie_active"))
+        assertNull(queue.takeNext())
         queue.complete("movie_active")
         assertTrue(queue.isIdle())
     }
