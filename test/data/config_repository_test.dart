@@ -233,4 +233,162 @@ void main() {
         (await ConfigRepository(dio, store).loadCached()).features.enableStream,
         isFalse);
   });
+  test(
+    'published Laravel app config contract survives a cold 200, restart 304 and offline read',
+    () async {
+      const publicSnapshot = <String, dynamic>{
+        'config_source': 'laravel',
+        'features': {
+          'enable_stream': false,
+          'enable_download': true,
+          'enable_live_tv': true,
+          'enable_ott': true,
+        },
+        'branding': {
+          'app_logo_url': 'https://assets.example.test/raven23.png',
+          'cinemax_logo': 'default',
+        },
+        'updates': {
+          'forced_update': false,
+          'latest_version': '5.1.0',
+          'latest_build_number': 510,
+          'min_build_number': 490,
+          'app_download_url': 'https://downloads.example.test/raven23.apk',
+          'change_log': 'Config contract verification',
+        },
+        'network': {
+          'flixquest_api_instances': ['https://api.example.test'],
+          'flixquest_api_url_v2': 'https://api.example.test/v2',
+          'tmdb_proxy': 'https://proxy.example.test/tmdb',
+          // Private/server credentials and the backend's internal URL are
+          // intentionally absent from the public bootstrap contract.
+        },
+        'ads': {
+          'banner_ad_network': 'adsterra',
+          'hosted_banner_mode': 'priority',
+          'unity_game_id_android': '5445375',
+          'unity_banner_placement_id': 'Banner_Android',
+          'unity_test_mode': false,
+        },
+        'banners': [
+          {
+            'key': 'home_promo',
+            'enabled': true,
+            'placements': ['home_all_hero', 'home_tv_hero'],
+            'shape': 'wide',
+            'width': 320.0,
+            'height': 100.0,
+            'aspectRatio': 3.2,
+          },
+        ],
+        'occasional_theme': {
+          'schema_version': 2,
+          'enabled': true,
+          'allow_user_selection': true,
+          'effects_enabled': true,
+          'allow_user_effects_toggle': false,
+          'default_theme_id': 'winter_promo',
+          'active_theme_id': 'winter_promo',
+          'themes': [
+            {
+              'id': 'winter_promo',
+              'display_name': 'Winter Promo',
+              'description': 'Published seasonal configuration',
+              'enabled': true,
+              'user_selectable': true,
+              'priority': 25,
+              'primary_color': '#336699',
+              'secondary_color': '#224466',
+              'tertiary_color': '#AACCEE',
+              'logo_url': 'https://assets.example.test/winter.png',
+              'auto_activate': true,
+              'effect': {
+                'enabled': true,
+                'type': 'snow',
+                'density': 28,
+                'speed': 1.2,
+                'opacity': 0.65,
+                'colors': ['#FFFFFF', '#AACCEE'],
+              },
+            },
+          ],
+        },
+        'runtime_settings': {
+          'maintenance_mode': false,
+          'maintenance_message': '',
+        },
+      };
+
+      adapter.enqueueJson(
+        {'success': true, 'data': publicSnapshot},
+        headers: {
+          'etag': ['"published-config-v1"'],
+        },
+      );
+      final firstRepository = ConfigRepository(dio, store);
+      final first = await firstRepository.refresh(
+        requireSource: true,
+        preferredSource: 'laravel',
+      );
+
+      expect(first.configSource, 'laravel');
+      expect(first.features.enableStream, isFalse);
+      expect(first.features.enableDownload, isTrue);
+      expect(first.branding.appLogoUrl, 'https://assets.example.test/raven23.png');
+      expect(first.updates.latestBuildNumber, 510);
+      expect(first.network.raven23ApiInstances, ['https://api.example.test']);
+      expect(first.network.raven23ApiUrlV2, 'https://api.example.test/v2');
+      expect(first.network.tmdbProxy, 'https://proxy.example.test/tmdb');
+      expect(first.network.tmdbApiKey, isEmpty);
+      expect(first.ads.bannerAdNetwork, 'adsterra');
+      expect(first.ads.hostedBannerMode, 'priority');
+      expect(first.banners.single.toDomain().appliesTo('home_all_hero'), isTrue);
+      expect(first.occasionalTheme.activeThemeId, 'winter_promo');
+      expect(first.occasionalTheme.themes.single.effect.type, 'snow');
+      expect(first.runtimeSettings['maintenance_mode'], isFalse);
+
+      final persisted = store.getString('config.bootstrap.snapshot')!;
+      expect(persisted, isNot(contains('tmdb_api_key')));
+      expect(persisted, isNot(contains('laravel_api_url')));
+      expect(store.getString('config.bootstrap.etag'), '"published-config-v1"');
+
+      // Recreate the repository to model a cold process restart. A 304 must
+      // reuse the complete previously validated snapshot, not default fields.
+      adapter.enqueueJson(
+        null,
+        statusCode: 304,
+        headers: {
+          'etag': ['"published-config-v1"'],
+        },
+      );
+      final restarted = ConfigRepository(
+        dio,
+        KvStore(sharedPrefsSingleton),
+      );
+      final revalidated = await restarted.refresh(
+        requireSource: true,
+        preferredSource: 'laravel',
+      );
+      expect(adapter.requests.last.headers['If-None-Match'], '"published-config-v1"');
+      expect(revalidated.features.enableStream, isFalse);
+      expect(revalidated.banners.single.key, 'home_promo');
+      expect(revalidated.occasionalTheme.themes.single.effect.colors, [
+        '#FFFFFF',
+        '#AACCEE',
+      ]);
+
+      // A later offline refresh keeps the exact last-known-good configuration.
+      adapter.enqueueError();
+      final offline = await restarted.refresh(
+        requireSource: true,
+        preferredSource: 'laravel',
+      );
+      expect(offline.configSource, 'laravel');
+      expect(offline.features.enableStream, isFalse);
+      expect(offline.network.tmdbApiKey, isEmpty);
+      expect(offline.occasionalTheme.activeThemeId, 'winter_promo');
+      expect(restarted.lastValidatedAt, isNotNull);
+    },
+  );
+
 }
