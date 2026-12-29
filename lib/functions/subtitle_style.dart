@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 const int minimumSubtitleFontSize = 5;
 const int maximumSubtitleFontSize = 30;
-const int defaultSubtitleFontSize = 12;
+const int defaultSubtitleFontSize = 15;
 const Color defaultSubtitleForegroundColor = Colors.white;
 const Color defaultSubtitleBackgroundColor = Colors.transparent;
 const String defaultSubtitleTextStyle = 'bold';

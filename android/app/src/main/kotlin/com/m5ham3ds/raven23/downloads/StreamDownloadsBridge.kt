@@ -24,7 +24,6 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
-import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -49,10 +48,6 @@ class StreamDownloadsBridge(
     private var polling = false
     private var pendingLegacySave: PendingLegacySave? = null
     private val pendingEnqueues = mutableMapOf<String, Any>()
-    private val pendingVideoExports = ArrayDeque<PendingVideoExport>()
-    private val queuedVideoExports = mutableMapOf<String, PendingVideoExport>()
-    private val automaticExportIds = HashSet<String>()
-    private var activeVideoExport: PendingVideoExport? = null
 
     init {
         MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler(this)
@@ -516,31 +511,15 @@ class StreamDownloadsBridge(
 
     private fun queueCompletedDownloads() {
         runCatching {
-            store.getDownloads()
-                .filter { download ->
-                    download.bytesDownloaded > 0L &&
-                        download.state in setOf(
-                            Download.STATE_DOWNLOADING,
-                            Download.STATE_COMPLETED,
-                        )
-                }
-                .forEach { queueAutomaticExport(it.request.id) }
-        }.onFailure { error ->
-            Log.w(TAG, "Could not scan active/completed downloads for offline preparation.", error)
-        }
-    }
-
-    private fun queueAutomaticExport(downloadId: String) {
-        if (!automaticExportIds.add(downloadId)) return
-        if (exporter.terminalFailureMessage(downloadId) != null) return
-        if (exporter.existingExport(downloadId) != null) return
-        requestVideoExport(downloadId) { exported ->
-            exported.exceptionOrNull()?.let { error ->
-                Log.w(TAG, "Automatic offline preparation failed for $downloadId.", error)
+            val needsPreparation = store.getDownloads().any { download ->
+                download.bytesDownloaded > 0L &&
+                    download.state in setOf(Download.STATE_DOWNLOADING, Download.STATE_COMPLETED) &&
+                    exporter.terminalFailureMessage(download.request.id) == null &&
+                    exporter.existingExport(download.request.id) == null
             }
-            // Keep the ID latched for this download lifetime. DownloadManager
-            // emits many progress callbacks; a failed/early-ended export must
-            // not be restarted from byte zero on each callback.
+            if (needsPreparation) OfflineExportKeepAliveService.ensureRunning(appContext)
+        }.onFailure { error ->
+            Log.w(TAG, "Could not start the background-owned offline export service.", error)
         }
     }
 
@@ -548,46 +527,11 @@ class StreamDownloadsBridge(
         downloadId: String,
         callback: (Result<File>) -> Unit,
     ) {
-        val active = activeVideoExport
-        if (active?.id == downloadId) {
-            active.callbacks.add(callback)
-            return
-        }
-        val queued = queuedVideoExports[downloadId]
-        if (queued != null) {
-            queued.callbacks.add(callback)
-            return
-        }
-        val pending = PendingVideoExport(
-            id = downloadId,
-            callbacks = mutableListOf(callback),
-        )
-        queuedVideoExports[downloadId] = pending
-        pendingVideoExports.addLast(pending)
-        exporter.markQueued(downloadId)
-        drainVideoExports()
-    }
-
-    private fun drainVideoExports() {
-        if (activeVideoExport != null) return
-        val next = pendingVideoExports.pollFirst() ?: return
-        queuedVideoExports.remove(next.id)
-        activeVideoExport = next
-        exporter.export(next.id) { exported ->
-            mainHandler.post {
-                if (activeVideoExport !== next) return@post
-                activeVideoExport = null
-                next.callbacks.forEach { callback ->
-                    runCatching { callback(exported) }
-                }
-                drainVideoExports()
-            }
-        }
+        OfflineExportKeepAliveService.enqueueExport(appContext, downloadId, callback)
     }
 
     private fun discardQueuedVideoExport(downloadId: String) {
-        val queued = queuedVideoExports.remove(downloadId) ?: return
-        pendingVideoExports.remove(queued)
+        OfflineExportKeepAliveService.removeQueuedExport(downloadId)
     }
 
     private fun enqueue(call: MethodCall, result: MethodChannel.Result) {
@@ -744,9 +688,7 @@ class StreamDownloadsBridge(
                 return
             }
             exporter.resetAfterExplicitRetry(id)
-            automaticExportIds.remove(id)
             discardQueuedVideoExport(id)
-            automaticExportIds.add(id)
             requestVideoExport(id) { retry ->
                 retry.exceptionOrNull()?.let { error ->
                     Log.w(TAG, "Cached offline export retry failed for $id.", error)
@@ -758,7 +700,6 @@ class StreamDownloadsBridge(
         }
 
         exporter.resetAfterExplicitRetry(id)
-        automaticExportIds.remove(id)
         discardQueuedVideoExport(id)
         val metadata = StreamDownloadStore.requestMetadata(request)
         val estimate = metadata.optLong("estimatedDownloadBytes").takeIf { it > 0L }
@@ -897,18 +838,23 @@ class StreamDownloadsBridge(
         finalException: Exception?,
     ) {
         store.updateCurrentDownloadSnapshot(download)
-        exporter.onDownloadStateChanged(download)
         if (download.bytesDownloaded > 0L &&
-            download.state in setOf(Download.STATE_DOWNLOADING, Download.STATE_COMPLETED)
+            download.state in setOf(Download.STATE_DOWNLOADING, Download.STATE_COMPLETED) &&
+            exporter.terminalFailureMessage(download.request.id) == null &&
+            exporter.existingExport(download.request.id) == null
         ) {
-            queueAutomaticExport(download.request.id)
+            runCatching { OfflineExportKeepAliveService.ensureRunning(appContext) }
+                .onFailure { error ->
+                    Log.w(TAG, "Could not ensure the offline export service is running.", error)
+                }
         }
+        // OfflineExportKeepAliveService is the sole DownloadManager listener
+        // that advances an active Transformer. Avoid duplicate state callbacks.
         emitDownloads()
     }
 
     override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
         store.removeCurrentDownloadSnapshot(download.request.id)
-        automaticExportIds.remove(download.request.id)
         discardQueuedVideoExport(download.request.id)
         exporter.deleteExport(download.request.id)
         emitDownloads()
@@ -924,11 +870,6 @@ class StreamDownloadsBridge(
         private const val PLAYABLE_PREFIX_WAIT_MS = 15L * 60L * 1000L
         private const val PLAYABLE_PREFIX_POLL_MS = 200L
     }
-
-    private data class PendingVideoExport(
-        val id: String,
-        val callbacks: MutableList<(Result<File>) -> Unit>,
-    )
 
     private data class PendingLegacySave(
         val call: MethodCall,

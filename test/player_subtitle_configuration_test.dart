@@ -12,10 +12,10 @@ void main() {
       textStyle: defaultSubtitleTextStyle,
     );
 
-    expect(defaultSubtitleFontSize, 12);
+    expect(defaultSubtitleFontSize, 15);
     expect(configuration.backgroundColor, Colors.transparent);
     expect(configuration.fontColor, Colors.white);
-    expect(configuration.fontSize, 12);
+    expect(configuration.fontSize, 15);
     expect(configuration.fontFamily, 'FigtreeSB');
   });
   test('builds the configured subtitle appearance', () {

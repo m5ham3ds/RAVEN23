@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.AtomicFile
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -23,8 +24,10 @@ import com.m5ham3ds.raven23.R
 import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** Atomic on-disk checkpoint for the single active incremental MP4 preparation. */
+/** Atomic checkpoint for the active incremental MP4 preparation. */
 internal class OfflineExportJournal(file: File) {
     private val atomicFile = AtomicFile(file)
 
@@ -53,16 +56,87 @@ internal class OfflineExportJournal(file: File) {
     }
 }
 
-/** Keeps the offline remux independent of the Flutter Activity and player task. */
+/** FIFO contract: at most one active export and no duplicate pending IDs. */
+internal class OfflineExportQueue {
+    private val pending = linkedSetOf<String>()
+    private var activeDownloadId: String? = null
+
+    @Synchronized
+    fun enqueue(downloadId: String): Boolean {
+        if (downloadId.isBlank() || activeDownloadId == downloadId) return false
+        return pending.add(downloadId)
+    }
+
+    @Synchronized
+    fun takeNext(): String? {
+        if (activeDownloadId != null) return null
+        val next = pending.firstOrNull() ?: return null
+        pending.remove(next)
+        activeDownloadId = next
+        return next
+    }
+
+    @Synchronized
+    fun complete(downloadId: String) {
+        if (activeDownloadId == downloadId) activeDownloadId = null
+    }
+
+    @Synchronized
+    fun removePending(downloadId: String): Boolean = pending.remove(downloadId)
+
+    @Synchronized
+    fun isActive(downloadId: String): Boolean = activeDownloadId == downloadId
+
+    @Synchronized
+    fun isIdle(): Boolean = activeDownloadId == null && pending.isEmpty()
+}
+
+/**
+ * The export worker is independent of Flutter Activity/Engine lifetime. This
+ * foreground service owns the FIFO, download-state listener, CPU wake lock,
+ * and restoration of interrupted work from the durable journal and index.
+ */
 @UnstableApi
 class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
     private lateinit var store: StreamDownloadStore
     private lateinit var exporter: StreamDownloadExporter
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val exportQueue = OfflineExportQueue()
+    private val callbacksByDownload = mutableMapOf<String, MutableList<(Result<File>) -> Unit>>()
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var latestStartId = 0
+
+    private val journal by lazy {
+        OfflineExportJournal(File(filesDir, JOURNAL_FILE_NAME))
+    }
+
+    private val stopWhenIdle = Runnable {
+        if (!exportQueue.isIdle() || journal.current() != null || hasPendingRequests()) {
+            return@Runnable
+        }
+        releaseCpuWakeLock()
+        val startId = latestStartId
+        if (startId <= 0) return@Runnable
+
+        synchronized(lifecycleLock) {
+            if (runningInstance === this) processRunning = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(Service.STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        stopSelfResult(startId)
+    }
 
     override fun onCreate() {
         super.onCreate()
-        processRunning = true
+        synchronized(lifecycleLock) {
+            runningInstance = this
+            processRunning = true
+            startRequested.set(false)
+        }
         createNotificationChannel()
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -74,25 +148,39 @@ class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "${packageName}:offline_export",
+        ).apply {
+            setReferenceCounted(false)
+        }
+
         store = StreamDownloadStore.get(applicationContext)
         exporter = StreamDownloadExporter.shared(applicationContext, store)
-        store.refreshCurrentDownloadsSnapshot()
         store.downloadManager.addListener(this)
+        store.refreshCurrentDownloadsSnapshot()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val downloadId = OfflineExportJournal(File(filesDir, JOURNAL_FILE_NAME)).current()
-        if (downloadId.isNullOrBlank()) {
-            stopSelfResult(startId)
-            return START_STICKY
+        latestStartId = startId
+        synchronized(lifecycleLock) {
+            processRunning = true
+            startRequested.set(false)
         }
-        exporter.export(downloadId) { result ->
-            result.exceptionOrNull()?.let { error ->
-                Log.w(TAG, "Recovered offline export did not complete for $downloadId.", error)
-            }
-            mainHandler.post { stopSelfResult(startId) }
-        }
+
+        journal.current()?.let { enqueueExportInternal(it, callback = null) }
+        importPendingRequests()
+        enqueueEligibleDownloads()
+        drainExportQueue()
         return START_STICKY
+    }
+
+    override fun onInitialized(downloadManager: DownloadManager) {
+        store.refreshCurrentDownloadsSnapshot()
+        enqueueEligibleDownloads()
+        drainExportQueue()
     }
 
     override fun onDownloadChanged(
@@ -100,21 +188,144 @@ class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
         download: Download,
         finalException: Exception?,
     ) {
-        // Keep the shared cache reader state fresh even when the Flutter
-        // Activity and its EventChannel have already been destroyed.
         store.updateCurrentDownloadSnapshot(download)
         exporter.onDownloadStateChanged(download)
+        enqueueAutomaticExport(download)
+        drainExportQueue()
     }
 
     override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
-        // The player/Flutter activity may no longer be alive to receive this event.
         store.removeCurrentDownloadSnapshot(download.request.id)
+        removeQueuedExportInternal(download.request.id)
         exporter.deleteExport(download.request.id)
+        drainExportQueue()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val activeId = journal.current()
+        if (activeId != null || !exportQueue.isIdle()) {
+            Log.i(
+                TAG,
+                "Launcher task removed while offline export $activeId is active; " +
+                    "foreground service continues independently of the Activity task.",
+            )
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun enqueueExportInternal(
+        downloadId: String,
+        callback: ((Result<File>) -> Unit)?,
+    ) {
+        if (callback != null) callbacksByDownload.getOrPut(downloadId) { mutableListOf() }.add(callback)
+        mainHandler.removeCallbacks(stopWhenIdle)
+        if (exportQueue.enqueue(downloadId)) exporter.markQueued(downloadId)
+        drainExportQueue()
+    }
+
+    private fun enqueueAutomaticExport(download: Download) {
+        if (download.bytesDownloaded <= 0L ||
+            download.state !in setOf(Download.STATE_DOWNLOADING, Download.STATE_COMPLETED)
+        ) return
+        val id = download.request.id
+        if (exporter.terminalFailureMessage(id) != null || exporter.existingExport(id) != null) return
+        enqueueExportInternal(id, callback = null)
+    }
+
+    private fun enqueueEligibleDownloads() {
+        runCatching {
+            store.getDownloads().forEach(::enqueueAutomaticExport)
+        }.onFailure { error ->
+            Log.w(TAG, "Could not restore automatic offline-export candidates.", error)
+        }
+    }
+
+    private fun drainExportQueue() {
+        if (!::exporter.isInitialized) return
+        val next = exportQueue.takeNext()
+        if (next == null) {
+            scheduleStopWhenIdle()
+            return
+        }
+
+        mainHandler.removeCallbacks(stopWhenIdle)
+        acquireCpuWakeLock()
+        Log.i(TAG, "Starting foreground-service-owned offline export for $next.")
+        try {
+            exporter.export(next) { result ->
+                result.exceptionOrNull()?.let { error ->
+                    Log.w(TAG, "Background offline export did not complete for $next.", error)
+                }
+                mainHandler.post {
+                    journal.clear(next)
+                    exportQueue.complete(next)
+                    val callbacks = callbacksByDownload.remove(next).orEmpty()
+                    callbacks.forEach { callback -> runCatching { callback(result) } }
+                    drainExportQueue()
+                }
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not start background offline export for $next.", error)
+            mainHandler.post {
+                journal.clear(next)
+                exportQueue.complete(next)
+                val callbacks = callbacksByDownload.remove(next).orEmpty()
+                val failure = Result.failure<File>(error)
+                callbacks.forEach { callback -> runCatching { callback(failure) } }
+                drainExportQueue()
+            }
+        }
+    }
+
+    private fun scheduleStopWhenIdle() {
+        if (!exportQueue.isIdle() || journal.current() != null || hasPendingRequests()) return
+        releaseCpuWakeLock()
+        mainHandler.removeCallbacks(stopWhenIdle)
+        mainHandler.postDelayed(stopWhenIdle, IDLE_STOP_GRACE_MS)
+    }
+
+    private fun acquireCpuWakeLock() {
+        val lock = wakeLock ?: return
+        if (!lock.isHeld) {
+            runCatching { lock.acquire() }
+                .onFailure { error -> Log.w(TAG, "Could not acquire the offline-export CPU wake lock.", error) }
+        }
+    }
+
+    private fun releaseCpuWakeLock() {
+        val lock = wakeLock ?: return
+        if (lock.isHeld) runCatching { lock.release() }
+    }
+
+    private fun removeQueuedExportInternal(downloadId: String) {
+        if (!exportQueue.removePending(downloadId)) return
+        val callbacks = callbacksByDownload.remove(downloadId).orEmpty()
+        val failure = Result.failure<File>(CancellationException("The downloaded video was removed."))
+        callbacks.forEach { callback -> runCatching { callback(failure) } }
+    }
+
+    private fun importPendingRequests() {
+        val pending = synchronized(lifecycleLock) {
+            pendingExportRequests.toList().also { pendingExportRequests.clear() }
+        }
+        pending.forEach { request ->
+            enqueueExportInternal(request.downloadId, request.callback)
+        }
+    }
+
+    private fun hasPendingRequests(): Boolean = synchronized(lifecycleLock) {
+        pendingExportRequests.isNotEmpty()
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(stopWhenIdle)
         if (::store.isInitialized) store.downloadManager.removeListener(this)
-        processRunning = false
+        releaseCpuWakeLock()
+        synchronized(lifecycleLock) {
+            if (runningInstance === this) runningInstance = null
+            processRunning = false
+            startRequested.set(false)
+        }
         super.onDestroy()
     }
 
@@ -130,8 +341,8 @@ class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Preparing offline video")
-            .setContentText("RAVEN23 is keeping the offline video ready.")
-            .setSubText("RAVEN23")
+            .setContentText("RAVEN23 is preparing videos in the background.")
+            .setSubText("RAVEN23 downloads")
             .setContentIntent(pendingIntent)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -150,7 +361,7 @@ class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
                 "Offline video preparation",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Keeps partially downloaded videos ready for playback."
+                description = "Keeps MP4 conversion running when RAVEN23 is in the background."
             },
         )
     }
@@ -160,22 +371,81 @@ class OfflineExportKeepAliveService : Service(), DownloadManager.Listener {
         private const val CHANNEL_ID = "offline_export_keep_alive"
         private const val NOTIFICATION_ID = 4_303
         internal const val JOURNAL_FILE_NAME = "offline_export_active_job"
+        private const val IDLE_STOP_GRACE_MS = 1_000L
+
+        private val lifecycleLock = Any()
+        private val startRequested = AtomicBoolean(false)
+        private val pendingExportRequests = mutableListOf<PendingExportRequest>()
+
+        @Volatile
+        private var runningInstance: OfflineExportKeepAliveService? = null
 
         @Volatile
         private var processRunning = false
 
-        fun ensureRunning(context: Context) {
-            if (processRunning) return
-            val intent = Intent(context, OfflineExportKeepAliveService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+        fun enqueueExport(
+            context: Context,
+            downloadId: String,
+            callback: (Result<File>) -> Unit,
+        ) {
+            if (downloadId.isBlank()) {
+                callback(Result.failure(IllegalArgumentException("A download id is required.")))
+                return
+            }
+            val service = synchronized(lifecycleLock) {
+                runningInstance?.takeIf { processRunning }
+            }
+            if (service != null) {
+                service.mainHandler.post { service.enqueueExportInternal(downloadId, callback) }
+                return
+            }
+
+            val pending = PendingExportRequest(downloadId, callback)
+            synchronized(lifecycleLock) { pendingExportRequests.add(pending) }
+            try {
+                ensureRunning(context)
+            } catch (error: Exception) {
+                synchronized(lifecycleLock) { pendingExportRequests.remove(pending) }
+                callback(Result.failure(error))
             }
         }
 
-        fun stop(context: Context) {
-            context.stopService(Intent(context, OfflineExportKeepAliveService::class.java))
+        fun removeQueuedExport(downloadId: String) {
+            val service = synchronized(lifecycleLock) {
+                runningInstance?.takeIf { processRunning }
+            }
+            if (service != null) {
+                service.mainHandler.post { service.removeQueuedExportInternal(downloadId) }
+            } else {
+                val callbacks = synchronized(lifecycleLock) {
+                    val removed = pendingExportRequests.filter { it.downloadId == downloadId }
+                    pendingExportRequests.removeAll(removed.toSet())
+                    removed.map { it.callback }
+                }
+                val failure = Result.failure<File>(CancellationException("The downloaded video was removed."))
+                callbacks.forEach { callback -> runCatching { callback(failure) } }
+            }
         }
+
+        fun ensureRunning(context: Context) {
+            if (processRunning || !startRequested.compareAndSet(false, true)) return
+            val appContext = context.applicationContext
+            try {
+                val intent = Intent(appContext, OfflineExportKeepAliveService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    appContext.startForegroundService(intent)
+                } else {
+                    appContext.startService(intent)
+                }
+            } catch (error: Exception) {
+                startRequested.set(false)
+                throw error
+            }
+        }
+
+        private data class PendingExportRequest(
+            val downloadId: String,
+            val callback: (Result<File>) -> Unit,
+        )
     }
 }

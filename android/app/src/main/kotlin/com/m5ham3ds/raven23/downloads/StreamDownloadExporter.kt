@@ -739,7 +739,6 @@ class StreamDownloadExporter(
         activeTransformer = null
         activeExportId = null
         completedCallbacks.forEach { it(result) }
-        OfflineExportKeepAliveService.stop(appContext)
     }
 
     /** Reserve for the selected source estimate, or the observed bytes if larger. */
