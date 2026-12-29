@@ -2,6 +2,7 @@ import 'package:raven23/constants/app_constants.dart';
 import 'package:raven23/provider/app_dependency_provider.dart';
 import 'package:raven23/provider/settings_provider.dart';
 import 'package:raven23/screens/common/update_screen.dart';
+import 'package:raven23/screens/common/maintenance_screen.dart';
 import 'package:raven23/tv/widgets/tv_update_gate.dart';
 import 'package:raven23/tv/widgets/tv_update_widgets.dart';
 import 'package:flutter/material.dart';
@@ -78,6 +79,29 @@ void main() {
     final manager = DownloadManager();
     if (manager.getDownload(url) != null) await manager.removeDownload(url);
     manager.maxConcurrentTasks = 2;
+  });
+
+  testWidgets('TV maintenance mode replaces the app shell with the server message',
+      (tester) async {
+    await tester.pumpWidget(app(
+      const Scaffold(body: Text('TV home content')),
+      gate: true,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('TV home content'), findsOneWidget);
+
+    config.setMaintenanceConfiguration(
+      enabled: true,
+      message: 'TV scheduled maintenance window',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('TV home content'), findsNothing);
+    expect(find.byType(MaintenanceScreen), findsOneWidget);
+    expect(find.text('TV scheduled maintenance window'), findsOneWidget);
+
+    config.setMaintenanceConfiguration(enabled: false, message: '');
+    await tester.pumpAndSettle();
+    expect(find.text('TV home content'), findsOneWidget);
   });
 
   testWidgets('TV notice cannot be dismissed and opens the TV updater',

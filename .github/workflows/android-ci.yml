@@ -302,6 +302,9 @@ jobs:
             test/core/app_environment_test.dart
             test/core/app_runtime_test.dart
             test/presentation/config_source_controller_test.dart
+            test/presentation/bootstrap_view_model_test.dart
+            test/mobile_update_gate_test.dart
+            test/tv_update_test.dart
             test/core/owner_transfer_gate_test.dart
             test/core/dio_factory_test.dart
             test/core/auth_injector_test.dart
