@@ -812,7 +812,12 @@ void main() {
       respond('laravel');
       await controller.onResume();
       expect(provider.selectedOccasionalThemeId, 'remote_special_theme');
-      expect(provider.activeOccasionalTheme, isNull);
+      // A local seasonal fallback (for example Christmas on 29 December) is
+      // allowed to resolve, but the unavailable remote theme itself must not.
+      expect(
+        provider.activeOccasionalTheme?.id,
+        isNot('remote_special_theme'),
+      );
       expect(
         sharedPrefsSingleton.getString(
           AppDependencies.OCCASIONAL_THEME_SELECTION,
