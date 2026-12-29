@@ -318,7 +318,7 @@ void main() {
       });
       firebase.hints.add(null);
       await pumpEventQueue();
-      expect(provider.raven23Logo, 'Production Laravel');
+      expect(provider.raven23Logo, 'Legacy device logo');
       expect(provider.displayWatchNowButton, isTrue);
       expect(adapter.requests, hasLength(1));
     },
