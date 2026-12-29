@@ -946,6 +946,16 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
           }
         }
         if (!mounted || _adBlockStopped) return;
+        final offlineDownload = widget.offlineDownload!;
+        final storedElapsed = widget.mediaType == MediaType.movie
+            ? await _dataManagement.savedMovieElapsedSeconds(
+                offlineDownload.contentId ?? widget.movieMetadata?.movieId ?? 0,
+              )
+            : await _dataManagement.savedEpisodeElapsedSeconds(
+                seriesId: offlineDownload.contentId ?? widget.tvMetadata?.tvId ?? 0,
+                seasonNumber: offlineDownload.seasonNumber ?? widget.tvMetadata?.seasonNumber ?? 0,
+                episodeNumber: offlineDownload.episodeNumber ?? widget.tvMetadata?.episodeNumber ?? 0,
+              );
         final offlinePath = widget.offlineFilePath!.trim();
         final offlineDataSource = offlinePath.startsWith('content://')
             ? BetterPlayerDataSource.network(
@@ -990,16 +1000,6 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
                 .duration
                 ?.inSeconds ??
             0;
-        final offlineDownload = widget.offlineDownload!;
-        final storedElapsed = widget.mediaType == MediaType.movie
-            ? await _dataManagement.savedMovieElapsedSeconds(
-                offlineDownload.contentId ?? widget.movieMetadata?.movieId ?? 0,
-              )
-            : await _dataManagement.savedEpisodeElapsedSeconds(
-                seriesId: offlineDownload.contentId ?? widget.tvMetadata?.tvId ?? 0,
-                seasonNumber: offlineDownload.seasonNumber ?? widget.tvMetadata?.seasonNumber ?? 0,
-                episodeNumber: offlineDownload.episodeNumber ?? widget.tvMetadata?.episodeNumber ?? 0,
-              );
         final resumeSeconds = offlinePlaybackResumePositionSeconds(
           savedElapsedSeconds: storedElapsed ??
               (widget.mediaType == MediaType.movie
