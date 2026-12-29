@@ -260,33 +260,51 @@ class SettingsPreferences {
   static const SUBTITLE_MODE = 'subtitle_mode';
   static const PLAYER_SUBTITLE_DEFAULTS_VERSION =
       'player_subtitle_defaults_version';
+  static const PLAYER_SUBTITLE_FONT_SIZE_DEFAULTS_VERSION =
+      'player_subtitle_font_size_defaults_version';
 
   /// Applies the new RAVEN23 subtitle defaults once for pre-release installs.
   /// Later user changes are preserved because the version marker is persisted.
   Future<void> applyPlayerSubtitleDefaultsIfNeeded() async {
     final currentVersion =
         sharedPrefsSingleton.getInt(PLAYER_SUBTITLE_DEFAULTS_VERSION) ?? 0;
-    if (currentVersion >= 2) return;
+    if (currentVersion < 2) {
+      await sharedPrefsSingleton.setInt(
+        SUBTITLE_FONT_SIZE,
+        defaultSubtitleFontSize,
+      );
+      await sharedPrefsSingleton.setString(
+        SUBTITLE_FOREGROUND_COLOR,
+        serializeSubtitleColor(defaultSubtitleForegroundColor),
+      );
+      await sharedPrefsSingleton.setString(
+        SUBTITLE_BACKGROUND_COLOR,
+        serializeSubtitleColor(defaultSubtitleBackgroundColor),
+      );
+      await sharedPrefsSingleton.setString(
+        SUBTITLE_TEXT_STYLE,
+        defaultSubtitleTextStyle,
+      );
+      await sharedPrefsSingleton.setBool(SUBTITLE_MODE, false);
+      await setDefaultSubtitle('ar');
+      await sharedPrefsSingleton.setInt(PLAYER_SUBTITLE_DEFAULTS_VERSION, 2);
+    }
 
-    await sharedPrefsSingleton.setInt(
-      SUBTITLE_FONT_SIZE,
-      defaultSubtitleFontSize,
+    // Earlier releases persisted the inherited default size (12), making it
+    // indistinguishable from a normal stored preference. Migrate that old
+    // default once, but do not alter other user-selected text sizes.
+    final sizeVersionKey = await _accountKey(
+      PLAYER_SUBTITLE_FONT_SIZE_DEFAULTS_VERSION,
     );
-    await sharedPrefsSingleton.setString(
-      SUBTITLE_FOREGROUND_COLOR,
-      serializeSubtitleColor(defaultSubtitleForegroundColor),
-    );
-    await sharedPrefsSingleton.setString(
-      SUBTITLE_BACKGROUND_COLOR,
-      serializeSubtitleColor(defaultSubtitleBackgroundColor),
-    );
-    await sharedPrefsSingleton.setString(
-      SUBTITLE_TEXT_STYLE,
-      defaultSubtitleTextStyle,
-    );
-    await sharedPrefsSingleton.setBool(SUBTITLE_MODE, false);
-    await setDefaultSubtitle('ar');
-    await sharedPrefsSingleton.setInt(PLAYER_SUBTITLE_DEFAULTS_VERSION, 2);
+    final sizeVersion = sharedPrefsSingleton.getInt(sizeVersionKey) ?? 0;
+    if (sizeVersion < 1) {
+      final sizeKey = await _accountKey(SUBTITLE_FONT_SIZE);
+      final storedSize = sharedPrefsSingleton.getInt(sizeKey);
+      if (storedSize == null || storedSize == 12) {
+        await _saveAccountInt(SUBTITLE_FONT_SIZE, defaultSubtitleFontSize);
+      }
+      await sharedPrefsSingleton.setInt(sizeVersionKey, 1);
+    }
   }
 
   Future<void> setSubtitleMode(bool mode) async {

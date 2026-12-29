@@ -74,6 +74,19 @@ void main() {
     expect(await preferences.subtitleFont(), 19);
   });
 
+  test('migrates the inherited old default size 12 to 15', () async {
+    await sharedPrefsSingleton.setInt(
+      SettingsPreferences.PLAYER_SUBTITLE_DEFAULTS_VERSION,
+      2,
+    );
+    await sharedPrefsSingleton.setInt(SettingsPreferences.SUBTITLE_FONT_SIZE, 12);
+
+    final preferences = SettingsPreferences();
+    await preferences.applyPlayerSubtitleDefaultsIfNeeded();
+
+    expect(await preferences.subtitleFont(), 15);
+  });
+
   test('migrates the previous inherited English default to Arabic', () async {
     await sharedPrefsSingleton.setString(
       SettingsPreferences.DEFAULT_SUBTITLE,

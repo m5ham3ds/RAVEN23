@@ -14,7 +14,7 @@ A partial CPU wake lock is held only while export work is active and released wh
 ## Player Settings
 
 - `Player Settings → Subtitle → Text size` now defaults to **15**.
-- Existing saved text sizes remain preserved. The new value applies when no saved value exists or when pre-release defaults are first initialized.
+- Existing customized text sizes remain preserved. Existing installs that only inherited the prior automatically persisted default 12 are migrated once to 15; other stored sizes remain unchanged.
 - Focused tests verify the 15 default and preservation of a saved choice.
 
 ## Changed files
