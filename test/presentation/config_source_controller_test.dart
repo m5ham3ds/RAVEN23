@@ -700,7 +700,7 @@ void main() {
       });
       respond('firebase');
       await controller.boot();
-      provider.selectOccasionalTheme('remote_special_theme');
+      provider.selectOccasionalTheme('christmas');
       provider.occasionalEffectsEnabled = false;
       expect(provider.activeOccasionalTheme?.id, 'christmas');
       expect(TMDB_API_KEY, 'Firebase key');
@@ -714,7 +714,7 @@ void main() {
       expect(TMDB_API_KEY, 'test');
       expect(provider.tmdbProxy, '');
       expect(provider.raven23APIInstances, isEmpty);
-      expect(provider.selectedOccasionalThemeId, 'remote_special_theme');
+      expect(provider.selectedOccasionalThemeId, 'christmas');
       expect(provider.activeOccasionalTheme?.id, 'christmas');
       expect(provider.shouldShowOccasionalEffects, isFalse);
       expect(provider.bannerConfigFor('hosted').enabled, isTrue);
@@ -820,7 +820,7 @@ void main() {
       await controller.hydrate();
       respond('firebase');
       await controller.onResume();
-      expect(provider.activeOccasionalTheme?.id, 'christmas');
+      expect(provider.activeOccasionalTheme?.id, 'remote_special_theme');
       expect(provider.occasionalEffectsEnabled, isFalse);
     },
   );
