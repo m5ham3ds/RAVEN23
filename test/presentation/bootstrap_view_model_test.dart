@@ -68,7 +68,7 @@ void main() {
               {
                 'id': 'enkutatash',
                 'enabled': true,
-                'effect': {'enabled': true}
+                'effect': {'enabled': true, 'type': 'adey_flowers'}
               }
             ]
           },
@@ -180,7 +180,10 @@ void main() {
     expect(provider.displayDownloadButton, isTrue);
     expect(provider.displayLiveTV, isTrue);
     expect(provider.isForcedUpdate, isFalse);
-    expect(provider.activeOccasionalTheme, isNull);
+    // Local seasonal defaults remain available offline; the active preset
+    // depends on the current date and must not be hard-coded as null.
+    expect(provider.selectedOccasionalThemeId, 'automatic');
+    expect(provider.occasionalThemeCatalog.themes, isNotEmpty);
     expect(provider.configuredRaven23APIURL, 'https://fallback.test');
     vm.dispose();
     provider.dispose();
