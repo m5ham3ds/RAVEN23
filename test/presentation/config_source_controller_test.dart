@@ -201,8 +201,16 @@ void main() {
       await controller.hydrate();
       expectModern(abiDownloadUrl: 'https://download.test/arm64.apk');
 
-      respond('laravel');
+      // Switch back to a minimal Firebase snapshot. Same-source Laravel
+      // sparse updates preserve omitted keys, but a real authority switch must
+      // not leak Laravel-only runtime values into the Firebase fallback.
+      firebase.payload = firebaseConfigSnapshot({
+        'app_logo_url': 'Firebase minimal',
+        'enable_stream': true,
+      });
+      respond('firebase');
       await controller.onResume();
+      expect(provider.raven23Logo, 'Firebase minimal');
       expect(provider.bannerAdsForPlacement('downloads'), isNull);
       expect(provider.adBlockGateEnabled, isFalse);
       expect(provider.popupTrigger(PlaybackAdStage.download), isNull);
