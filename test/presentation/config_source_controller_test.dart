@@ -134,9 +134,10 @@ void main() {
         'player_exit_popup_relaunch_enabled': 'true',
         'player_exit_popup_relaunch_max_hours': '12',
         'telegram_channel_url': 'https://t.me/raven23',
-        'app_download_url_arm64_v8a': 'https://download.test/arm64.apk',
+        // Firebase no longer owns APK links; those are published by Laravel.
+        'app_download_url_arm64_v8a': 'https://obsolete-firebase.test/arm64.apk',
       });
-      void expectModern() {
+      void expectModern({String? abiDownloadUrl}) {
         expect(provider.remoteConfigApplied, isTrue);
         expect(provider.bannerAdNetwork, 'clickadu');
         expect(
@@ -157,7 +158,7 @@ void main() {
         expect(provider.telegramChannelUrl.toString(), 'https://t.me/raven23');
         expect(
           provider.abiDownloadUrls['arm64-v8a'],
-          'https://download.test/arm64.apk',
+          abiDownloadUrl,
         );
       }
 
@@ -192,13 +193,13 @@ void main() {
         },
       });
       await controller.onResume();
-      expectModern();
+      expectModern(abiDownloadUrl: 'https://download.test/arm64.apk');
       controller.dispose();
       provider.dispose();
       provider = AppDependencyProvider();
       controller = createController();
       await controller.hydrate();
-      expectModern();
+      expectModern(abiDownloadUrl: 'https://download.test/arm64.apk');
 
       respond('laravel');
       await controller.onResume();
@@ -213,7 +214,22 @@ void main() {
   test(
     'Laravel bootstrap works with Firebase disabled and never touches its SDK',
     () async {
+      await sharedPrefsSingleton.setString(
+        AppDependencies.RAVEN23_LOGO_URL,
+        'Legacy device logo',
+      );
+      await sharedPrefsSingleton.setString(
+        AppDependencies.RAVEN23_API_URL,
+        'https://legacy-scraper.test',
+      );
+      await sharedPrefsSingleton.setStringList(
+        AppDependencies.RAVEN23_API_INSTANCES,
+        ['https://legacy-a.test', 'https://legacy-b.test'],
+      );
+
       controller.dispose();
+      provider.dispose();
+      provider = AppDependencyProvider();
       controller = ConfigSourceController(
         repository,
         BootstrapViewModel(repository, provider),
@@ -223,11 +239,48 @@ void main() {
       );
 
       await controller.hydrate();
-      respond('laravel', logo: 'Production Laravel', stream: true);
+      expect(provider.raven23Logo, 'Legacy device logo');
+      expect(provider.raven23APIURL, 'https://legacy-scraper.test');
+      expect(provider.raven23APIInstances, [
+        'https://legacy-a.test',
+        'https://legacy-b.test',
+      ]);
+
+      adapter.enqueueJson({
+        'success': true,
+        'data': {
+          'config_source': 'laravel',
+          'updates': {
+            'forced_update': true,
+            'latest_version': '5.0.0',
+            'latest_build_number': 500,
+            'min_build_number': 450,
+            'app_download_url': 'https://download.test/raven23.apk',
+            'change_log': 'Runtime policy test',
+          },
+          'runtime_settings': {
+            'maintenance_mode': true,
+            'maintenance_message': 'Scheduled maintenance',
+          },
+        },
+      }, headers: {
+        'etag': ['"production-laravel-1"'],
+      });
       await controller.boot();
 
-      expect(provider.raven23Logo, 'Production Laravel');
-      expect(provider.displayWatchNowButton, isTrue);
+      // Sparse server policy updates must not wipe local fields that are not
+      // part of this public bootstrap contract.
+      expect(provider.raven23Logo, 'Legacy device logo');
+      expect(provider.raven23APIURL, 'https://legacy-scraper.test');
+      expect(provider.raven23APIInstances, [
+        'https://legacy-a.test',
+        'https://legacy-b.test',
+      ]);
+      expect(provider.isForcedUpdate, isTrue);
+      expect(provider.latestBuildNumber, 500);
+      expect(provider.minimumBuildNumber, 450);
+      expect(provider.maintenanceMode, isTrue);
+      expect(provider.maintenanceMessage, 'Scheduled maintenance');
       expect(firebase.fetches, 0);
       expect(firebase.updateSubscriptions, 0);
 
@@ -647,7 +700,7 @@ void main() {
       });
       respond('firebase');
       await controller.boot();
-      provider.selectOccasionalTheme('christmas');
+      provider.selectOccasionalTheme('remote_special_theme');
       provider.occasionalEffectsEnabled = false;
       expect(provider.activeOccasionalTheme?.id, 'christmas');
       expect(TMDB_API_KEY, 'Firebase key');
@@ -661,7 +714,7 @@ void main() {
       expect(TMDB_API_KEY, 'test');
       expect(provider.tmdbProxy, '');
       expect(provider.raven23APIInstances, isEmpty);
-      expect(provider.selectedOccasionalThemeId, 'christmas');
+      expect(provider.selectedOccasionalThemeId, 'remote_special_theme');
       expect(provider.activeOccasionalTheme?.id, 'christmas');
       expect(provider.shouldShowOccasionalEffects, isFalse);
       expect(provider.bannerConfigFor('hosted').enabled, isTrue);
@@ -734,23 +787,29 @@ void main() {
           'enabled': true,
           'allow_user_selection': true,
           'themes': [
-            {'id': 'christmas', 'enabled': true},
+            {
+              'id': 'remote_special_theme',
+              'enabled': true,
+              'primary_color': '#445566',
+              'secondary_color': '#778899',
+              'tertiary_color': '#AABBCC',
+            },
           ],
         }),
       });
       respond('firebase');
       await controller.boot();
-      provider.selectOccasionalTheme('christmas');
+      provider.selectOccasionalTheme('remote_special_theme');
       provider.occasionalEffectsEnabled = false;
       respond('laravel');
       await controller.onResume();
-      expect(provider.selectedOccasionalThemeId, 'christmas');
+      expect(provider.selectedOccasionalThemeId, 'remote_special_theme');
       expect(provider.activeOccasionalTheme, isNull);
       expect(
         sharedPrefsSingleton.getString(
           AppDependencies.OCCASIONAL_THEME_SELECTION,
         ),
-        'christmas',
+        'remote_special_theme',
       );
       controller.dispose();
       provider.dispose();

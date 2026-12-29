@@ -43,8 +43,13 @@ class ConfigRepository {
     return time is String ? DateTime.tryParse(time)?.toUtc() : null;
   }
 
-  Future<BootstrapConfig> loadCached({bool requireSource = false}) async {
-    final snapshot = _snapshot(requireSource: requireSource);
+  Future<BootstrapConfig> loadCached({
+    bool requireSource = false,
+    bool preferSnapshot = true,
+  }) async {
+    final snapshot = preferSnapshot
+        ? _snapshot(requireSource: requireSource)
+        : null;
     if (snapshot != null) {
       return BootstrapConfig.fromJson(snapshot['data'] as Map<String, dynamic>);
     }
@@ -126,19 +131,34 @@ class ConfigRepository {
       }
       final publishedData =
           Map<String, dynamic>.from(envelope['data'] as Map<String, dynamic>);
-      // Update-only bootstrap responses must not erase legacy config or the
-      // last validated full snapshot during rollout.
+      final publishedSource = publishedData['config_source'];
+      const supportedSources = {'firebase', 'laravel'};
+      // Validate the selector on this response, not after merging it with an
+      // older snapshot. Otherwise a missing/invalid selector can inherit the
+      // previous source while accidentally persisting the invalid response's
+      // ETag, making the bad candidate appear validated on the next resume.
+      if (publishedSource != null &&
+          !supportedSources.contains(publishedSource)) {
+        throw const FormatException('Invalid config source');
+      }
+      if (requireSource && !supportedSources.contains(publishedSource)) {
+        throw const FormatException('Missing config source');
+      }
+
+      // Keep the last good snapshot only while the same authority is active.
+      // A source change must not carry Firebase-only flags or theme data into
+      // Laravel (or vice versa). In Laravel-only builds, use the legacy local
+      // settings as the merge base instead of importing an old Firebase cache.
       final cachedBase = snapshot?['data'];
-      final baseConfig = cachedBase is Map<String, dynamic>
+      final sourceChanged = cachedBase is Map<String, dynamic> &&
+          publishedSource != null &&
+          cachedBase['config_source'] != publishedSource;
+      final baseConfig = cachedBase is Map<String, dynamic> && !sourceChanged
           ? Map<String, dynamic>.from(cachedBase)
           : requireSource
               ? const BootstrapConfig().toJson()
-              : (await loadCached()).toJson();
+              : (await loadCached(preferSnapshot: !sourceChanged)).toJson();
       final data = _mergeBootstrapData(baseConfig, publishedData);
-      if (requireSource &&
-          !{'firebase', 'laravel'}.contains(data['config_source'])) {
-        throw const FormatException('Invalid config source');
-      }
       if (data.containsKey('occasional_theme')) {
         try {
           final theme = data['occasional_theme'];
