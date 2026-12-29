@@ -99,6 +99,77 @@ class StreamDownloadStorePlayerContractTest {
     }
 
     @Test
+    fun streamingExportErrorsWaitForSourceCompletionInsteadOfFailingTheCard() {
+        assertTrue(shouldWaitForOfflineExportRecovery(Download.STATE_DOWNLOADING))
+        assertTrue(shouldWaitForOfflineExportRecovery(Download.STATE_QUEUED))
+        assertTrue(shouldWaitForOfflineExportRecovery(Download.STATE_STOPPED))
+        assertTrue(shouldWaitForOfflineExportRecovery(Download.STATE_RESTARTING))
+        assertFalse(shouldWaitForOfflineExportRecovery(Download.STATE_COMPLETED))
+        assertFalse(shouldWaitForOfflineExportRecovery(Download.STATE_FAILED))
+        assertEquals(
+            OfflineExportRecoveryDecision.WAIT_FOR_SOURCE,
+            offlineExportRecoveryDecision(Download.STATE_DOWNLOADING, false),
+        )
+    }
+
+    @Test
+    fun shortStagedExportIsRebuiltFromTheCompletedLocalCache() {
+        assertEquals(
+            OfflineExportRecoveryDecision.REBUILD_FROM_COMPLETED_CACHE,
+            offlineExportRecoveryDecision(Download.STATE_COMPLETED, false),
+        )
+        assertEquals(
+            OfflineExportRecoveryDecision.FINALIZE_STAGED_EXPORT,
+            offlineExportRecoveryDecision(Download.STATE_COMPLETED, true),
+        )
+        assertEquals(
+            OfflineExportRecoveryDecision.FAIL,
+            offlineExportRecoveryDecision(Download.STATE_FAILED, false),
+        )
+    }
+
+    @Test
+    fun assSubtitleIsConvertedToWebVttAndOverrideTagsNeverReachPlayerText() {
+        val source = """
+            [Script Info]
+            Title: Arabic test
+            [Events]
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            Dialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,مرحبا {\3c&HAA9600&\fnArabic Typesetting\fs28}بك\Nالسطر الثاني
+        """.trimIndent()
+        val normalized = OfflineSubtitleFormat.normalizeForPlayback(
+            source,
+            requestedFormat = "ass",
+            sourceUrl = "https://cdn.example/subtitle.ass?token=private",
+        )
+        assertEquals("vtt", normalized.extension)
+        assertTrue(normalized.content.startsWith("WEBVTT"))
+        assertTrue(normalized.content.contains("مرحبا بك\nالسطر الثاني"))
+        assertFalse(normalized.content.contains("{"))
+        assertFalse(normalized.content.contains("Arabic Typesetting"))
+        assertFalse(normalized.content.contains("\3c"))
+    }
+
+    @Test
+    fun ssaSidecarFormatIsRecognizedAndSanitizedForDisplay() {
+        assertEquals(
+            "vtt",
+            OfflineSubtitleFormat.extension("ssa", "https://cdn.example/track.ssa?token=private"),
+        )
+        assertEquals(
+            "Arabic",
+            OfflineSubtitleFormat.displayName(
+                "/data/user/0/com.raven23/files/offline_subtitles/Arabic.ass",
+                "https://cdn.example/track.ssa",
+            ),
+        )
+        assertEquals(
+            "English",
+            OfflineSubtitleFormat.displayName("English.srt", "https://cdn.example/caption.srt"),
+        )
+    }
+
+    @Test
     fun hlsOfflineManifestRequiresEndListAndKnownDuration() {
         assertEquals(null, hlsOfflineDurationMs(false, 42_000_000L))
         assertEquals(null, hlsOfflineDurationMs(true, 0L))

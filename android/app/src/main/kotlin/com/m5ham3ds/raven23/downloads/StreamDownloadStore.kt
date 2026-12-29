@@ -695,41 +695,43 @@ class StreamDownloadStore private constructor(context: Context) {
             return
         }
 
-        val name = (arguments["subtitleTrackName"] as? String).orEmpty()
-            .ifBlank { "Original subtitle" }
-        val extension = OfflineSubtitleFormat.extension(
-            requestedFormat = arguments["subtitleTrackFormat"] as? String,
-            sourceUrl = url,
-        )
+        val rawName = (arguments["subtitleTrackName"] as? String).orEmpty()
+        val headers = buildMap {
+            (arguments["subtitleTrackHeaders"] as? Map<*, *>)?.forEach { (key, value) ->
+                if (key is String && value is String) put(key, value)
+            }
+        }
         if (!subtitleDirectory.exists() && !subtitleDirectory.mkdirs()) {
             metadata.put("subtitleStatus", "failed")
             metadata.put("subtitleError", "Could not create the offline subtitle directory.")
             return
         }
         deleteSubtitle(id)
-        val output = subtitleFile(id, extension)
-        val headers = buildMap {
-            (arguments["subtitleTrackHeaders"] as? Map<*, *>)?.forEach { (key, value) ->
-                if (key is String && value is String) put(key, value)
-            }
-        }
+        var output: File? = null
         try {
-            if (content.isNotBlank()) {
-                val persistedContent = if (
-                    extension == "srt" &&
-                    content.trimStart().startsWith("WEBVTT", ignoreCase = true)
-                ) {
-                    OfflineSubtitleFormat.webVttToSrt(content)
-                } else {
-                    content
-                }
-                output.writeText(persistedContent, StandardCharsets.UTF_8)
+            val rawContent = if (content.isNotBlank()) {
+                content
             } else {
                 val dataSource = httpFactory(headers).createDataSource()
-                DataSourceInputStream(dataSource, DataSpec(Uri.parse(url))).use { input ->
-                    output.outputStream().use(input::copyTo)
+                val bytes = DataSourceInputStream(dataSource, DataSpec(Uri.parse(url))).use { input ->
+                    input.readBytes()
                 }
+                if (bytes.size > MAX_SUBTITLE_BYTES) {
+                    throw IOException("Selected subtitle exceeds the 12 MB offline limit.")
+                }
+                String(bytes, StandardCharsets.UTF_8)
             }
+            if (rawContent.toByteArray(StandardCharsets.UTF_8).size > MAX_SUBTITLE_BYTES) {
+                throw IOException("Selected subtitle exceeds the 12 MB offline limit.")
+            }
+            val normalized = OfflineSubtitleFormat.normalizeForPlayback(
+                content = rawContent,
+                requestedFormat = arguments["subtitleTrackFormat"] as? String,
+                sourceUrl = url,
+            )
+            val name = OfflineSubtitleFormat.displayName(rawName, url)
+            output = subtitleFile(id, normalized.extension)
+            output.writeText(normalized.content, StandardCharsets.UTF_8)
             if (output.length() > 0L) {
                 metadata.put("offlineSubtitlePath", output.absolutePath)
                 metadata.put("offlineSubtitleName", name)
@@ -741,7 +743,7 @@ class StreamDownloadStore private constructor(context: Context) {
                 metadata.put("subtitleError", "The downloaded subtitle file is empty.")
             }
         } catch (error: Exception) {
-            output.delete()
+            output?.delete()
             metadata.put("subtitleStatus", "failed")
             metadata.put("subtitleError", error.message ?: "Subtitle download failed.")
             // A subtitle failure must not prevent the video itself downloading.
