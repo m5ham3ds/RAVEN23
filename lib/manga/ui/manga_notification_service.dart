@@ -35,6 +35,18 @@ class MangaNotificationService {
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     );
     await _plugin.initialize(settings);
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        'raven23_notifications',
+        'RAVEN23 notifications',
+        description: 'Notifications from RAVEN23 and its administrators',
+        importance: Importance.high,
+      ),
+    );
     _initialized = true;
   }
 

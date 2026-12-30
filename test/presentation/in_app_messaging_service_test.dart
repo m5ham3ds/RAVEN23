@@ -114,6 +114,14 @@ void main() {
     push.foreground.add({'type': 'config_updated'});
     await tester.pump();
     expect(hints, before + 1);
+    push.foreground.add({
+      'type': 'config_refresh',
+      'refresh_config': '1',
+      'title': 'Settings updated',
+      'body': 'The latest settings will be applied.',
+    });
+    await tester.pump();
+    expect(hints, before + 2);
     InAppMessagingService.dispose();
     push.foreground.add({'title': 'Disposed'});
     push.opened.add({'title': 'Disposed tap'});

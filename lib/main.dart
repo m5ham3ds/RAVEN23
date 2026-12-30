@@ -2,6 +2,10 @@ import 'presentation/session/firebase_session_bridge.dart';
 import 'data/sources/legacy_firebase_session.dart';
 import 'presentation/notifications/in_app_message_controller.dart';
 import 'presentation/notifications/notification_controller.dart';
+import 'data/repositories/push_message_repository.dart';
+import 'data/sources/push_messaging_client.dart';
+import 'presentation/notifications/device_registration_controller.dart';
+import 'presentation/notifications/push_message_controller.dart';
 import 'services/in_app_messaging_service.dart';
 import 'data/sync/sync_runtime.dart';
 import 'data/sync/library_scope.dart';
@@ -85,7 +89,7 @@ Future<DevicePresentation> appInitialize({
   // Legacy Firebase adapters remain opt-in for the old-session migration
   // window. Explicit options keep this compatibility path independent of the
   // Google Services Gradle plugin; Google Sign-In uses its own OAuth contract.
-  if (AppRuntime.firebaseEnabled) {
+  if (AppRuntime.firebaseEnabled || AppRuntime.fcmPushEnabled) {
     await Firebase.initializeApp(options: LegacyFirebaseOptions.android);
   }
 
@@ -372,7 +376,35 @@ void main() async {
     InAppMessagingService.present,
     publicAnnouncementsEnabled: AppRuntime.publicAnnouncementsEnabled,
   );
-  final notifications = NotificationController(messages: messages);
+  final PushMessagingClient? pushMessaging =
+      AppRuntime.fcmPushEnabled ? SdkPushMessagingClient() : null;
+  final DeviceRegistrationController? deviceRegistration =
+      pushMessaging == null
+          ? null
+          : DeviceRegistrationController(
+              injector.deviceRepository,
+              injector.session,
+              injector.kvStore,
+              pushMessaging,
+              platform: Platform.operatingSystem,
+              appVersion: currentAppVersion,
+              canRegister: () =>
+                  MangaNotificationService.instance.areNotificationsEnabled,
+            );
+  final PushMessageController? pushMessages = pushMessaging == null
+      ? null
+      : PushMessageController(
+          PushMessageRepository(injector.laravelDio),
+          messages,
+          currentOwner: () => injector.session.accountId.value,
+          currentToken: () => injector.session.token,
+        );
+  final notifications = NotificationController(
+    messages: messages,
+    devices: deviceRegistration,
+    messaging: pushMessaging,
+    pushMessages: pushMessages,
+  );
   NetworkRuntime.configure(
     publicDio: injector.publicDio,
     httpCache: injector.httpCache,

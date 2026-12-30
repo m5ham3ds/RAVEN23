@@ -13,6 +13,11 @@ class AppRuntime {
       bool.fromEnvironment('ENABLE_FIREBASE', defaultValue: false) &&
           !localDevelopment;
 
+  /// FCM runs independently from legacy Firebase Auth and Remote Config.
+  static const bool fcmPushEnabled =
+      bool.fromEnvironment('ENABLE_FCM_PUSH', defaultValue: false) &&
+          !localDevelopment;
+
   /// Local development suppresses Firebase SDK initialization, but Google
   /// identity sign-in is still available through the platform identity client.
   static const bool googleSignInAvailable = true;

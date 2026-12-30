@@ -10,7 +10,8 @@ class DeviceRegistrationController {
       this.repository, this.session, this.store, this.messaging,
       {required this.platform,
       required this.appVersion,
-      this.provider = 'fcm'});
+      this.provider = 'fcm',
+      this.canRegister});
   final DeviceRepository repository;
   final SessionViewModel session;
   final KvStore store;
@@ -18,6 +19,7 @@ class DeviceRegistrationController {
   final String platform;
   final String provider;
   final String appVersion;
+  final Future<bool> Function()? canRegister;
   static const _receiptKey = 'notifications.device.registration';
   StreamSubscription<String>? _subscription;
   Future<void>? _inFlight;
@@ -76,6 +78,13 @@ class DeviceRegistrationController {
       if (_disposed || owner == null || authToken == null) return;
       final generation = _generation;
       try {
+        if (canRegister != null && !await canRegister!()) return;
+        if (_disposed ||
+            generation != _generation ||
+            session.accountId.value != owner ||
+            session.token != authToken) {
+          continue;
+        }
         final token = provider == 'onesignal'
             ? await messaging.getToken()
             : _token ?? await messaging.getToken();

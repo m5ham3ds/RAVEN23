@@ -107,8 +107,11 @@ class _Raven23AppState extends State<Raven23App>
       // The first check can run before config supplies the proxy URL.
       unawaited(_checkTmdb());
       if (widget.notifications?.pushEnabled == true) {
-        await requestNotificationPermissions();
-        if (mounted) await widget.notifications?.devices?.onResume();
+        final granted =
+            await MangaNotificationService.instance.requestPermission();
+        if (mounted && granted) {
+          await widget.notifications?.devices?.onResume();
+        }
       }
     }
   }

@@ -134,6 +134,18 @@ void main() {
     await controller.receive(hint);
     expect(shown, isEmpty);
   });
+  test('ADMIN FCM campaign payloads use the common in-app presentation queue',
+      () async {
+    await controller.receive({
+      'type': 'admin_push',
+      'event_id': 'campaign-23',
+      'title': 'Service update',
+      'body': 'A new version is available.',
+    });
+    expect(shown.single.title, 'Service update');
+    expect(shown.single.body, 'A new version is available.');
+  });
+
   test('legacy announcement payloads still use the common presentation queue',
       () async {
     await controller.receive(
@@ -159,6 +171,52 @@ void main() {
     expect(shown, isEmpty);
     expect(h.adapter.requests.length, 1);
   });
+  test('FCM registration uses the authenticated Laravel device contract',
+      () async {
+    await login(9);
+    final push = FakePushMessaging()
+      ..token = 'fcm-device-token-for-raven23-test-0001';
+    final registration = DeviceRegistrationController(
+      DeviceRepository(h.dio), h.session, h.preferences, push,
+      platform: 'android', appVersion: '4.4.0');
+    addTearDown(() async {
+      registration.dispose();
+      await push.dispose();
+    });
+    h.adapter.enqueueJson({'success': true});
+    await registration.boot();
+    final request = h.adapter.requests.last;
+    expect(request.method, 'POST');
+    expect(request.path, 'devices/register');
+    expect(request.headers['Authorization'], 'Bearer token-9');
+    expect(request.data, {
+      'fcm_token': 'fcm-device-token-for-raven23-test-0001',
+      'platform': 'android',
+      'app_version': '4.4.0',
+    });
+  });
+
+  test('FCM registration waits until notification permission is granted',
+      () async {
+    await login(10);
+    var permissionGranted = false;
+    final push = FakePushMessaging();
+    final registration = DeviceRegistrationController(
+      DeviceRepository(h.dio), h.session, h.preferences, push,
+      platform: 'android', appVersion: '4.4.0',
+      canRegister: () async => permissionGranted);
+    addTearDown(() async {
+      registration.dispose();
+      await push.dispose();
+    });
+    await registration.boot();
+    expect(h.adapter.requests, isEmpty);
+    permissionGranted = true;
+    h.adapter.enqueueJson({'success': true});
+    await registration.onResume();
+    expect(h.adapter.requests.single.path, 'devices/register');
+  });
+
   test(
       'OneSignal registration uses subscription IDs and removes opted out associations',
       () async {

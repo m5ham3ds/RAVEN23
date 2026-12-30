@@ -23,13 +23,22 @@ class SdkPushMessagingClient implements PushMessagingClient {
 
   @override
   Stream<String> get tokenRefresh => _sdk.onTokenRefresh;
-  Map<String, dynamic> _data(RemoteMessage message) => {
+  static Map<String, dynamic> dataFromMessage(RemoteMessage message) => {
         ...message.data,
+        if (!message.data.containsKey('title') &&
+            (message.notification?.title?.isNotEmpty ?? false))
+          'title': message.notification!.title!,
+        if (!message.data.containsKey('body') &&
+            (message.notification?.body?.isNotEmpty ?? false))
+          'body': message.notification!.body!,
         if (!message.data.containsKey('announcement_id') &&
             !message.data.containsKey('id') &&
             message.messageId != null)
           'id': 'fcm:${message.messageId}',
       };
+
+  Map<String, dynamic> _data(RemoteMessage message) =>
+      dataFromMessage(message);
   @override
   Stream<Map<String, dynamic>> get foregroundMessages =>
       FirebaseMessaging.onMessage.map(_data);
