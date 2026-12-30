@@ -5,31 +5,51 @@ import 'package:raven23/models/in_app_message_payload.dart';
 typedef MessagePresenter = Future<bool> Function(
     InAppMessagePayload payload, Future<void> Function() acknowledge);
 
-/// Coordinates public announcements and push messages through one presentation queue.
-/// A presenter acknowledges when UI opens, rather than when it is dismissed.
+/// Coordinates authenticated in-app announcements and push messages through
+/// one presentation queue. An announcement is acknowledged when its modal
+/// opens, not when the user dismisses it.
 class InAppMessageController {
-  InAppMessageController(this.repository, this.store, this.present,
-      {DateTime Function()? now, this.publicAnnouncementsEnabled = true})
-      : _now = now ?? DateTime.now {
+  InAppMessageController(
+    this.repository,
+    this.store,
+    this.present, {
+    DateTime Function()? now,
+    this.publicAnnouncementsEnabled = true,
+    this.currentOwner,
+  }) : _now = now ?? DateTime.now {
     _seen.addAll(store.getStringList(_seenKey) ?? const []);
   }
+
   final AnnouncementRepository repository;
   final KvStore store;
   final MessagePresenter present;
   final DateTime Function() _now;
   final bool publicAnnouncementsEnabled;
+  final String? Function()? currentOwner;
+
   static const _seenKey = 'notifications.announcements.shown';
   final _seen = <String>{};
   final _pendingIds = <String>{};
-  final _queue =
-      <({InAppMessagePayload payload, bool Function()? canPresent})>[];
-  Future<void>? _polling;
+  final _queue = <({
+    InAppMessagePayload payload,
+    bool Function()? canPresent,
+    String? owner,
+  })>[];
+  final Map<String?, Future<void>> _polling = {};
   Future<void>? _draining;
   bool _disposed = false;
 
   Future<void> boot() {
     if (_disposed || !publicAnnouncementsEnabled) return Future.value();
-    return _polling ??= _poll().whenComplete(() => _polling = null);
+    final owner = currentOwner?.call();
+    if (currentOwner != null && (owner == null || owner.trim().isEmpty)) {
+      return Future.value();
+    }
+    return _polling.putIfAbsent(owner, () {
+      return _poll(owner).whenComplete(() {
+        _polling.remove(owner);
+      });
+    });
   }
 
   Future<void> onResume() async {
@@ -38,11 +58,29 @@ class InAppMessageController {
     await boot();
   }
 
-  Future<void> _poll() async {
-    final result = await repository.fetchActive();
+  Future<void> onAccountChanged() async {
     if (_disposed) return;
+    final owner = currentOwner?.call();
+    _queue.removeWhere(
+      (entry) => entry.owner != null && entry.owner != owner,
+    );
+    await onReady();
+    await boot();
+  }
+
+  Future<void> _poll(String? owner) async {
+    final result = await repository.fetchActive(owner: owner);
+    if (_disposed ||
+        (currentOwner != null && currentOwner?.call() != owner)) {
+      return;
+    }
     for (final message in result.getOrElse((_) => [])) {
-      _enqueue(message.toPayload());
+      _enqueue(
+        message.toPayload(),
+        owner: owner,
+        canPresent:
+            currentOwner == null ? null : () => currentOwner?.call() == owner,
+      );
     }
     await onReady();
   }
@@ -63,7 +101,11 @@ class InAppMessageController {
         (payload.endsAt == null || !now.isAfter(payload.endsAt!));
   }
 
-  void _enqueue(InAppMessagePayload payload, {bool Function()? canPresent}) {
+  void _enqueue(
+    InAppMessagePayload payload, {
+    bool Function()? canPresent,
+    String? owner,
+  }) {
     if (_disposed ||
         (canPresent != null && !canPresent()) ||
         !_active(payload) ||
@@ -72,11 +114,13 @@ class InAppMessageController {
     }
     final id = payload.id;
     if (id != null && (_seen.contains(id) || !_pendingIds.add(id))) return;
-    _queue.add((payload: payload, canPresent: canPresent));
+    _queue.add((payload: payload, canPresent: canPresent, owner: owner));
   }
 
-  Future<void> offer(InAppMessagePayload payload,
-      {bool Function()? canPresent}) {
+  Future<void> offer(
+    InAppMessagePayload payload, {
+    bool Function()? canPresent,
+  }) {
     _enqueue(payload, canPresent: canPresent);
     return onReady();
   }
@@ -105,11 +149,14 @@ class InAppMessageController {
           try {
             await store.setStringList(_seenKey, _seen.toList());
           } catch (_) {
-            /* Keep session deduplication if storage is unavailable. */
+            // Keep session deduplication if local storage is unavailable.
+          }
+          if (payload.isAnnouncement && entry.owner != null) {
+            await repository.markRead(payload.id!, owner: entry.owner!);
           }
         });
       } catch (_) {
-        /* An unavailable navigator retries on the next ready/resume. */
+        // An unavailable navigator retries on the next ready/resume.
       }
       if (!displayed && !acknowledged && !_disposed) {
         _queue.insert(0, entry);
@@ -123,5 +170,6 @@ class InAppMessageController {
     _disposed = true;
     _queue.clear();
     _pendingIds.clear();
+    _polling.clear();
   }
 }

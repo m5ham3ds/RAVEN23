@@ -8,6 +8,7 @@ class InAppMessagePayload {
   final String? actionUrl;
   final String? buttonText;
   final String displayType; // 'modal', 'bottom_sheet', 'banner'
+  final bool isAnnouncement;
 
   InAppMessagePayload({
     this.id,
@@ -19,6 +20,7 @@ class InAppMessagePayload {
     this.actionUrl,
     this.buttonText,
     this.displayType = 'modal',
+    this.isAnnouncement = false,
   });
 
   factory InAppMessagePayload.fromMap(Map<String, dynamic> data) {
@@ -33,6 +35,7 @@ class InAppMessagePayload {
       actionUrl: (data['action_url'] ?? data['actionUrl'])?.toString(),
       buttonText: (data['button_text'] ?? data['buttonText'])?.toString(),
       displayType: (data['display_type'] ?? data['displayType'] ?? 'modal').toString().toLowerCase(),
+      isAnnouncement: data['is_announcement'] == true,
     );
   }
 
@@ -47,6 +50,7 @@ class InAppMessagePayload {
       'action_url': actionUrl,
       'button_text': buttonText,
       'display_type': displayType,
+      'is_announcement': isAnnouncement,
     };
   }
 }

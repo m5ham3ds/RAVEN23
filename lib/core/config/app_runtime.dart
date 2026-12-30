@@ -34,10 +34,10 @@ class AppRuntime {
   }) =>
       !localOnly && (!debugMode || configMigrationEnabled);
 
-  /// Public Laravel announcements stay off until Backend publishes and tests
-  /// the matching messages/active API contract.
+  /// Authenticated Laravel announcements are presented inside the app,
+  /// independently from FCM/OneSignal delivery.
   static const bool publicAnnouncementsEnabled = bool.fromEnvironment(
     'RAVEN23_PUBLIC_ANNOUNCEMENTS_ENABLED',
-    defaultValue: false,
+    defaultValue: true,
   );
 }

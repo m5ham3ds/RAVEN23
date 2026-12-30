@@ -375,6 +375,7 @@ void main() async {
     injector.kvStore,
     InAppMessagingService.present,
     publicAnnouncementsEnabled: AppRuntime.publicAnnouncementsEnabled,
+    currentOwner: () => injector.session.accountId.value,
   );
   final PushMessagingClient? pushMessaging =
       AppRuntime.fcmPushEnabled ? SdkPushMessagingClient() : null;
@@ -405,6 +406,7 @@ void main() async {
     devices: deviceRegistration,
     messaging: pushMessaging,
     pushMessages: pushMessages,
+    accountChanges: injector.session.accountId,
   );
   NetworkRuntime.configure(
     publicDio: injector.publicDio,
