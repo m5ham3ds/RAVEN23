@@ -149,44 +149,10 @@ class DeviceRepository {
 
   bool _validDeviceId(Object? value) =>
       value is String &&
-      RegExp(r'^[0-9a-fA-F-]{36}    String subscriptionId, {
-    required String owner,
-  }) async {
-    if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(subscriptionId)) return;
-    try {
-      await dio.delete<dynamic>(
-        'push/subscriptions/$subscriptionId',
-        options: Options(extra: {
-          'sessionOwner': owner,
-          'cachePolicy': CachePolicy.noStore,
-        }),
-      );
-    } catch (_) {
-      // The token association is also removed on server logout.
-    }
-  }
-}
-).hasMatch(value);
+      RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(value);
 
   bool _validFingerprint(Object? value) =>
-      value is String && RegExp(r'^[a-f0-9]{64}    String subscriptionId, {
-    required String owner,
-  }) async {
-    if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(subscriptionId)) return;
-    try {
-      await dio.delete<dynamic>(
-        'push/subscriptions/$subscriptionId',
-        options: Options(extra: {
-          'sessionOwner': owner,
-          'cachePolicy': CachePolicy.noStore,
-        }),
-      );
-    } catch (_) {
-      // The token association is also removed on server logout.
-    }
-  }
-}
-).hasMatch(value);
+      value is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
 
   bool _validDeviceName(Object? value) =>
       value is String && value.trim().isNotEmpty && value.length <= 100;
