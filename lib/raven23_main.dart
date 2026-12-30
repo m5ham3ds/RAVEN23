@@ -39,6 +39,7 @@ import 'video_providers/source_catalog_bootstrap_runtime.dart';
 import 'services/firebase_config_controller.dart';
 import 'core/config/app_runtime.dart';
 import 'manga/mihon/mihon_default_extension_installer.dart';
+import 'manga/ui/manga_notification_service.dart';
 import 'services/firebase_backend_config_controller.dart';
 import 'presentation/config/refresh_controller.dart';
 import 'mobile/app/mobile_shell.dart';
