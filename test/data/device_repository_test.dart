@@ -22,14 +22,31 @@ void main() {
         {'success': true, 'message': 'Device registered successfully.'});
     expect(
         await DeviceRepository(h.dio)
-            .register('fcm-token', 'tv', '4.3.0', owner: 'user:7'),
+            .register(
+              'fcm-token',
+              'tv',
+              '4.3.0',
+              owner: 'user:7',
+              deviceIdentity: {
+                'device_id': '11111111-2222-4333-8444-555555555555',
+                'device_fingerprint': 'a' * 64,
+                'device_name': 'Honor Android',
+                'platform': 'tv',
+              },
+            ),
         isA<Ok<void>>());
     final request = h.adapter.requests.last;
     expect(request.uri.path, '/api/v1/devices/register');
     expect(request.method, 'POST');
     expect(request.headers['Authorization'], 'Bearer 7|sanitized-test-token');
-    expect(request.data,
-        {'fcm_token': 'fcm-token', 'platform': 'tv', 'app_version': '4.3.0'});
+    expect(request.data, {
+      'fcm_token': 'fcm-token',
+      'platform': 'tv',
+      'app_version': '4.3.0',
+      'device_id': '11111111-2222-4333-8444-555555555555',
+      'device_fingerprint': 'a' * 64,
+      'device_name': 'Honor Android',
+    });
     expect(request.extra['cachePolicy'], CachePolicy.noStore);
   });
 

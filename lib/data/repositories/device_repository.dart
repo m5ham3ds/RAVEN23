@@ -112,6 +112,7 @@ class DeviceRepository {
     String appVersion, {
     required String owner,
     String provider = 'fcm',
+    Map<String, Object>? deviceIdentity,
   }) async {
     try {
       final response = await dio.post<dynamic>(
@@ -122,7 +123,13 @@ class DeviceRepository {
           else
             'fcm_token': fcmToken,
           'platform': platform,
-          'app_version': appVersion
+          'app_version': appVersion,
+          if (_validDeviceId(deviceIdentity?['device_id']))
+            'device_id': deviceIdentity!['device_id'],
+          if (_validFingerprint(deviceIdentity?['device_fingerprint']))
+            'device_fingerprint': deviceIdentity!['device_fingerprint'],
+          if (_validDeviceName(deviceIdentity?['device_name']))
+            'device_name': deviceIdentity!['device_name'],
         },
         options: Options(extra: {
           'sessionOwner': owner,
@@ -139,6 +146,50 @@ class DeviceRepository {
       return Result.err(failureForDio(error));
     }
   }
+
+  bool _validDeviceId(Object? value) =>
+      value is String &&
+      RegExp(r'^[0-9a-fA-F-]{36}    String subscriptionId, {
+    required String owner,
+  }) async {
+    if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(subscriptionId)) return;
+    try {
+      await dio.delete<dynamic>(
+        'push/subscriptions/$subscriptionId',
+        options: Options(extra: {
+          'sessionOwner': owner,
+          'cachePolicy': CachePolicy.noStore,
+        }),
+      );
+    } catch (_) {
+      // The token association is also removed on server logout.
+    }
+  }
+}
+).hasMatch(value);
+
+  bool _validFingerprint(Object? value) =>
+      value is String && RegExp(r'^[a-f0-9]{64}    String subscriptionId, {
+    required String owner,
+  }) async {
+    if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(subscriptionId)) return;
+    try {
+      await dio.delete<dynamic>(
+        'push/subscriptions/$subscriptionId',
+        options: Options(extra: {
+          'sessionOwner': owner,
+          'cachePolicy': CachePolicy.noStore,
+        }),
+      );
+    } catch (_) {
+      // The token association is also removed on server logout.
+    }
+  }
+}
+).hasMatch(value);
+
+  bool _validDeviceName(Object? value) =>
+      value is String && value.trim().isNotEmpty && value.length <= 100;
 
   Future<void> unregister(
     String subscriptionId, {

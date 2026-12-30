@@ -15,7 +15,14 @@ void main() {
   late DeviceRegistrationController controller;
   DeviceRegistrationController create() => DeviceRegistrationController(
       DeviceRepository(h.dio), h.session, h.preferences, push,
-      platform: 'android', appVersion: '4.3.0');
+      platform: 'android',
+      appVersion: '4.3.0',
+      deviceFields: () async => {
+        'device_id': '11111111-2222-4333-8444-555555555555',
+        'device_fingerprint': 'a' * 64,
+        'device_name': 'Honor Android',
+        'platform': 'android',
+      });
   setUp(() async {
     h = await SessionHarness.create();
     push = FakePushMessaging();
@@ -44,6 +51,10 @@ void main() {
     registered();
     await controller.boot();
     expect(h.adapter.requests.last.uri.path, '/api/v1/devices/register');
+    expect(h.adapter.requests.last.data['device_id'],
+        '11111111-2222-4333-8444-555555555555');
+    expect(h.adapter.requests.last.data['device_fingerprint'], 'a' * 64);
+    expect(h.adapter.requests.last.data['device_name'], 'Honor Android');
     await controller.onResume();
     await controller.onResume();
     expect(h.adapter.requests.length, 2);
@@ -53,6 +64,9 @@ void main() {
       'token': 'device-token',
       'platform': 'android',
       'app_version': '4.3.0',
+      'device_id': '11111111-2222-4333-8444-555555555555',
+      'device_fingerprint': 'a' * 64,
+      'device_name': 'Honor Android',
     });
   });
   test(

@@ -11,7 +11,8 @@ class DeviceRegistrationController {
       {required this.platform,
       required this.appVersion,
       this.provider = 'fcm',
-      this.canRegister});
+      this.canRegister,
+      this.deviceFields});
   final DeviceRepository repository;
   final SessionViewModel session;
   final KvStore store;
@@ -20,6 +21,7 @@ class DeviceRegistrationController {
   final String provider;
   final String appVersion;
   final Future<bool> Function()? canRegister;
+  final Future<Map<String, Object>> Function()? deviceFields;
   static const _receiptKey = 'notifications.device.registration';
   StreamSubscription<String>? _subscription;
   Future<void>? _inFlight;
@@ -112,12 +114,27 @@ class DeviceRegistrationController {
           return;
         }
         _token = token;
+        final identity = await deviceFields?.call() ?? const <String, Object>{};
+        if (_disposed ||
+            generation != _generation ||
+            session.accountId.value != owner ||
+            session.token != authToken) {
+          continue;
+        }
+        final registrationPlatform =
+            identity['platform'] is String ? identity['platform']! as String : platform;
         final receipt = {
           'owner': owner,
           'provider': provider,
           'token': token,
-          'platform': platform,
+          'platform': registrationPlatform,
           'app_version': appVersion,
+          if (identity['device_id'] is String)
+            'device_id': identity['device_id'],
+          if (identity['device_fingerprint'] is String)
+            'device_fingerprint': identity['device_fingerprint'],
+          if (identity['device_name'] is String)
+            'device_name': identity['device_name'],
         };
         final previous = store.getJson(_receiptKey);
         if (!_forceRegistration &&
@@ -126,8 +143,14 @@ class DeviceRegistrationController {
                 .every((entry) => previous[entry.key] == entry.value)) {
           continue;
         }
-        final result = await repository.register(token, platform, appVersion,
-            owner: owner, provider: provider);
+        final result = await repository.register(
+          token,
+          registrationPlatform,
+          appVersion,
+          owner: owner,
+          provider: provider,
+          deviceIdentity: identity,
+        );
         if (!_disposed &&
             generation == _generation &&
             session.accountId.value == owner &&

@@ -51,6 +51,7 @@ class AppInjector {
     required this.configRepository,
     required this.adsRepository,
     required this.deviceRepository,
+    required this.deviceIdentity,
     required this.announcementRepository,
     required this.session,
     required this.syncCoordinator,
@@ -72,6 +73,7 @@ class AppInjector {
   final ConfigRepository configRepository;
   final AdsRepository adsRepository;
   final DeviceRepository deviceRepository;
+  final DeviceIdentity deviceIdentity;
   final AnnouncementRepository announcementRepository;
   final SessionViewModel session;
   final LaravelSyncCoordinator syncCoordinator;
@@ -130,8 +132,13 @@ Future<AppInjector> buildInjector({
   final publicClient = createPublicDio(config, dio: publicDio, httpCache: cache);
   final laravelClient = createLaravelDio(config, dio: laravelDio, httpCache: cache);
   final tokens = tokenStore ?? SecureTokenStore();
-  final auth = AuthRepository(LaravelApi(laravelClient),
-      deviceFields: DeviceIdentity(preferences).fields);
+  // Share one stable identity source between authentication and push
+  // registration so every backend record describes the same installation.
+  final deviceIdentity = DeviceIdentity(preferences);
+  final auth = AuthRepository(
+    LaravelApi(laravelClient),
+    deviceFields: deviceIdentity.fields,
+  );
   final flags = migrationFlags ?? MigrationFlags.fromRuntime();
   final clock = serverClock ?? ServerClock(preferences);
   final syncEnabled = flags.auth && flags.sync;
@@ -186,6 +193,7 @@ Future<AppInjector> buildInjector({
     configRepository: ConfigRepository(laravelClient, preferences),
     adsRepository: AdsRepository(laravelClient),
     deviceRepository: DeviceRepository(laravelClient),
+    deviceIdentity: deviceIdentity,
     announcementRepository: AnnouncementRepository(laravelClient),
     session: session,
     syncCoordinator: sync,

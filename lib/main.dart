@@ -388,6 +388,7 @@ void main() async {
               pushMessaging,
               platform: Platform.operatingSystem,
               appVersion: currentAppVersion,
+              deviceFields: injector.deviceIdentity.fields,
               canRegister: () =>
                   MangaNotificationService.instance.areNotificationsEnabled,
             );
