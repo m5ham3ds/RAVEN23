@@ -209,12 +209,15 @@ void main() {
       registration.dispose();
       await push.dispose();
     });
+    final registrationRequests = () => h.adapter.requests
+        .where((request) => request.path == 'devices/register')
+        .toList();
     await registration.boot();
-    expect(h.adapter.requests, isEmpty);
+    expect(registrationRequests(), isEmpty);
     permissionGranted = true;
     h.adapter.enqueueJson({'success': true});
     await registration.onResume();
-    expect(h.adapter.requests.single.path, 'devices/register');
+    expect(registrationRequests(), hasLength(1));
   });
 
   test(

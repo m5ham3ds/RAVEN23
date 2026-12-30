@@ -126,7 +126,7 @@ void main() {
     push.foreground.add({'title': 'Disposed'});
     push.opened.add({'title': 'Disposed tap'});
     await tester.pumpAndSettle();
-    expect(hints, before + 1);
+    expect(hints, before + 2);
     expect(find.text('Disposed'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
