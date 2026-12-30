@@ -10,9 +10,12 @@ String _announcementId(Object? value) {
   final id = '$value'.trim();
   final numeric = int.tryParse(id);
   if (numeric != null && numeric > 0) return id;
-  if (RegExp(
-    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}
-
+  final uuidPattern = RegExp(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+  );
+  if (uuidPattern.hasMatch(id)) return id.toLowerCase();
+  throw const FormatException('Invalid announcement id');
+}
 @freezed
 class Announcement with _$Announcement {
   const Announcement._();
