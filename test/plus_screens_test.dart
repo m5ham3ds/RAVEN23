@@ -291,12 +291,16 @@ void main() {
     expect(find.text('Watch a rewarded ad'), findsOneWidget);
 
     // The redemption feature sits below the daily tasks in a lazy list.
-    // Scroll the earn-points page before asking Flutter to build its card.
-    await tester.drag(
-      find.byKey(const PageStorageKey<String>('plus-earn-points')),
-      const Offset(0, -720),
+    // Move that list's own scroll position so PageView hit testing cannot
+    // redirect a synthetic drag to the neighbouring page.
+    final earnScrollable = find.descendant(
+      of: find.byKey(const PageStorageKey<String>('plus-earn-points')),
+      matching: find.byType(Scrollable),
     );
-    await tester.pump(const Duration(milliseconds: 500));
+    final earnScrollState =
+        tester.state<ScrollableState>(earnScrollable.first);
+    earnScrollState.position.jumpTo(earnScrollState.position.maxScrollExtent);
+    await tester.pump();
     expect(find.text('Use your points for Plus'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Weekly Challenge'));
