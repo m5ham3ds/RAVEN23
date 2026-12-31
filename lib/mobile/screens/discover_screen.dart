@@ -52,6 +52,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         DiscoverKind.anime: DiscoverQuery(DiscoverKind.anime),
       };
   DiscoverKind _kind = DiscoverKind.movie;
+  double _horizontalDragDistance = 0;
 
   /// What each set of choices finds, by request; kept so going back to a
   /// set of choices shows its count at once.
@@ -98,13 +99,24 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     _count();
   }
 
+  void _onHorizontalDragStart(DragStartDetails details) {
+    _horizontalDragDistance = 0;
+  }
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    _horizontalDragDistance += details.delta.dx;
+  }
+
   void _handleHorizontalSwipe(DragEndDetails details) {
+    final dragDistance = _horizontalDragDistance;
+    _horizontalDragDistance = 0;
     final velocity = details.primaryVelocity ?? 0;
-    if (velocity.abs() < 320) return;
+    if (dragDistance.abs() < 72 && velocity.abs() < 320) return;
+    final direction = dragDistance.abs() >= 72 ? dragDistance : velocity;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final forward = isRtl ? velocity > 0 : velocity < 0;
+    final forward = isRtl ? direction > 0 : direction < 0;
     final nextIndex = (_kind.index + (forward ? 1 : -1))
-        .clamp(0, DiscoverKind.values.length - 1);
+        .clamp(0, DiscoverKind.values.length - 1).toInt();
     if (nextIndex != _kind.index) {
       _switchKind(DiscoverKind.values[nextIndex]);
     }
@@ -278,6 +290,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       ),
       body: GestureDetector(
         behavior: HitTestBehavior.deferToChild,
+        onHorizontalDragStart: _onHorizontalDragStart,
+        onHorizontalDragUpdate: _onHorizontalDragUpdate,
         onHorizontalDragEnd: _handleHorizontalSwipe,
         child: CustomScrollView(
         key: const ValueKey<String>('discover-filter-scroll'),

@@ -58,6 +58,7 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
   TitleLogos? _logos;
   bool _started = false;
   String? _dateLocale;
+  double _horizontalDragDistance = 0;
   bool _datesReady = false;
 
   @override
@@ -135,13 +136,24 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
     _load(segment);
   }
 
+  void _onHorizontalDragStart(DragStartDetails details) {
+    _horizontalDragDistance = 0;
+  }
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    _horizontalDragDistance += details.delta.dx;
+  }
+
   void _handleHorizontalSwipe(DragEndDetails details) {
+    final dragDistance = _horizontalDragDistance;
+    _horizontalDragDistance = 0;
     final velocity = details.primaryVelocity ?? 0;
-    if (velocity.abs() < 320) return;
+    if (dragDistance.abs() < 72 && velocity.abs() < 320) return;
+    final direction = dragDistance.abs() >= 72 ? dragDistance : velocity;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final forward = isRtl ? velocity > 0 : velocity < 0;
+    final forward = isRtl ? direction > 0 : direction < 0;
     final nextIndex = (_segment.index + (forward ? 1 : -1))
-        .clamp(0, HotSegment.values.length - 1);
+        .clamp(0, HotSegment.values.length - 1).toInt();
     if (nextIndex != _segment.index) {
       _select(HotSegment.values[nextIndex]);
     }
@@ -205,7 +217,9 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
         Expanded(
           child: GestureDetector(
             behavior: HitTestBehavior.deferToChild,
-            onHorizontalDragEnd: _handleHorizontalSwipe,
+            onHorizontalDragStart: _onHorizontalDragStart,
+        onHorizontalDragUpdate: _onHorizontalDragUpdate,
+        onHorizontalDragEnd: _handleHorizontalSwipe,
             child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 200),
             switchInCurve: Curves.easeOut,
