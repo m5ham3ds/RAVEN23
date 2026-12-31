@@ -6,6 +6,7 @@ import 'package:raven23/data/models/billing.dart';
 import 'package:raven23/data/repositories/billing_repository.dart';
 import 'package:raven23/mobile/screens/plus_payment_screen.dart';
 import 'package:raven23/mobile/screens/plus_screen.dart';
+import 'package:raven23/mobile/screens/plus_points_pages.dart';
 import 'package:raven23/mobile/screens/wallet_screen.dart';
 import 'package:raven23/mobile/widgets/plus_card.dart';
 import 'package:raven23/mobile/widgets/plus_sheets.dart';
@@ -309,8 +310,24 @@ void main() {
     expect(find.text('A new challenge every Friday'), findsOneWidget);
     expect(find.text('1st place'), findsOneWidget);
 
-    // The other ranked placeholders are lazily built farther down the
-    // leaderboard; the overview test verifies the visible first row here.
+    // Continue swiping through the remaining sections. The tab strip must
+    // follow the active PageView page instead of leaving its selected chip offscreen.
+    await tester.drag(find.byType(PageView).first, const Offset(-420, 0));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.drag(find.byType(PageView).first, const Offset(-420, 0));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final historyTab = find.descendant(
+      of: find.byType(PlusSectionTabs),
+      matching: find.text('Points History'),
+    );
+    expect(historyTab, findsOneWidget);
+    final historyTabRect = tester.getRect(historyTab);
+    expect(historyTabRect.left, greaterThanOrEqualTo(0));
+    expect(historyTabRect.right, lessThanOrEqualTo(390));
+
     await done(tester);
   });
 

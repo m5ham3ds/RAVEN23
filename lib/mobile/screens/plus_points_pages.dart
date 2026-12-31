@@ -1,34 +1,138 @@
+import 'dart:async';
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import '../../design/app_palette.dart';
 import '../../design/app_tokens.dart';
 import '../../widgets/plus/plus_visuals.dart';
 
-class PlusSectionTabs extends StatelessWidget {
-  const PlusSectionTabs({required this.selectedIndex,required this.onSelected,super.key});
-  static const int sectionCount=5;
-  static const labels=<String>['plus_tab_plus','plus_tab_earn_points','plus_tab_weekly_challenge','plus_tab_achievements','plus_tab_points_history'];
+class PlusSectionTabs extends StatefulWidget {
+  const PlusSectionTabs({
+    required this.selectedIndex,
+    required this.onSelected,
+    super.key,
+  });
+
+  static const int sectionCount = 5;
+  static const labels = <String>[
+    'plus_tab_plus',
+    'plus_tab_earn_points',
+    'plus_tab_weekly_challenge',
+    'plus_tab_achievements',
+    'plus_tab_points_history',
+  ];
+
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+
   @override
-  Widget build(BuildContext context){
-    final p=AppPalette.of(context);
-    return SingleChildScrollView(scrollDirection:Axis.horizontal,padding:EdgeInsets.symmetric(horizontal:AppSpace.gutter(context),vertical:AppSpace.sm),
-      child:Row(children:<Widget>[
-        for(var i=0;i<labels.length;i++)...<Widget>[
-          if(i>0)const SizedBox(width:AppSpace.sm),
-          Semantics(button:true,selected:selectedIndex==i,child:Material(color:Colors.transparent,child:InkWell(
-            borderRadius:BorderRadius.circular(AppRadii.chip),onTap:()=>onSelected(i),
-            child:AnimatedContainer(duration:const Duration(milliseconds:180),constraints:const BoxConstraints(minHeight:40),padding:const EdgeInsets.symmetric(horizontal:15,vertical:9),
-              decoration:BoxDecoration(color:selectedIndex==i?p.focusFill:p.idleFillFaint,borderRadius:BorderRadius.circular(AppRadii.chip),border:Border.all(color:selectedIndex==i?p.focusFill:p.hairline)),
-              child:Text(tr(labels[i]),maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,style:AppType.cardTitle.copyWith(color:selectedIndex==i?p.onFocus:p.foreground)),
+  State<PlusSectionTabs> createState() => _PlusSectionTabsState();
+}
+
+class _PlusSectionTabsState extends State<PlusSectionTabs> {
+  late final List<GlobalKey> _tabKeys = List<GlobalKey>.generate(
+    PlusSectionTabs.sectionCount,
+    (_) => GlobalKey(),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _revealSelectedTab();
+  }
+
+  @override
+  void didUpdateWidget(covariant PlusSectionTabs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex) {
+      _revealSelectedTab();
+    }
+  }
+
+  void _revealSelectedTab() {
+    final index = widget.selectedIndex;
+    if (index < 0 || index >= _tabKeys.length) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.selectedIndex != index) return;
+      final tabContext = _tabKeys[index].currentContext;
+      if (tabContext == null) return;
+
+      // Keep the active label fully visible when the PageView changes by swipe,
+      // including when the selected section is near either end of the tab strip.
+      unawaited(
+        Scrollable.ensureVisible(
+          tabContext,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpace.gutter(context),
+        vertical: AppSpace.sm,
+      ),
+      child: Row(
+        children: <Widget>[
+          for (var i = 0; i < PlusSectionTabs.labels.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(width: AppSpace.sm),
+            Semantics(
+              button: true,
+              selected: widget.selectedIndex == i,
+              child: Material(
+                key: _tabKeys[i],
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppRadii.chip),
+                  onTap: () => widget.onSelected(i),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    constraints: const BoxConstraints(minHeight: 40),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 15,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: widget.selectedIndex == i
+                          ? palette.focusFill
+                          : palette.idleFillFaint,
+                      borderRadius: BorderRadius.circular(AppRadii.chip),
+                      border: Border.all(
+                        color: widget.selectedIndex == i
+                            ? palette.focusFill
+                            : palette.hairline,
+                      ),
+                    ),
+                    child: Text(
+                      tr(PlusSectionTabs.labels[i]),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.cardTitle.copyWith(
+                        color: widget.selectedIndex == i
+                            ? palette.onFocus
+                            : palette.foreground,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ))),
+          ],
         ],
-      ]),
+      ),
     );
   }
 }
+
 class PlusPointsPreviewCard extends StatelessWidget {
   const PlusPointsPreviewCard({required this.onTap,super.key});
   final VoidCallback onTap;
