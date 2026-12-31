@@ -125,28 +125,47 @@ class ChoicePill extends StatelessWidget {
                     onTap: _tap,
                     child: Padding(
                       padding: EdgeInsetsDirectional.fromSTEB(
-                        icon == null ? 14 : 11,
+                        expanded ? 8 : (icon == null ? 14 : 11),
                         0,
-                        spec.dropdown ? 10 : 14,
+                        expanded ? 8 : (spec.dropdown ? 10 : 14),
                         0,
                       ),
                       child: Row(
-                        mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+                        mainAxisSize:
+                            expanded ? MainAxisSize.max : MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: <Widget>[
                           if (icon != null) ...<Widget>[
                             Icon(icon, size: 16, color: foreground),
                             const SizedBox(width: 6),
                           ],
-                          Text(
-                            spec.label,
-                            style: TextStyle(
-                              fontFamily: AppType.semiBold,
-                              fontSize: 14,
-                              height: 1.1,
-                              color: foreground,
+                          if (expanded)
+                            Flexible(
+                              fit: FlexFit.loose,
+                              child: Text(
+                                spec.label,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: AppType.semiBold,
+                                  fontSize: 14,
+                                  height: 1.1,
+                                  color: foreground,
+                                ),
+                              ),
+                            )
+                          else
+                            Text(
+                              spec.label,
+                              style: TextStyle(
+                                fontFamily: AppType.semiBold,
+                                fontSize: 14,
+                                height: 1.1,
+                                color: foreground,
+                              ),
                             ),
-                          ),
                           if (spec.dropdown) ...<Widget>[
                             const SizedBox(width: 4),
                             Icon(
