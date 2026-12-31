@@ -291,7 +291,10 @@ void main() {
     expect(opened.single.id, contains('discover-anime-'));
     expect(opened.single.id, contains('/discover/tv?'));
     expect(opened.single.id, contains('with_original_language=ja'));
-    expect(opened.single.id, contains('with_genres=16,10759'));
+    final requestUrl = Uri.parse(
+      opened.single.id.substring('discover-anime-'.length),
+    );
+    expect(requestUrl.queryParameters['with_genres'], '16,10759');
   });
 
   for (final size in const <Size>[Size(768, 1024), Size(1024, 768)]) {
