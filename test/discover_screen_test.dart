@@ -272,13 +272,14 @@ void main() {
     await tester.tap(actionAndAdventure);
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
+    final animeStatus = find.text('ANIME_STATUS');
     await scrollUntilBuiltAndVisible(
       tester,
       scrollView,
-      find.text('anime_status'),
+      animeStatus,
       delta: 200,
     );
-    expect(find.text('anime_status'), findsOneWidget);
+    expect(animeStatus, findsOneWidget);
     final showTitles = find.text('show_titles');
     await tester.ensureVisible(showTitles);
     await tester.tap(showTitles);
