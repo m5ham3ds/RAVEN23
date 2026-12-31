@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../../design/app_palette.dart';
 import '../../design/app_tokens.dart';
 import '../../widgets/plus/plus_visuals.dart';
@@ -30,6 +31,8 @@ class PlusSectionTabs extends StatefulWidget {
 }
 
 class _PlusSectionTabsState extends State<PlusSectionTabs> {
+  final ScrollController _scrollController = ScrollController();
+
   late final List<GlobalKey> _tabKeys = List<GlobalKey>.generate(
     PlusSectionTabs.sectionCount,
     (_) => GlobalKey(),
@@ -54,17 +57,32 @@ class _PlusSectionTabsState extends State<PlusSectionTabs> {
     if (index < 0 || index >= _tabKeys.length) return;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || widget.selectedIndex != index) return;
-      final tabContext = _tabKeys[index].currentContext;
-      if (tabContext == null) return;
+      if (!mounted ||
+          widget.selectedIndex != index ||
+          !_scrollController.hasClients) {
+        return;
+      }
 
-      // Keep the active label fully visible when the PageView changes by swipe,
-      // including when the selected section is near either end of the tab strip.
+      final tabContext = _tabKeys[index].currentContext;
+      final renderObject = tabContext?.findRenderObject();
+      if (renderObject == null || !renderObject.attached) return;
+
+      // Calculate the selected chip's reveal offset against this tab strip's
+      // own viewport. This avoids accidentally targeting the PageView's
+      // horizontal scroll position when the page changes through a swipe.
+      final viewport = RenderAbstractViewport.of(renderObject);
+      final requestedOffset =
+          viewport.getOffsetToReveal(renderObject, 0.5).offset;
+      final position = _scrollController.position;
+      final targetOffset = requestedOffset
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble();
+
+      if ((position.pixels - targetOffset).abs() < 1) return;
       unawaited(
-        Scrollable.ensureVisible(
-          tabContext,
-          alignment: 0.5,
-          duration: const Duration(milliseconds: 240),
+        _scrollController.animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: 260),
           curve: Curves.easeOutCubic,
         ),
       );
@@ -72,9 +90,16 @@ class _PlusSectionTabsState extends State<PlusSectionTabs> {
   }
 
   @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     return SingleChildScrollView(
+      controller: _scrollController,
       scrollDirection: Axis.horizontal,
       padding: EdgeInsets.symmetric(
         horizontal: AppSpace.gutter(context),
@@ -88,12 +113,12 @@ class _PlusSectionTabsState extends State<PlusSectionTabs> {
               button: true,
               selected: widget.selectedIndex == i,
               child: Material(
-                key: _tabKeys[i],
                 color: Colors.transparent,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppRadii.chip),
                   onTap: () => widget.onSelected(i),
                   child: AnimatedContainer(
+                    key: _tabKeys[i],
                     duration: const Duration(milliseconds: 180),
                     constraints: const BoxConstraints(minHeight: 40),
                     padding: const EdgeInsets.symmetric(

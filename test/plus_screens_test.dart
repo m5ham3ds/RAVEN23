@@ -319,6 +319,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 300));
 
+    expect(
+      tester.widget<PlusSectionTabs>(find.byType(PlusSectionTabs)).selectedIndex,
+      4,
+    );
     final historyTab = find.descendant(
       of: find.byType(PlusSectionTabs),
       matching: find.text('Points History'),
