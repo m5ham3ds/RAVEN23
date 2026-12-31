@@ -262,9 +262,13 @@ void main() {
     final scrollView = find.byKey(
       const ValueKey<String>('discover-filter-scroll'),
     );
-    final scroll = find
-        .descendant(of: scrollView, matching: find.byType(Scrollable))
-        .first;
+    final scroll = find.descendant(
+      of: scrollView,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      ),
+    ).first;
     final actionAndAdventure = find.text('action_and_adventure');
     await scrollUntilBuiltAndVisible(
       tester,
