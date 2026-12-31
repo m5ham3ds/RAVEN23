@@ -308,6 +308,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('A new challenge every Friday'), findsOneWidget);
     expect(find.text('1st place'), findsOneWidget);
+
+    // The remaining rank cards are lower in this lazy list. Reveal them
+    // through the weekly list's own scroll position before asserting them.
+    final weeklyScrollable = find.descendant(
+      of: find.byKey(const PageStorageKey<String>('plus-weekly-challenge')),
+      matching: find.byType(Scrollable),
+    );
+    final weeklyScrollState =
+        tester.state<ScrollableState>(weeklyScrollable.first);
+    weeklyScrollState.position.jumpTo(
+      weeklyScrollState.position.maxScrollExtent,
+    );
+    await tester.pump();
     expect(find.text('2nd place'), findsOneWidget);
     expect(find.text('3rd place'), findsOneWidget);
     await done(tester);
