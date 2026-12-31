@@ -5,6 +5,11 @@ const int maximumSubtitleFontSize = 30;
 const int defaultSubtitleFontSize = 15;
 const Color defaultSubtitleForegroundColor = Colors.white;
 const Color defaultSubtitleBackgroundColor = Colors.transparent;
+const bool defaultSubtitleStrokeEnabled = false;
+const Color defaultSubtitleStrokeColor = Colors.black;
+const double minimumSubtitleStrokeSize = 0.5;
+const double maximumSubtitleStrokeSize = 6.0;
+const double defaultSubtitleStrokeSize = 2.0;
 const String defaultSubtitleTextStyle = 'bold';
 
 /// Converts all subtitle color formats written by supported Flutter versions.
@@ -62,6 +67,13 @@ int normalizeSubtitleFontSize(int value) => value.clamp(
       minimumSubtitleFontSize,
       maximumSubtitleFontSize,
     );
+
+double normalizeSubtitleStrokeSize(double value) {
+  if (!value.isFinite) return defaultSubtitleStrokeSize;
+  return value
+      .clamp(minimumSubtitleStrokeSize, maximumSubtitleStrokeSize)
+      .toDouble();
+}
 
 String normalizeSubtitleTextStyle(String value) =>
     const {'light', 'regular', 'bold'}.contains(value)

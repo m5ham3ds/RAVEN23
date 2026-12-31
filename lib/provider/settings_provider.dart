@@ -65,7 +65,7 @@ class SettingsProvider with ChangeNotifier {
   String _defaultCountry = 'US';
   String get defaultCountry => _defaultCountry;
 
-  int _defaultSeekDuration = 10;
+  int _defaultSeekDuration = 5;
   int get defaultSeekDuration => _defaultSeekDuration;
 
   // Legacy hold-speed preferences retained for migration compatibility.
@@ -76,7 +76,7 @@ class SettingsProvider with ChangeNotifier {
   double _slowHoldSpeed = .5;
   double get slowHoldSpeed => _slowHoldSpeed;
 
-  int _playerTimeDisplay = 1;
+  int _playerTimeDisplay = 2;
   int get playerTimeDisplay => _playerTimeDisplay;
 
   // int _defaultMinBufferDuration = 120000;
@@ -133,6 +133,9 @@ class SettingsProvider with ChangeNotifier {
       _settingsPreferences.getAppColorIndex(),
       _settingsPreferences.getDefaultVideoQuality(),
       _settingsPreferences.getPreferredVidkingAudioLanguage(),
+      _settingsPreferences.subtitleStrokeEnabled(),
+      _settingsPreferences.subtitleStrokeColor(),
+      _settingsPreferences.subtitleStrokeSize(),
     ]);
 
     if (LibraryScope.owner != owner ||
@@ -167,6 +170,14 @@ class SettingsProvider with ChangeNotifier {
     _defaultVideoResolution = values[14] as int;
     _preferredVidkingAudioLanguage =
         (values[15] as String).trim().toLowerCase();
+    _subtitleStrokeEnabled = values[16] as bool;
+    _subtitleStrokeColor = serializeSubtitleColor(
+      parseStoredSubtitleColor(
+        values[17] as String,
+        fallback: defaultSubtitleStrokeColor,
+      ),
+    );
+    _subtitleStrokeSize = normalizeSubtitleStrokeSize(values[18] as double);
     notifyListeners();
   }
 
@@ -191,6 +202,17 @@ class SettingsProvider with ChangeNotifier {
 
   int _subtitleFontSize = defaultSubtitleFontSize;
   int get subtitleFontSize => _subtitleFontSize;
+
+  bool _subtitleStrokeEnabled = defaultSubtitleStrokeEnabled;
+  bool get subtitleStrokeEnabled => _subtitleStrokeEnabled;
+
+  String _subtitleStrokeColor = serializeSubtitleColor(
+    defaultSubtitleStrokeColor,
+  );
+  String get subtitleStrokeColor => _subtitleStrokeColor;
+
+  double _subtitleStrokeSize = defaultSubtitleStrokeSize;
+  double get subtitleStrokeSize => _subtitleStrokeSize;
 
   String _appLanguage = 'en';
   String get appLanguage => _appLanguage;
@@ -219,7 +241,7 @@ class SettingsProvider with ChangeNotifier {
   bool _enableIntroDbSkipButtons = true;
   bool get enableIntroDbSkipButtons => _enableIntroDbSkipButtons;
 
-  bool _playerAmbientGlowEnabled = false;
+  bool _playerAmbientGlowEnabled = true;
   bool get playerAmbientGlowEnabled => _playerAmbientGlowEnabled;
 
   bool _autoPipOnLeave = true;
@@ -322,6 +344,9 @@ class SettingsProvider with ChangeNotifier {
     _analytics = await AnalyticsService.init();
     notifyListeners();
   }
+
+  Future<void> applyPlayerPlaybackDefaultsIfNeeded() =>
+      _settingsPreferences.applyPlayerPlaybackDefaultsIfNeeded();
 
   Future<void> getSeekDuration() async {
     defaultSeekDuration = await _settingsPreferences.getSeekDuraion();
@@ -460,6 +485,30 @@ class SettingsProvider with ChangeNotifier {
     _subtitleFontSize = normalizeSubtitleFontSize(value);
     _settingsPreferences.setSubtitleFont(_subtitleFontSize);
     _trackSetting('Subtitle Font Size', _subtitleFontSize);
+    notifyListeners();
+  }
+
+  set subtitleStrokeEnabled(bool value) {
+    if (_subtitleStrokeEnabled == value) return;
+    _subtitleStrokeEnabled = value;
+    _settingsPreferences.setSubtitleStrokeEnabled(value);
+    _trackSetting('Subtitle Stroke', value);
+    notifyListeners();
+  }
+
+  set subtitleStrokeColor(String value) {
+    _subtitleStrokeColor = serializeSubtitleColor(
+      parseStoredSubtitleColor(value, fallback: defaultSubtitleStrokeColor),
+    );
+    _settingsPreferences.setSubtitleStrokeColor(_subtitleStrokeColor);
+    _trackSetting('Subtitle Stroke Color', _subtitleStrokeColor);
+    notifyListeners();
+  }
+
+  set subtitleStrokeSize(double value) {
+    _subtitleStrokeSize = normalizeSubtitleStrokeSize(value);
+    _settingsPreferences.setSubtitleStrokeSize(_subtitleStrokeSize);
+    _trackSetting('Subtitle Stroke Size', _subtitleStrokeSize);
     notifyListeners();
   }
 

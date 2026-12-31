@@ -145,6 +145,13 @@ class _PlayerSettingsState extends State<PlayerSettings>
       settingValues.subtitleForegroundColor,
       fallback: defaultSubtitleForegroundColor,
     );
+    final strokeColor = parseStoredSubtitleColor(
+      settingValues.subtitleStrokeColor,
+      fallback: defaultSubtitleStrokeColor,
+    );
+    final subtitleFont = subtitleFontFamily(settingValues.subtitleTextStyle);
+    final subtitleSize = settingValues.subtitleFontSize.toDouble();
+    final sampleSubtitle = tr('sample_player_text');
 
     return Scaffold(
       backgroundColor: palette.page,
@@ -204,18 +211,34 @@ class _PlayerSettingsState extends State<PlayerSettings>
                               start: 12,
                               end: 12,
                               bottom: 12,
-                              child: Text(
-                                tr('sample_player_text'),
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  backgroundColor: backgroundColor,
-                                  color: foregroundColor,
-                                  fontFamily: subtitleFontFamily(
-                                    settingValues.subtitleTextStyle,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  if (settingValues.subtitleStrokeEnabled)
+                                    Text(
+                                      sampleSubtitle,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        foreground: Paint()
+                                          ..style = PaintingStyle.stroke
+                                          ..strokeWidth =
+                                              settingValues.subtitleStrokeSize
+                                          ..color = strokeColor,
+                                        fontFamily: subtitleFont,
+                                        fontSize: subtitleSize,
+                                      ),
+                                    ),
+                                  Text(
+                                    sampleSubtitle,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      backgroundColor: backgroundColor,
+                                      color: foregroundColor,
+                                      fontFamily: subtitleFont,
+                                      fontSize: subtitleSize,
+                                    ),
                                   ),
-                                  fontSize: settingValues.subtitleFontSize
-                                      .toDouble(),
-                                ),
+                                ],
                               ),
                             ),
                           ],
@@ -283,6 +306,33 @@ class _PlayerSettingsState extends State<PlayerSettings>
                     onChanged: (value) => setState(
                       () => settingValues.fetchSpecificLangSubs = value,
                     ),
+                  ),
+                  SwitchRow(
+                    icon: PhosphorIcons.textAa(),
+                    label: tr('subtitle_stroke'),
+                    value: settingValues.subtitleStrokeEnabled,
+                    onChanged: (value) =>
+                        settingValues.subtitleStrokeEnabled = value,
+                  ),
+                  ListRow(
+                    icon: PhosphorIcons.palette(),
+                    label: tr('subtitle_stroke_color'),
+                    trailing: ColorDot(strokeColor),
+                    onTap: () => _pickSubtitleColor(
+                      initialColor: strokeColor,
+                      title: tr('subtitle_stroke_color'),
+                      onSaved: (color) => settingValues.subtitleStrokeColor =
+                          serializeSubtitleColor(color),
+                    ),
+                  ),
+                  _DoubleSliderRow(
+                    icon: PhosphorIcons.arrowsOut(),
+                    label: tr('subtitle_stroke_size'),
+                    value: settingValues.subtitleStrokeSize,
+                    min: minimumSubtitleStrokeSize,
+                    max: maximumSubtitleStrokeSize,
+                    onChanged: (value) =>
+                        settingValues.subtitleStrokeSize = value,
                   ),
                 ],
               ),
@@ -479,3 +529,53 @@ class _SliderRow extends StatelessWidget {
     );
   }
 }
+
+/// A fractional slider for the subtitle outline thickness.
+class _DoubleSliderRow extends StatelessWidget {
+  const _DoubleSliderRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Column(
+      children: [
+        ListRow(
+          icon: icon,
+          label: label,
+          value: '\${value.toStringAsFixed(1)} px',
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(
+            start: AppSpace.sm,
+            end: AppSpace.sm,
+            bottom: AppSpace.sm,
+          ),
+          child: Slider(
+            value: normalizeSubtitleStrokeSize(value),
+            min: min,
+            max: max,
+            divisions: ((max - min) * 2).round(),
+            label: '\${value.toStringAsFixed(1)} px',
+            inactiveColor: palette.idleFill,
+            onChanged: onChanged,
+          ),
+        ),
+      ],
+    );
+  }
+}
+

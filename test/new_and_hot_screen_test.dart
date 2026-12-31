@@ -246,6 +246,33 @@ void main() {
     expect(source.upcomingCalls, 1);
   });
 
+
+  testWidgets('swiping to the last segment scrolls its active pill into view', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final source = _Source();
+    await tester.pumpWidget(_app(source: source));
+    await tester.pumpAndSettle();
+
+    Finder contentViewport() => find.byType(ListView).last;
+
+    for (var index = 1; index < HotSegment.values.length; index++) {
+      await tester.drag(contentViewport(), const Offset(-260, 0));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Anime 12'), findsOneWidget);
+    final railRect = tester.getRect(find.byType(FilterChips));
+    final activePillRect = tester.getRect(find.text('top_10_anime'));
+    expect(activePillRect.left, greaterThanOrEqualTo(railRect.left));
+    expect(activePillRect.right, lessThanOrEqualTo(railRect.right));
+    expect(source.animeCalls, 1);
+  });
+
   testWidgets('Play is hidden when the remote playback flag is off', (
     tester,
   ) async {

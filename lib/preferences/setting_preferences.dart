@@ -35,6 +35,12 @@ class SettingsPreferences {
     SyncRuntime.accountStateChanged();
   }
 
+  Future<void> _saveAccountDouble(String key, double value) async {
+    final resolved = await _accountKey(key);
+    await sharedPrefsSingleton.setDouble(resolved, value);
+    SyncRuntime.accountStateChanged();
+  }
+
   static const APP_MODE = 'app_mode';
 
   Future<void> setAppMode(AppMode mode) async {
@@ -106,12 +112,12 @@ class SettingsPreferences {
   }
 
   static const SEEK_PREFERENCE = 'seek';
-  setSeekDuration(int seekDuration) async {
-    sharedPrefsSingleton.setInt(SEEK_PREFERENCE, seekDuration);
+  Future<void> setSeekDuration(int seekDuration) async {
+    await sharedPrefsSingleton.setInt(SEEK_PREFERENCE, seekDuration);
   }
 
   Future<int> getSeekDuraion() async {
-    return sharedPrefsSingleton.getInt(SEEK_PREFERENCE) ?? 10;
+    return sharedPrefsSingleton.getInt(SEEK_PREFERENCE) ?? 5;
   }
 
   // 0 turns holding that edge of the player off.
@@ -257,6 +263,51 @@ class SettingsPreferences {
     return sharedPrefsSingleton.getInt(key) ?? defaultSubtitleFontSize;
   }
 
+  static const SUBTITLE_STROKE_ENABLED = 'subtitle_stroke_enabled';
+  static const SUBTITLE_STROKE_COLOR = 'subtitle_stroke_color';
+  static const SUBTITLE_STROKE_SIZE = 'subtitle_stroke_size';
+
+  Future<void> setSubtitleStrokeEnabled(bool value) async {
+    await _saveAccountBool(SUBTITLE_STROKE_ENABLED, value);
+  }
+
+  Future<bool> subtitleStrokeEnabled() async {
+    final key = await _accountKey(SUBTITLE_STROKE_ENABLED);
+    return sharedPrefsSingleton.getBool(key) ?? defaultSubtitleStrokeEnabled;
+  }
+
+  Future<void> setSubtitleStrokeColor(String color) async {
+    final normalized = serializeSubtitleColor(
+      parseStoredSubtitleColor(color, fallback: defaultSubtitleStrokeColor),
+    );
+    await _saveAccountString(SUBTITLE_STROKE_COLOR, normalized);
+  }
+
+  Future<String> subtitleStrokeColor() async {
+    final key = await _accountKey(SUBTITLE_STROKE_COLOR);
+    return serializeSubtitleColor(
+      parseStoredSubtitleColor(
+        sharedPrefsSingleton.getString(key) ??
+            serializeSubtitleColor(defaultSubtitleStrokeColor),
+        fallback: defaultSubtitleStrokeColor,
+      ),
+    );
+  }
+
+  Future<void> setSubtitleStrokeSize(double size) async {
+    await _saveAccountDouble(
+      SUBTITLE_STROKE_SIZE,
+      normalizeSubtitleStrokeSize(size),
+    );
+  }
+
+  Future<double> subtitleStrokeSize() async {
+    final key = await _accountKey(SUBTITLE_STROKE_SIZE);
+    return normalizeSubtitleStrokeSize(
+      sharedPrefsSingleton.getDouble(key) ?? defaultSubtitleStrokeSize,
+    );
+  }
+
   static const SUBTITLE_MODE = 'subtitle_mode';
   static const PLAYER_SUBTITLE_DEFAULTS_VERSION =
       'player_subtitle_defaults_version';
@@ -396,7 +447,7 @@ class SettingsPreferences {
   }
 
   Future<int> getPlayerStyleIndex() async {
-    return sharedPrefsSingleton.getInt(PLAYER_STYLE_INDEX) ?? 1;
+    return sharedPrefsSingleton.getInt(PLAYER_STYLE_INDEX) ?? 2;
   }
 
   static const USE_PROXY = 'use_proxy';
@@ -445,7 +496,37 @@ class SettingsPreferences {
   }
 
   Future<bool> getPlayerAmbientGlowEnabled() async {
-    return sharedPrefsSingleton.getBool(PLAYER_AMBIENT_GLOW_ENABLED) ?? false;
+    return sharedPrefsSingleton.getBool(PLAYER_AMBIENT_GLOW_ENABLED) ?? true;
+  }
+
+  static const PLAYER_PLAYBACK_DEFAULTS_VERSION =
+      'player_playback_defaults_version';
+
+  /// Migrates old fallback values once, while preserving non-default choices.
+  Future<void> applyPlayerPlaybackDefaultsIfNeeded() async {
+    final version =
+        sharedPrefsSingleton.getInt(PLAYER_PLAYBACK_DEFAULTS_VERSION) ?? 0;
+    if (version >= 1) return;
+
+    final savedSeek = sharedPrefsSingleton.getInt(SEEK_PREFERENCE);
+    if (savedSeek == null || savedSeek == 10) {
+      await setSeekDuration(5);
+    }
+
+    final savedTimeDisplay = sharedPrefsSingleton.getInt(PLAYER_STYLE_INDEX);
+    if (savedTimeDisplay == null || savedTimeDisplay == 1) {
+      await setPlayerStyleIndex(2);
+    }
+
+    final savedAmbientGlow =
+        sharedPrefsSingleton.getBool(PLAYER_AMBIENT_GLOW_ENABLED);
+    // A stored false is a deliberate opt-out. Older inherited defaults were
+    // never persisted, so only an absent preference is promoted.
+    if (savedAmbientGlow == null) {
+      await setPlayerAmbientGlowEnabled(true);
+    }
+
+    await sharedPrefsSingleton.setInt(PLAYER_PLAYBACK_DEFAULTS_VERSION, 1);
   }
 
   static const STREAMING_DND = 'do_not_disturb_while_streaming';

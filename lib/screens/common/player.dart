@@ -744,6 +744,9 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
             fontSize: widget.settings.subtitleFontSize,
             textStyle:
                 widget.subtitleStyle ?? widget.settings.subtitleTextStyle,
+            strokeEnabled: widget.settings.subtitleStrokeEnabled,
+            strokeColor: widget.settings.subtitleStrokeColor,
+            strokeSize: widget.settings.subtitleStrokeSize,
           ),
         );
 

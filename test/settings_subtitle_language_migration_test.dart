@@ -47,6 +47,49 @@ void main() {
     expect(await preferences.subtitleFont(), 22);
   });
 
+
+  test('migrates playback defaults once and preserves later selections', () async {
+    await sharedPrefsSingleton.setInt(SettingsPreferences.SEEK_PREFERENCE, 10);
+    await sharedPrefsSingleton.setInt(SettingsPreferences.PLAYER_STYLE_INDEX, 1);
+
+    final preferences = SettingsPreferences();
+    await preferences.applyPlayerPlaybackDefaultsIfNeeded();
+
+    expect(await preferences.getSeekDuraion(), 5);
+    expect(await preferences.getPlayerStyleIndex(), 2);
+    expect(await preferences.getPlayerAmbientGlowEnabled(), isTrue);
+    expect(await preferences.getMaxBuffer(), 120000);
+
+    await preferences.setSeekDuration(15);
+    await preferences.setPlayerStyleIndex(1);
+    await preferences.setPlayerAmbientGlowEnabled(false);
+    await preferences.applyPlayerPlaybackDefaultsIfNeeded();
+
+    expect(await preferences.getSeekDuraion(), 15);
+    expect(await preferences.getPlayerStyleIndex(), 1);
+    expect(await preferences.getPlayerAmbientGlowEnabled(), isFalse);
+  });
+
+  test('preserves an explicitly disabled ambient glow preference', () async {
+    await sharedPrefsSingleton.setBool(
+      SettingsPreferences.PLAYER_AMBIENT_GLOW_ENABLED,
+      false,
+    );
+    final preferences = SettingsPreferences();
+    await preferences.applyPlayerPlaybackDefaultsIfNeeded();
+    expect(await preferences.getPlayerAmbientGlowEnabled(), isFalse);
+  });
+
+  test('fresh installs receive the requested player defaults', () async {
+    final preferences = SettingsPreferences();
+    await preferences.applyPlayerPlaybackDefaultsIfNeeded();
+
+    expect(await preferences.getSeekDuraion(), 5);
+    expect(await preferences.getPlayerStyleIndex(), 2);
+    expect(await preferences.getPlayerAmbientGlowEnabled(), isTrue);
+    expect(await preferences.getMaxBuffer(), 120000);
+  });
+
   test('uses Arabic as the new default and persists the migration', () async {
     final preferences = SettingsPreferences();
     expect(await preferences.getSubLanguage(), 'ar');

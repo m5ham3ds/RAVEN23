@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
 import '../../widgets/playback_action.dart';
@@ -54,6 +56,10 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
   final Set<HotSegment> _loading = <HotSegment>{};
   final Set<HotSegment> _failed = <HotSegment>{};
   final ScrollController _ownScroll = ScrollController();
+  final ScrollController _segmentScroll = ScrollController();
+  final Map<HotSegment, GlobalKey> _segmentKeys = <HotSegment, GlobalKey>{
+    for (final segment in HotSegment.values) segment: GlobalKey(),
+  };
   MobileTabController? _tabs;
   TitleLogos? _logos;
   bool _started = false;
@@ -90,6 +96,7 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
     _tabs?.removeResetListener(MobileTab.newAndHot, _reset);
     _logos?.dispose();
     _ownScroll.dispose();
+    _segmentScroll.dispose();
     super.dispose();
   }
 
@@ -131,6 +138,7 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
   void _select(HotSegment segment) {
     if (_segment == segment) return;
     setState(() => _segment = segment);
+    _revealSelectedSegment(segment);
     final scroll = _tabs?.scrollController(MobileTab.newAndHot) ?? _ownScroll;
     if (scroll.hasClients) scroll.jumpTo(0);
     _load(segment);
@@ -160,6 +168,29 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
   }
 
   void _reset() => _select(HotSegment.comingSoon);
+
+  void _revealSelectedSegment(HotSegment segment) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _segment != segment || !_segmentScroll.hasClients) {
+        return;
+      }
+      final target = _segmentKeys[segment]?.currentContext;
+      if (target == null) return;
+      final scrollable = Scrollable.maybeOf(target);
+      if (scrollable == null ||
+          scrollable.position != _segmentScroll.position) {
+        return;
+      }
+      unawaited(
+        Scrollable.ensureVisible(
+          target,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    });
+  }
 
   TitleLogos _logosFor(BuildContext context) {
     final settings = context.read<SettingsProvider>();
@@ -205,14 +236,18 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
             ),
           ),
         ),
-        FilterChips(chips: <FilterChipSpec>[
-          for (final segment in HotSegment.values)
-            FilterChipSpec(
-              label: labels[segment]!,
-              selected: segment == _segment,
-              onTap: () => _select(segment),
-            ),
-        ]),
+        FilterChips(
+          controller: _segmentScroll,
+          chips: <FilterChipSpec>[
+            for (final segment in HotSegment.values)
+              FilterChipSpec(
+                key: _segmentKeys[segment],
+                label: labels[segment]!,
+                selected: segment == _segment,
+                onTap: () => _select(segment),
+              ),
+          ],
+        ),
         const SizedBox(height: AppSpace.lg),
         Expanded(
           child: GestureDetector(

@@ -16,6 +16,7 @@ class FilterChipSpec {
     this.selected = false,
     this.dropdown = false,
     this.icon,
+    this.key,
   });
 
   final String label;
@@ -25,14 +26,21 @@ class FilterChipSpec {
   /// Opens a list (Categories ▾).
   final bool dropdown;
   final IconData? icon;
+  final Key? key;
 }
 
 /// Home's filter row: pills that fill with ink when selected, the way the
 /// TV lights its focused chip.
 class FilterChips extends StatelessWidget {
-  const FilterChips({required this.chips, this.expand = false, super.key});
+  const FilterChips({
+    required this.chips,
+    this.expand = false,
+    this.controller,
+    super.key,
+  });
 
   final List<FilterChipSpec> chips;
+  final ScrollController? controller;
   /// Distributes a small action set evenly across the available width.
   final bool expand;
 
@@ -56,7 +64,11 @@ class FilterChips extends StatelessWidget {
                   child: RevealItem(
                     index: index,
                     key: ValueKey<String>('filter-chip-${chips[index].label}-$index'),
-                    child: ChoicePill(spec: chips[index], expanded: true),
+                    child: ChoicePill(
+                      spec: chips[index],
+                      expanded: true,
+                      key: chips[index].key,
+                    ),
                   ),
                 ),
               ],
@@ -68,6 +80,7 @@ class FilterChips extends StatelessWidget {
     return SizedBox(
       height: height,
       child: ListView.separated(
+        controller: controller,
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(horizontal: gutter),
         itemCount: chips.length,
@@ -75,7 +88,7 @@ class FilterChips extends StatelessWidget {
         itemBuilder: (context, index) => RevealItem(
           index: index,
           key: ValueKey<String>('filter-chip-${chips[index].label}-$index'),
-          child: ChoicePill(spec: chips[index]),
+          child: ChoicePill(spec: chips[index], key: chips[index].key),
         ),
       ),
     );

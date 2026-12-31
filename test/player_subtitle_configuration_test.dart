@@ -10,9 +10,15 @@ void main() {
       foregroundColor: serializeSubtitleColor(defaultSubtitleForegroundColor),
       fontSize: defaultSubtitleFontSize,
       textStyle: defaultSubtitleTextStyle,
+      strokeEnabled: defaultSubtitleStrokeEnabled,
+      strokeColor: serializeSubtitleColor(defaultSubtitleStrokeColor),
+      strokeSize: defaultSubtitleStrokeSize,
     );
 
     expect(defaultSubtitleFontSize, 15);
+    expect(configuration.outlineEnabled, isFalse);
+    expect(configuration.outlineColor, defaultSubtitleStrokeColor);
+    expect(configuration.outlineSize, defaultSubtitleStrokeSize);
     expect(configuration.backgroundColor, Colors.transparent);
     expect(configuration.fontColor, Colors.white);
     expect(configuration.fontSize, 15);
@@ -24,13 +30,18 @@ void main() {
       foregroundColor: 'Color(0xffabcdef)',
       fontSize: 24,
       textStyle: 'bold',
+      strokeEnabled: true,
+      strokeColor: '0xff123456',
+      strokeSize: 3.5,
     );
 
     expect(configuration.backgroundColor, const Color(0x80112233));
     expect(configuration.fontColor, const Color(0xffabcdef));
     expect(configuration.fontSize, 24);
     expect(configuration.fontFamily, 'FigtreeSB');
-    expect(configuration.outlineEnabled, isFalse);
+    expect(configuration.outlineEnabled, isTrue);
+    expect(configuration.outlineColor, const Color(0xff123456));
+    expect(configuration.outlineSize, 3.5);
   });
 
   test('uses safe defaults for invalid persisted values', () {
@@ -39,11 +50,16 @@ void main() {
       foregroundColor: '',
       fontSize: 17,
       textStyle: 'unknown',
+      strokeEnabled: false,
+      strokeColor: 'invalid',
+      strokeSize: 100,
     );
 
     expect(configuration.backgroundColor, Colors.transparent);
     expect(configuration.fontColor, Colors.white);
     expect(configuration.fontFamily, 'FigtreeSB');
+    expect(configuration.outlineColor, defaultSubtitleStrokeColor);
+    expect(configuration.outlineSize, maximumSubtitleStrokeSize);
   });
 
   test('reads colors persisted by current Flutter Color.toString', () {
@@ -86,6 +102,9 @@ void main() {
       foregroundColor: Colors.white.toString(),
       fontSize: 17,
       textStyle: 'light',
+      strokeEnabled: false,
+      strokeColor: serializeSubtitleColor(defaultSubtitleStrokeColor),
+      strokeSize: defaultSubtitleStrokeSize,
     );
 
     expect(configuration.fontFamily, 'FigtreeLight');

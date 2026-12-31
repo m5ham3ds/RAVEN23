@@ -29,6 +29,9 @@ void main() {
     await preferences.setSubtitleFont(28);
     await preferences.setSubtitleForeground('0xFFFFFFFF');
     await preferences.setSubtitleBackground('0xAA000000');
+    await preferences.setSubtitleStrokeEnabled(true);
+    await preferences.setSubtitleStrokeColor('0xff102030');
+    await preferences.setSubtitleStrokeSize(3.5);
     await preferences.setAppCustomColor(0xFF123456);
     await preferences.setAppColorIndex(2);
     await preferences.setDefaultVideoQuality(3);
@@ -50,6 +53,9 @@ void main() {
     expect(provider.fetchSpecificLangSubs, isTrue);
     expect(provider.subtitleTextStyle, defaultSubtitleTextStyle);
     expect(provider.subtitleFontSize, 28);
+    expect(provider.subtitleStrokeEnabled, isTrue);
+    expect(provider.subtitleStrokeColor, '0xff102030');
+    expect(provider.subtitleStrokeSize, 3.5);
     expect(provider.customAppColor, 0xFF123456);
     expect(provider.appColorIndex, 2);
     expect(provider.defaultVideoResolution, 3);
@@ -67,6 +73,9 @@ void main() {
     expect(provider.imageQuality, 'w500/');
     expect(provider.defaultSubtitleLanguage, 'ar');
     expect(provider.fetchSpecificLangSubs, isFalse);
+    expect(provider.subtitleStrokeEnabled, isFalse);
+    expect(provider.subtitleStrokeColor, '0xff000000');
+    expect(provider.subtitleStrokeSize, 2.0);
     expect(provider.customAppColor, 0);
     expect(provider.appColorIndex, -1);
     expect(provider.defaultVideoResolution, 0);
@@ -77,6 +86,9 @@ void main() {
     await provider.reloadAccountScopedValues(expectedOwner: 'user:42');
     expect(provider.appLanguage, 'fr');
     expect(provider.appTheme, 'dark');
+    expect(provider.subtitleStrokeEnabled, isTrue);
+    expect(provider.subtitleStrokeColor, '0xff102030');
+    expect(provider.subtitleStrokeSize, 3.5);
     expect(provider.appColorIndex, 2);
     expect(provider.defaultVideoResolution, 3);
 

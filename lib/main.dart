@@ -145,6 +145,7 @@ Future<DevicePresentation> appInitialize({
   await settingsProvider.getCurrentDefaultScreen();
   await settingsProvider.getCurrentImageQuality();
   await settingsProvider.getCurrentWatchCountry();
+  await settingsProvider.applyPlayerPlaybackDefaultsIfNeeded();
   await settingsProvider.getSeekDuration();
   await settingsProvider.getHoldSpeeds();
   await settingsProvider.getMaxBufferDuration();

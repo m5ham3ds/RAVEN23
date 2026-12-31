@@ -8,6 +8,9 @@ BetterPlayerSubtitlesConfiguration buildPlayerSubtitleConfiguration({
   required String foregroundColor,
   required int fontSize,
   required String textStyle,
+  required bool strokeEnabled,
+  required String strokeColor,
+  required double strokeSize,
 }) {
   return BetterPlayerSubtitlesConfiguration(
     backgroundColor: parseStoredSubtitleColor(
@@ -19,7 +22,12 @@ BetterPlayerSubtitlesConfiguration buildPlayerSubtitleConfiguration({
       fallback: defaultSubtitleForegroundColor,
     ),
     fontFamily: subtitleFontFamily(textStyle),
-    outlineEnabled: false,
+    outlineEnabled: strokeEnabled,
+    outlineColor: parseStoredSubtitleColor(
+      strokeColor,
+      fallback: defaultSubtitleStrokeColor,
+    ),
+    outlineSize: normalizeSubtitleStrokeSize(strokeSize),
     fontSize: normalizeSubtitleFontSize(fontSize).toDouble(),
   );
 }
