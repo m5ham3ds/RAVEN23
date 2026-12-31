@@ -98,6 +98,18 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     _count();
   }
 
+  void _handleHorizontalSwipe(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    if (velocity.abs() < 320) return;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final forward = isRtl ? velocity > 0 : velocity < 0;
+    final nextIndex = (_kind.index + (forward ? 1 : -1))
+        .clamp(0, DiscoverKind.values.length - 1);
+    if (nextIndex != _kind.index) {
+      _switchKind(DiscoverKind.values[nextIndex]);
+    }
+  }
+
   /// Asks, once the choices settle, how many titles they find. Each answer
   /// is filed under its own request, so a late one can't label the wrong
   /// choices.
@@ -264,7 +276,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           ),
         ),
       ),
-      body: CustomScrollView(
+      body: GestureDetector(
+        behavior: HitTestBehavior.deferToChild,
+        onHorizontalDragEnd: _handleHorizontalSwipe,
+        child: CustomScrollView(
         key: const ValueKey<String>('discover-filter-scroll'),
         // As a tab, pressing Discover again takes the choices to the top.
         controller: MobileTabScope.maybeOf(
@@ -384,6 +399,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             ),
           ),
         ],
+        ),
       ),
       bottomNavigationBar: _ShowResultsBar(
         counting: !_counts.containsKey(url),

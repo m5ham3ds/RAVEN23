@@ -30,9 +30,11 @@ class FilterChipSpec {
 /// Home's filter row: pills that fill with ink when selected, the way the
 /// TV lights its focused chip.
 class FilterChips extends StatelessWidget {
-  const FilterChips({required this.chips, super.key});
+  const FilterChips({required this.chips, this.expand = false, super.key});
 
   final List<FilterChipSpec> chips;
+  /// Distributes a small action set evenly across the available width.
+  final bool expand;
 
   /// The row's height: the pill's own 34 dp inside a 48 dp target.
   static const height = 48.0;
@@ -41,6 +43,28 @@ class FilterChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final gutter = AppSpace.gutter(context);
+    if (expand && chips.isNotEmpty) {
+      return SizedBox(
+        height: height,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: gutter),
+          child: Row(
+            children: <Widget>[
+              for (var index = 0; index < chips.length; index++) ...<Widget>[
+                if (index > 0) const SizedBox(width: AppSpace.sm),
+                Expanded(
+                  child: RevealItem(
+                    index: index,
+                    key: ValueKey<String>('filter-chip-${chips[index].label}-$index'),
+                    child: ChoicePill(spec: chips[index], expanded: true),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
     return SizedBox(
       height: height,
       child: ListView.separated(
@@ -61,9 +85,10 @@ class FilterChips extends StatelessWidget {
 /// One pill: a filter that stays selected, or an action. Laid out by
 /// [FilterChips] in a row, or on its own in a wrap of choices.
 class ChoicePill extends StatelessWidget {
-  const ChoicePill({required this.spec, super.key});
+  const ChoicePill({required this.spec, this.expanded = false, super.key});
 
   final FilterChipSpec spec;
+  final bool expanded;
 
   void _tap() {
     HapticFeedback.selectionClick();
@@ -88,7 +113,7 @@ class ChoicePill extends StatelessWidget {
         child: SizedBox(
           height: FilterChips.height,
           child: Center(
-            widthFactor: 1,
+            widthFactor: expanded ? null : 1,
             child: SizedBox(
               height: FilterChips.pillHeight,
               child: Material(
@@ -106,7 +131,8 @@ class ChoicePill extends StatelessWidget {
                         0,
                       ),
                       child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                        mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: <Widget>[
                           if (icon != null) ...<Widget>[
                             Icon(icon, size: 16, color: foreground),

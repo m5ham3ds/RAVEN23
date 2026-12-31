@@ -204,7 +204,7 @@ class HomeHeader extends StatelessWidget {
               ),
             ),
           ),
-          FilterChips(chips: chips),
+          FilterChips(chips: chips, expand: true),
         ],
       ),
     );

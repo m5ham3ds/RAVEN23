@@ -204,6 +204,33 @@ void main() {
     expect(find.byIcon(PhosphorIcons.x()), findsNothing);
   });
 
+  testWidgets('horizontal swipes move between Movies, Series and Anime', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => SettingsProvider()),
+          ChangeNotifierProvider(create: (_) => AppDependencyProvider()),
+        ],
+        child: MaterialApp(
+          home: DiscoverScreen(countResults: (_) async => 1234),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final page = find.byKey(const ValueKey<String>('discover-filter-scroll'));
+    await tester.drag(page, const Offset(-260, 0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Semantics>(find.byKey(const ValueKey<String>('discover-kind-series'))).properties.selected, isTrue);
+    await tester.drag(page, const Offset(-260, 0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Semantics>(find.byKey(const ValueKey<String>('discover-kind-anime'))).properties.selected, isTrue);
+    await tester.drag(page, const Offset(260, 0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Semantics>(find.byKey(const ValueKey<String>('discover-kind-series'))).properties.selected, isTrue);
+  });
+
   testWidgets('Anime discover is a dedicated filter but opens episodic TV', (
     tester,
   ) async {

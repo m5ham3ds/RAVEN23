@@ -135,6 +135,18 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
     _load(segment);
   }
 
+  void _handleHorizontalSwipe(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    if (velocity.abs() < 320) return;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final forward = isRtl ? velocity > 0 : velocity < 0;
+    final nextIndex = (_segment.index + (forward ? 1 : -1))
+        .clamp(0, HotSegment.values.length - 1);
+    if (nextIndex != _segment.index) {
+      _select(HotSegment.values[nextIndex]);
+    }
+  }
+
   void _reset() => _select(HotSegment.comingSoon);
 
   TitleLogos _logosFor(BuildContext context) {
@@ -191,7 +203,10 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
         ]),
         const SizedBox(height: AppSpace.lg),
         Expanded(
-          child: AnimatedSwitcher(
+          child: GestureDetector(
+            behavior: HitTestBehavior.deferToChild,
+            onHorizontalDragEnd: _handleHorizontalSwipe,
+            child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 200),
             switchInCurve: Curves.easeOut,
             transitionBuilder: (child, animation) => FadeTransition(
@@ -222,6 +237,7 @@ class _NewAndHotScreenState extends State<NewAndHotScreen> {
                     ..._content(context, feed),
                 ],
               ),
+            ),
             ),
           ),
         ),

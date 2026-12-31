@@ -1165,6 +1165,14 @@ void main() {
 
       expect(find.text('live_tv'), findsOneWidget);
       expect(find.text('categories'), findsOneWidget);
+      final liveChip = tester.getRect(
+        find.ancestor(of: find.text('live_tv'), matching: find.byType(Material)).first,
+      );
+      final categoriesChip = tester.getRect(
+        find.ancestor(of: find.text('categories'), matching: find.byType(Material)).first,
+      );
+      expect((liveChip.width - categoriesChip.width).abs(), lessThan(2));
+      expect(liveChip.center.dx, lessThan(categoriesChip.center.dx));
       expect(find.text('filter_all'), findsNothing);
       expect(find.text('movies'), findsNothing);
       expect(find.text('series'), findsNothing);

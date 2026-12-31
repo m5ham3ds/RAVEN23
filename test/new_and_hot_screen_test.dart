@@ -221,6 +221,21 @@ void main() {
     ); // Top 10 made one more request; return is cached.
   });
 
+  testWidgets('horizontal swipes move between New & Hot segments', (tester) async {
+    final source = _Source();
+    await tester.pumpWidget(_app(source: source));
+    await tester.pumpAndSettle();
+    final comingSoon = find.byKey(const ValueKey<HotSegment>(HotSegment.comingSoon));
+    await tester.drag(comingSoon, const Offset(-260, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Movie 10'), findsOneWidget);
+    expect(source.movieCalls, 1);
+    final everyoneWatching = find.byKey(const ValueKey<HotSegment>(HotSegment.everyoneWatching));
+    await tester.drag(everyoneWatching, const Offset(260, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Movie 1'), findsOneWidget);
+  });
+
   testWidgets('Play is hidden when the remote playback flag is off', (
     tester,
   ) async {
