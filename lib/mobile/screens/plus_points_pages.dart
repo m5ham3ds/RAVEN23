@@ -1,8 +1,5 @@
-import 'dart:async';
-
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import '../../design/app_palette.dart';
 import '../../design/app_tokens.dart';
 import '../../widgets/plus/plus_visuals.dart';
@@ -30,128 +27,90 @@ class PlusSectionTabs extends StatefulWidget {
   State<PlusSectionTabs> createState() => _PlusSectionTabsState();
 }
 
-class _PlusSectionTabsState extends State<PlusSectionTabs> {
-  final ScrollController _scrollController = ScrollController();
-
-  late final List<GlobalKey> _tabKeys = List<GlobalKey>.generate(
-    PlusSectionTabs.sectionCount,
-    (_) => GlobalKey(),
+class _PlusSectionTabsState extends State<PlusSectionTabs>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController = TabController(
+    length: PlusSectionTabs.sectionCount,
+    vsync: this,
+    initialIndex: widget.selectedIndex,
   );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _revealSelectedTab();
-  }
 
   @override
   void didUpdateWidget(covariant PlusSectionTabs oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedIndex != widget.selectedIndex) {
-      _revealSelectedTab();
-    }
-  }
-
-  void _revealSelectedTab() {
-    final index = widget.selectedIndex;
-    if (index < 0 || index >= _tabKeys.length) return;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          widget.selectedIndex != index ||
-          !_scrollController.hasClients) {
-        return;
-      }
-
-      final tabContext = _tabKeys[index].currentContext;
-      final renderObject = tabContext?.findRenderObject();
-      if (renderObject == null || !renderObject.attached) return;
-
-      // Calculate the selected chip's reveal offset against this tab strip's
-      // own viewport. This avoids accidentally targeting the PageView's
-      // horizontal scroll position when the page changes through a swipe.
-      final viewport = RenderAbstractViewport.of(renderObject);
-      final requestedOffset =
-          viewport.getOffsetToReveal(renderObject, 0.5).offset;
-      final position = _scrollController.position;
-      final targetOffset = requestedOffset
-          .clamp(position.minScrollExtent, position.maxScrollExtent)
-          .toDouble();
-
-      if ((position.pixels - targetOffset).abs() < 1) return;
-      unawaited(
-        _scrollController.animateTo(
-          targetOffset,
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOutCubic,
-        ),
+    final nextIndex = widget.selectedIndex;
+    if (nextIndex >= 0 &&
+        nextIndex < PlusSectionTabs.sectionCount &&
+        _tabController.index != nextIndex) {
+      // TabBar observes this controller and scrolls its own viewport so the
+      // active tab remains visible when PageView changes through a swipe.
+      _tabController.animateTo(
+        nextIndex,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
       );
-    });
+    }
   }
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _tabController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    return SingleChildScrollView(
-      controller: _scrollController,
-      scrollDirection: Axis.horizontal,
+    return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: AppSpace.gutter(context),
         vertical: AppSpace.sm,
       ),
-      child: Row(
-        children: <Widget>[
-          for (var i = 0; i < PlusSectionTabs.labels.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(width: AppSpace.sm),
-            Semantics(
-              button: true,
-              selected: widget.selectedIndex == i,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
+      child: TabBar(
+        controller: _tabController,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        dividerColor: Colors.transparent,
+        indicatorColor: Colors.transparent,
+        indicatorSize: TabBarIndicatorSize.label,
+        labelPadding: const EdgeInsets.only(right: AppSpace.sm),
+        splashBorderRadius: BorderRadius.circular(AppRadii.chip),
+        onTap: widget.onSelected,
+        tabs: <Widget>[
+          for (var i = 0; i < PlusSectionTabs.labels.length; i++)
+            Tab(
+              height: 44,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                constraints: const BoxConstraints(minHeight: 40),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 15,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: widget.selectedIndex == i
+                      ? palette.focusFill
+                      : palette.idleFillFaint,
                   borderRadius: BorderRadius.circular(AppRadii.chip),
-                  onTap: () => widget.onSelected(i),
-                  child: AnimatedContainer(
-                    key: _tabKeys[i],
-                    duration: const Duration(milliseconds: 180),
-                    constraints: const BoxConstraints(minHeight: 40),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 15,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: widget.selectedIndex == i
-                          ? palette.focusFill
-                          : palette.idleFillFaint,
-                      borderRadius: BorderRadius.circular(AppRadii.chip),
-                      border: Border.all(
-                        color: widget.selectedIndex == i
-                            ? palette.focusFill
-                            : palette.hairline,
-                      ),
-                    ),
-                    child: Text(
-                      tr(PlusSectionTabs.labels[i]),
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.cardTitle.copyWith(
-                        color: widget.selectedIndex == i
-                            ? palette.onFocus
-                            : palette.foreground,
-                      ),
-                    ),
+                  border: Border.all(
+                    color: widget.selectedIndex == i
+                        ? palette.focusFill
+                        : palette.hairline,
+                  ),
+                ),
+                child: Text(
+                  tr(PlusSectionTabs.labels[i]),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.cardTitle.copyWith(
+                    color: widget.selectedIndex == i
+                        ? palette.onFocus
+                        : palette.foreground,
                   ),
                 ),
               ),
             ),
-          ],
         ],
       ),
     );
