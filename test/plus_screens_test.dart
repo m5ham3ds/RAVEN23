@@ -309,19 +309,24 @@ void main() {
     expect(find.text('A new challenge every Friday'), findsOneWidget);
     expect(find.text('1st place'), findsOneWidget);
 
-    // The remaining rank cards are lower in this lazy list. Reveal them
-    // through the weekly list's own scroll position before asserting them.
+    // The remaining rank cards are below the viewport in this lazy list.
+    // Scroll until each card is built and visible instead of jumping to an
+    // extent that may change as additional children are laid out.
     final weeklyScrollable = find.descendant(
       of: find.byKey(const PageStorageKey<String>('plus-weekly-challenge')),
       matching: find.byType(Scrollable),
     );
-    final weeklyScrollState =
-        tester.state<ScrollableState>(weeklyScrollable.first);
-    weeklyScrollState.position.jumpTo(
-      weeklyScrollState.position.maxScrollExtent,
+    await tester.scrollUntilVisible(
+      find.text('2nd place'),
+      320,
+      scrollable: weeklyScrollable.first,
     );
-    await tester.pump();
     expect(find.text('2nd place'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('3rd place'),
+      320,
+      scrollable: weeklyScrollable.first,
+    );
     expect(find.text('3rd place'), findsOneWidget);
     await done(tester);
   });
