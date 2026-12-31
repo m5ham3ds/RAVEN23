@@ -262,17 +262,10 @@ void main() {
     final scrollView = find.byKey(
       const ValueKey<String>('discover-filter-scroll'),
     );
-    final scroll = find.descendant(
-      of: scrollView,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is Scrollable && widget.axisDirection == AxisDirection.down,
-      ),
-    ).first;
     final actionAndAdventure = find.text('action_and_adventure');
     await scrollUntilBuiltAndVisible(
       tester,
-      scroll,
+      scrollView,
       actionAndAdventure,
       delta: 200,
     );
@@ -281,7 +274,7 @@ void main() {
     await tester.pumpAndSettle();
     await scrollUntilBuiltAndVisible(
       tester,
-      scroll,
+      scrollView,
       find.text('anime_status'),
       delta: 200,
     );
