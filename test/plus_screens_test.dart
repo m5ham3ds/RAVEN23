@@ -286,15 +286,15 @@ void main() {
     expect(find.text('Add funds'), findsNothing);
 
     await tester.drag(find.byType(PageView).first, const Offset(-420, 0));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Daily check-in'), findsOneWidget);
     expect(find.text('Watch a rewarded ad'), findsOneWidget);
     expect(find.text('Use your points for Plus'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Weekly Challenge'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Weekly Challenge'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('A new challenge every Friday'), findsOneWidget);
     expect(find.text('1st place'), findsOneWidget);
     expect(find.text('2nd place'), findsOneWidget);
