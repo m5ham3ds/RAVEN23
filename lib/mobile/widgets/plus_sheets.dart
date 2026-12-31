@@ -27,6 +27,12 @@ Future<void> showAddFundsSheet(
   bool offerActivation = true,
 }) {
   final plus = context.read<PlusController>();
+  if (!plus.moneyTopupsEnabled) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(tr('plus_topups_paused'))),
+    );
+    return Future<void>.value();
+  }
   return showAppSheet<void>(
     context,
     builder: (_) => ChangeNotifierProvider<PlusController>.value(

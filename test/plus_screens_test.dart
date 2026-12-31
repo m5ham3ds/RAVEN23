@@ -200,7 +200,10 @@ void main() {
   late PlusController plus;
   late _Billing billing;
 
-  Future<PlusController> controllerFor(PlusAccount? account) async {
+  Future<PlusController> controllerFor(
+    PlusAccount? account, {
+    bool moneyTopupsEnabled = true,
+  }) async {
     owner = ValueNotifier<String?>(account == null ? null : 'user:1');
     final controller = PlusController(
       repository: billing = _Billing(account ?? _free()),
@@ -208,6 +211,7 @@ void main() {
       owner: owner,
       now: () => _now,
       pollInterval: const Duration(hours: 1),
+      moneyTopupsEnabled: moneyTopupsEnabled,
     );
     await controller.start();
     await controller.refresh(full: true);
@@ -266,6 +270,67 @@ void main() {
       });
     }
   }
+
+  testWidgets('Plus has five swipeable sections and rewards content',
+      (tester) async {
+    plus = await tester.runAsync(() => controllerFor(
+          _free(),
+          moneyTopupsEnabled: false,
+        )) as PlusController;
+    await pump(tester, const PlusScreen());
+
+    expect(find.text('Earn Points'), findsOneWidget);
+    expect(find.text('Weekly Challenge'), findsOneWidget);
+    expect(find.text('Achievements'), findsOneWidget);
+    expect(find.text('Points History'), findsOneWidget);
+    expect(find.text('Add funds'), findsNothing);
+
+    await tester.drag(find.byType(PageView).first, const Offset(-420, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Daily check-in'), findsOneWidget);
+    expect(find.text('Watch a rewarded ad'), findsOneWidget);
+    expect(find.text('Use your points for Plus'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Weekly Challenge'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Weekly Challenge'));
+    await tester.pumpAndSettle();
+    expect(find.text('A new challenge every Friday'), findsOneWidget);
+    expect(find.text('1st place'), findsOneWidget);
+    expect(find.text('2nd place'), findsOneWidget);
+    expect(find.text('3rd place'), findsOneWidget);
+    await done(tester);
+  });
+
+  testWidgets('wallet pauses new top-ups but keeps code redemption',
+      (tester) async {
+    plus = await tester.runAsync(() => controllerFor(
+          _free(),
+          moneyTopupsEnabled: false,
+        )) as PlusController;
+    await pump(tester, const WalletScreen());
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(find.text('Add funds'), findsNothing);
+    expect(find.textContaining('Money top-ups are temporarily paused.'),
+        findsOneWidget);
+    expect(find.text('Redeem a code'), findsOneWidget);
+    await done(tester);
+  });
+
+  testWidgets('Android TV does not create a new payment QR while paused',
+      (tester) async {
+    plus = await tester.runAsync(() => controllerFor(
+          _free(),
+          moneyTopupsEnabled: false,
+        )) as PlusController;
+    await pump(tester, const TvPlusScreen(), size: const Size(1920, 1080));
+    expect(find.byType(QrImageView), findsNothing);
+    expect(billing.links, 0);
+    expect(find.textContaining('Money top-ups are temporarily paused.'),
+        findsWidgets);
+    await done(tester);
+  });
 
   testWidgets('a member sees days left and the renewal date', (tester) async {
     plus =

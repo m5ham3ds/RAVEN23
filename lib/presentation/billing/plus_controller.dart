@@ -6,6 +6,7 @@ import 'package:raven23/core/error/failure.dart';
 import 'package:raven23/core/storage/kv_store.dart';
 
 import '../../core/config/app_runtime.dart';
+import '../../constants/plus_feature_flags.dart';
 import '../../data/ads/ads_policy.dart';
 import '../../data/models/billing.dart';
 import '../../data/repositories/billing_repository.dart';
@@ -28,6 +29,7 @@ class PlusController extends ChangeNotifier {
     this.pollWindow = const Duration(minutes: 2),
     this.slowPollInterval = const Duration(seconds: 15),
     this.slowPollWindow = const Duration(minutes: 30),
+    this.moneyTopupsEnabled = kPlusMoneyTopupsEnabled,
   })  : _repository = repository,
         _store = store,
         _ownerSource = owner,
@@ -45,6 +47,10 @@ class PlusController extends ChangeNotifier {
   /// often takes longer than two minutes.
   final Duration slowPollInterval;
   final Duration slowPollWindow;
+
+  /// Whether this build may create new monetary wallet top-ups.
+  /// Existing invoices remain available for payment and settlement checks.
+  final bool moneyTopupsEnabled;
 
   /// How long a verified entitlement stays usable without the network.
   static const offlineGrace = Duration(hours: 24);
@@ -424,6 +430,9 @@ class PlusController extends ChangeNotifier {
   /// the controller keeps checking until Laravel credits it.
   Future<WalletTopup> startTopup(int amountCents,
       {bool activatePlus = false}) async {
+    if (!moneyTopupsEnabled) {
+      throw const BillingError(Failure.unknown(), code: 'topups_paused');
+    }
     final retry = _retryTopup;
     final key = retry != null &&
             retry.cents == amountCents &&
@@ -541,8 +550,12 @@ class PlusController extends ChangeNotifier {
   }
 
   /// A link for a phone to add funds to this account; TVs show it as a QR.
-  Future<({Uri url, DateTime expiresAt})> topupLink() =>
-      _owned(_repository.topupLink);
+  Future<({Uri url, DateTime expiresAt})> topupLink() async {
+    if (!moneyTopupsEnabled) {
+      throw const BillingError(Failure.unknown(), code: 'topups_paused');
+    }
+    return _owned(_repository.topupLink);
+  }
 
   Future<WalletHistoryPage> history({String? cursor}) =>
       _owned(() => _repository.transactions(cursor: cursor));

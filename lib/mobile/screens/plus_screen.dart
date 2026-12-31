@@ -22,6 +22,7 @@ import '../widgets/plus_sheets.dart';
 import '../widgets/settings_kit.dart';
 import 'plus_payment_screen.dart';
 import 'wallet_screen.dart';
+import 'plus_points_pages.dart';
 
 /// RAVEN23 Plus on the phone: what it is, the viewer's access, renewal and
 /// balance, and every action on them. Paid access, renewal and the balance
@@ -35,6 +36,8 @@ class PlusScreen extends StatefulWidget {
 
 class _PlusScreenState extends State<PlusScreen> {
   bool _working = false;
+  final PageController _sectionController = PageController();
+  int _selectedSection = 0;
 
   @override
   void initState() {
@@ -118,6 +121,27 @@ class _PlusScreenState extends State<PlusScreen> {
     if (mounted) await AuthNavigationService.returnToSignedOutRoot(context);
   }
 
+  void _selectSection(int index) {
+    if (index < 0 ||
+        index >= PlusSectionTabs.sectionCount ||
+        !_sectionController.hasClients) {
+      return;
+    }
+    unawaited(
+      _sectionController.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _sectionController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final plus = context.watch<PlusController>();
@@ -132,11 +156,24 @@ class _PlusScreenState extends State<PlusScreen> {
     return Scaffold(
       backgroundColor: palette.page,
       appBar: PageAppBar(title: tr('plus_name'), contentWidth: 760),
-      body: RefreshIndicator(
+      body: Column(
+        children: <Widget>[
+          PlusSectionTabs(
+            selectedIndex: _selectedSection,
+            onSelected: _selectSection,
+          ),
+          Expanded(
+            child: PageView(
+              controller: _sectionController,
+              onPageChanged: (index) =>
+                  setState(() => _selectedSection = index),
+              children: <Widget>[
+                RefreshIndicator(
         color: palette.mutedText,
         onRefresh: () => plus.refresh(full: true),
         child: ReadableWidth(
           child: ListView(
+            key: const PageStorageKey<String>('plus-overview'),
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.only(
               top: AppSpace.sm,
@@ -151,6 +188,13 @@ class _PlusScreenState extends State<PlusScreen> {
                   onGetPlus: () => unawaited(showAddFundsSheet(context)),
                   onStartFromBalance: () => unawaited(_enable(plus)),
                   onSignIn: () => unawaited(_signIn()),
+                ),
+              ),
+              const SizedBox(height: AppSpace.lg),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                child: PlusPointsPreviewCard(
+                  onTap: () => _selectSection(1),
                 ),
               ),
               if (plus.pendingCoupon != null && !plus.signedIn) ...<Widget>[
@@ -205,13 +249,14 @@ class _PlusScreenState extends State<PlusScreen> {
                           ),
                         ),
                       ),
-                      ListRow(
-                        icon: PhosphorIcons.plusCircle(),
-                        label: tr('plus_add_funds'),
-                        onTap: wallet?.frozen == true
-                            ? null
-                            : () => unawaited(showAddFundsSheet(context)),
-                      ),
+                      if (plus.moneyTopupsEnabled)
+                        ListRow(
+                          icon: PhosphorIcons.plusCircle(),
+                          label: tr('plus_add_funds'),
+                          onTap: wallet?.frozen == true
+                              ? null
+                              : () => unawaited(showAddFundsSheet(context)),
+                        ),
                       ListRow(
                         icon: PhosphorIcons.ticket(),
                         label: tr('plus_redeem_code'),
@@ -275,6 +320,15 @@ class _PlusScreenState extends State<PlusScreen> {
             ],
           ),
         ),
+      ),
+                const PlusEarnPointsPage(),
+                const PlusWeeklyChallengePage(),
+                const PlusAchievementsPage(),
+                const PlusPointsHistoryPage(),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -411,9 +465,12 @@ class _PlusScreenState extends State<PlusScreen> {
             'plus_low_balance_body',
             args: [formatUsd(next), formatDay(context, renewal.nextChargeAt!)],
           ),
-          action: tr('plus_add_funds'),
-          onAction: () =>
-              unawaited(showAddFundsSheet(context, offerActivation: false)),
+          action: plus.moneyTopupsEnabled ? tr('plus_add_funds') : null,
+          onAction: plus.moneyTopupsEnabled
+              ? () => unawaited(
+                    showAddFundsSheet(context, offerActivation: false),
+                  )
+              : null,
         ),
       );
     } else if (!plus.adFree &&
@@ -427,9 +484,12 @@ class _PlusScreenState extends State<PlusScreen> {
             'plus_paused_body',
             args: [formatUsd(plus.chargeFor(renewal!.amountCents))],
           ),
-          action: tr('plus_add_funds'),
-          onAction: () =>
-              unawaited(showAddFundsSheet(context, offerActivation: false)),
+          action: plus.moneyTopupsEnabled ? tr('plus_add_funds') : null,
+          onAction: plus.moneyTopupsEnabled
+              ? () => unawaited(
+                    showAddFundsSheet(context, offerActivation: false),
+                  )
+              : null,
         ),
       );
     }
@@ -568,7 +628,7 @@ class _Hero extends StatelessWidget {
                   busy: working,
                   onPressed: onStartFromBalance,
                 )
-              else if (open)
+              else if (open && plus.moneyTopupsEnabled)
                 PillButton(
                   label: tr('plus_get_plus'),
                   leading: const PlusMark(),
@@ -578,7 +638,9 @@ class _Hero extends StatelessWidget {
                 )
               else
                 Text(
-                  tr('plus_not_on_sale'),
+                  plus.moneyTopupsEnabled
+                      ? tr('plus_not_on_sale')
+                      : tr('plus_topups_paused'),
                   style: const TextStyle(
                     fontFamily: 'Figtree',
                     fontSize: 13,

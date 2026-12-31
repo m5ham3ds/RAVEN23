@@ -121,6 +121,7 @@ void main() {
         now: () => now,
         pollInterval: const Duration(milliseconds: 5),
         pollWindow: const Duration(seconds: 5),
+        moneyTopupsEnabled: true,
       );
 
   setUp(() {
@@ -270,6 +271,29 @@ void main() {
       expect(controller.adFree, isTrue);
       expect(controller.error?.offline, isTrue);
     });
+  });
+
+  test('new top-ups and payment links are blocked by default', () async {
+    final paused = PlusController(
+      repository: billing,
+      store: store,
+      owner: owner,
+      now: () => now,
+    );
+    await expectLater(
+      paused.startTopup(1000),
+      throwsA(isA<BillingError>().having(
+        (error) => error.code, 'code', 'topups_paused',
+      )),
+    );
+    await expectLater(
+      paused.topupLink(),
+      throwsA(isA<BillingError>().having(
+        (error) => error.code, 'code', 'topups_paused',
+      )),
+    );
+    expect(billing.topupKeys, isEmpty);
+    paused.dispose();
   });
 
   test('retrying a top-up whose answer was lost reuses its key', () async {

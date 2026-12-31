@@ -16,6 +16,7 @@ import '../widgets/page_kit.dart';
 import '../widgets/pill_button.dart';
 import '../widgets/plus_sheets.dart';
 import 'plus_payment_screen.dart';
+import 'plus_points_pages.dart';
 
 /// The prepaid balance: what is available, what it covers, payments still
 /// confirming and every top-up and Plus period, newest first.
@@ -136,17 +137,19 @@ class _WalletScreenState extends State<WalletScreen> {
                 padding: EdgeInsets.symmetric(horizontal: gutter),
                 child: Row(
                   children: <Widget>[
-                    Expanded(
-                      child: PillButton(
-                        label: tr('plus_add_funds'),
-                        icon: PhosphorIcons.plus(),
-                        primary: true,
-                        onPressed: wallet?.frozen == true
-                            ? null
-                            : () => unawaited(showAddFundsSheet(context)),
+                    if (plus.moneyTopupsEnabled) ...<Widget>[
+                      Expanded(
+                        child: PillButton(
+                          label: tr('plus_add_funds'),
+                          icon: PhosphorIcons.plus(),
+                          primary: true,
+                          onPressed: wallet?.frozen == true
+                              ? null
+                              : () => unawaited(showAddFundsSheet(context)),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: AppSpace.md),
+                      const SizedBox(width: AppSpace.md),
+                    ],
                     Expanded(
                       child: PillButton(
                         label: tr('plus_redeem_code'),
@@ -157,6 +160,13 @@ class _WalletScreenState extends State<WalletScreen> {
                   ],
                 ),
               ),
+              if (!plus.moneyTopupsEnabled) ...<Widget>[
+                const SizedBox(height: AppSpace.lg),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: gutter),
+                  child: const PlusPausedNotice(),
+                ),
+              ],
               if (pending.isNotEmpty) ...<Widget>[
                 const SizedBox(height: AppSpace.xxl),
                 KickerHeading(tr('plus_confirming')),

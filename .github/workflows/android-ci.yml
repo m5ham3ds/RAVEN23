@@ -401,6 +401,8 @@ jobs:
             test/data/announcement_repository_test.dart
             test/presentation/in_app_message_controller_test.dart
             test/presentation/in_app_messaging_service_test.dart
+            test/presentation/plus_controller_test.dart
+            test/plus_screens_test.dart
           )
           printf 'Focused Flutter pre-build test files: %s\n' "${#test_files[@]}" | tee -a "$log_file"
           for test_file in "${test_files[@]}"; do

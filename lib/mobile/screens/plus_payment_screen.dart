@@ -534,16 +534,26 @@ class _PlusPaymentScreenState extends State<PlusPaymentScreen> {
       ];
     }
     if (!topup.isOpen) {
+      if (plus.moneyTopupsEnabled) {
+        return <Widget>[
+          PillButton(
+            label: tr('plus_try_again'),
+            icon: PhosphorIcons.arrowClockwise(),
+            primary: true,
+            onPressed: () {
+              Navigator.of(context).pop();
+              unawaited(showAddFundsSheet(context));
+            },
+          ),
+        ];
+      }
       return <Widget>[
         PillButton(
-          label: tr('plus_try_again'),
-          icon: PhosphorIcons.arrowClockwise(),
+          label: tr('plus_done'),
           primary: true,
-          onPressed: () {
-            Navigator.of(context).pop();
-            unawaited(showAddFundsSheet(context));
-          },
+          onPressed: () => Navigator.of(context).pop(),
         ),
+        Text(tr('plus_topups_paused')),
       ];
     }
     return <Widget>[

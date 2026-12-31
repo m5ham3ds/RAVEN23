@@ -81,7 +81,7 @@ class _TvPlusScreenState extends State<TvPlusScreen> {
       _link = null;
       _linkError = null;
       _linkRenewal?.cancel();
-      if (plus.signedIn) {
+      if (plus.signedIn && plus.moneyTopupsEnabled) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _newLink());
       }
     }
@@ -95,7 +95,12 @@ class _TvPlusScreenState extends State<TvPlusScreen> {
   }
 
   Future<void> _newLink() async {
-    if (!mounted || _linkLoading || !_plus.signedIn) return;
+    if (!mounted ||
+        !_plus.moneyTopupsEnabled ||
+        _linkLoading ||
+        !_plus.signedIn) {
+      return;
+    }
     final owner = _plus.owner;
     setState(() {
       _linkLoading = true;
@@ -350,7 +355,7 @@ class _TvPlusScreenState extends State<TvPlusScreen> {
           enabled: !_working,
           onActivate: () => renewing ? _disable(plus) : _enable(plus),
         ),
-      if (open && !frozen)
+      if (open && !frozen && plus.moneyTopupsEnabled)
         TvPillButton(
           label: tr('plus_tv_phone_refresh'),
           icon: PhosphorIcons.qrCode(),
@@ -364,15 +369,26 @@ class _TvPlusScreenState extends State<TvPlusScreen> {
         onActivate: () => TvRedeemCodeScreen.open(context),
       ),
     ];
-    if (!open || frozen) {
+    if (!open || frozen || !plus.moneyTopupsEnabled) {
       return Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(tr('plus_add_funds'), style: title),
+          Text(
+            !plus.moneyTopupsEnabled
+                ? tr('plus_topups_paused')
+                : tr('plus_add_funds'),
+            style: title,
+          ),
           const SizedBox(height: 10),
-          Text(frozen ? tr('plus_wallet_on_hold_body') : tr('plus_not_on_sale'),
-              style: body),
+          Text(
+            frozen
+                ? tr('plus_wallet_on_hold_body')
+                : !plus.moneyTopupsEnabled
+                    ? tr('plus_topups_paused')
+                    : tr('plus_not_on_sale'),
+            style: body,
+          ),
           if (buttons.isNotEmpty) ...<Widget>[
             const SizedBox(height: 24),
             Wrap(spacing: 12, runSpacing: 12, children: buttons),
