@@ -182,9 +182,17 @@ void main() {
         quickJsRuntime: failingRuntime,
       );
       final result = await failingService.checkVideoSource(source);
-      expect(result.status, SourceHealthStatus.attention);
+      expect(result.status, SourceHealthStatus.partial);
       expect(result.reason, SourceHealthReason.streamExtractionFailed);
       expect(result.extractedStreamCount, 0);
+      expect(
+        result.categoryEvidence['series']?.status,
+        SourceHealthStatus.partial,
+      );
+      expect(
+        result.categoryEvidence['series']?.reason,
+        SourceHealthReason.streamExtractionFailed,
+      );
       failingService.dispose();
     },
   );
