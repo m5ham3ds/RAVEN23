@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:raven23/screens/common/provider_health_session_controller.dart';
+import 'package:raven23/screens/common/source_health_session_controller.dart';
 import 'package:raven23/screens/common/source_health_probe_service.dart';
 import 'package:raven23/video_providers/unified/source_manifest.dart';
 import 'package:raven23/video_providers/unified/unified_source_service.dart';
@@ -132,5 +135,48 @@ void main() {
     expect(second.results.single.id, _source('installed-a').stableKey);
     expect(secondProbe.checkedSourceIds, isEmpty);
     expect(second.isComplete, isTrue);
+  });
+
+  test('legacy Mihon health state is cleared and scan completes video-only', () async {
+    final legacySession = <String, Object?>{
+      'version': 1,
+      'isRunning': false,
+      'hasRun': true,
+      'videoPhaseComplete': true,
+      'mihonPhaseComplete': false,
+      'videoProgress': 0,
+      'videoProgressTotal': 0,
+      'mihonProgress': 1,
+      'mihonProgressTotal': 1,
+      'mihonError': 'legacy Mihon scan error',
+      'videoResults': <Object?>[],
+      'mihonResults': <Object?>[
+        <String, Object?>{'id': 'legacy-mihon-source'},
+      ],
+    };
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'raven23_source_health_session_v1': jsonEncode(legacySession),
+    });
+
+    final controller = SourceHealthSessionController.instance;
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    expect(controller.mihonResults, isEmpty);
+    expect(controller.mihonPhaseComplete, isTrue);
+    expect(controller.mihonProgress, 0);
+    expect(controller.mihonProgressTotal, 0);
+    expect(controller.mihonError, isNull);
+    expect(controller.isComplete, isTrue);
+
+    final preferences = await SharedPreferences.getInstance();
+    final persisted = jsonDecode(
+      preferences.getString('raven23_source_health_session_v1')!,
+    ) as Map<String, dynamic>;
+    expect(persisted['mihonResults'], isEmpty);
+    expect(persisted['mihonPhaseComplete'], isTrue);
+    expect(persisted['mihonProgress'], 0);
+    expect(persisted['mihonProgressTotal'], 0);
+    expect(persisted['mihonError'], isNull);
   });
 }

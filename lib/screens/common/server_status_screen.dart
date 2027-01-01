@@ -11,8 +11,6 @@ import 'package:raven23/design/app_press_feedback.dart';
 
 import '../../design/app_palette.dart';
 import '../../design/app_tokens.dart';
-import '../../manga/mihon/mihon_runtime.dart';
-import '../../manga/mihon/mihon_source_browser_screen.dart';
 import '../../mobile/widgets/details_parts.dart';
 import '../../mobile/widgets/page_kit.dart';
 import '../../presentation/session/session_view_model.dart';
@@ -39,22 +37,16 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
       ProviderHealthSessionController.instance;
   bool? _isAdmin;
   final UnifiedSourceService _sourceService = UnifiedSourceService();
-  final MihonRuntimeService _mihonRuntime = MihonRuntimeService.instance;
   bool _removing = false;
 
   bool get _checkingVideo => _session.isRunning && !_session.videoPhaseComplete;
-  bool get _checkingMihon => _session.isRunning && !_session.mihonPhaseComplete;
   bool get _checking =>
       _isAdmin == true ? _session.isRunning : _providerSession.isRunning;
   String? get _videoError => _session.videoError;
   String? get _repositoryWarning => _session.repositoryWarning;
-  String? get _mihonError => _session.mihonError;
   int get _videoProgress => _session.videoProgress;
   int get _videoProgressTotal => _session.videoProgressTotal;
-  int get _mihonProgress => _session.mihonProgress;
-  int get _mihonProgressTotal => _session.mihonProgressTotal;
   List<SourceHealthCheckResult> get _videoResults => _session.videoResults;
-  List<SourceHealthCheckResult> get _mihonResults => _session.mihonResults;
 
   @override
   void initState() {
@@ -85,7 +77,7 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
 
     if (allowed) {
       // Only an account Laravel confirms as eligible for the ADMIN app may
-      // start the full SOURCE CATALOG + Mihon deep scan.
+      // start the full video SOURCE CATALOG deep scan. Mihon is excluded.
       await _session.initialize();
       if (mounted && _isAdmin == true) {
         await _session.ensureStarted();
@@ -126,8 +118,8 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
               ),
               content: Text(
                 _isArabic
-                    ? 'سيتم تحديث SOURCE CATALOG بالكامل، وتفعيل كل المصادر غير المصنفة كهنتاي، ثم فحصها واستبدال النتائج الحالية. لن يبدأ فحص جديد تلقائيًا عند مغادرة الصفحة أو العودة إليها.'
-                    : 'The complete SOURCE CATALOG will be refreshed, every non-Hentai source will be enabled and tested, and the current results will be replaced. Leaving and reopening this page will not start another check automatically.',
+                    ? 'سيتم تحديث SOURCE CATALOG بالكامل، وتفعيل كل المصادر غير المصنفة كهنتاي، ثم فحصها واستبدال النتائج الحالية. فحص Mihon مستثنى حاليًا. لن يبدأ فحص جديد تلقائيًا عند مغادرة الصفحة أو العودة إليها.'
+                    : 'The complete SOURCE CATALOG will be refreshed, every non-Hentai source will be enabled and tested, and the current results will be replaced. Mihon checks are excluded for now. Leaving and reopening this page will not start another check automatically.',
               ),
               actions: <Widget>[
                 AppPressFeedback(
@@ -214,16 +206,6 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
 
   Future<void> _openFailedSource(SourceHealthCheckResult result) async {
     if (_isAdmin != true) return;
-    final mihonSource = result.mihonSource;
-    if (mihonSource != null) {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => MihonSourceCatalogScreen(source: mihonSource),
-        ),
-      );
-      return;
-    }
-
     final source = result.videoSource;
     if (source == null || !mounted) return;
     switch (source.engine.kind) {
@@ -380,15 +362,6 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
         .map((result) => result.videoSource)
         .whereType<SourceManifest>()
         .toList(growable: false);
-    final mihonSources = selected
-        .map((result) => result.mihonSource)
-        .whereType<MihonSourceInfo>()
-        .toList(growable: false);
-    final packageNames = mihonSources
-        .map((source) => source.packageName.trim())
-        .where((name) => name.isNotEmpty)
-        .toSet();
-
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -397,8 +370,8 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
         ),
         content: Text(
           _isArabic
-              ? 'سيتم إلغاء تثبيت ${videoSources.length} من سيرفرات الفيديو، وإزالة ${packageNames.length} من إضافات Mihon. إزالة إضافة Mihon تحذف جميع مصادر اللغات التابعة لحزمة الإضافة نفسها. هل تريد المتابعة؟'
-              : 'This will uninstall ${videoSources.length} video providers and ${packageNames.length} Mihon extensions. Removing a Mihon extension also removes every language source supplied by that extension package. Continue?',
+              ? 'سيتم إلغاء تثبيت ${videoSources.length} من سيرفرات الفيديو المحددة وإزالتها من قوائم أولوية الفيديو. هل تريد المتابعة؟'
+              : 'This will uninstall the ${videoSources.length} selected video providers and remove them from the video priority lanes. Continue?',
         ),
         actions: <Widget>[
           AppPressFeedback(
@@ -439,14 +412,6 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
           removed++;
         } catch (_) {
           failures.add(source.name);
-        }
-      }
-      for (final packageName in packageNames) {
-        try {
-          await _mihonRuntime.uninstallExtension(packageName);
-          removed++;
-        } catch (_) {
-          failures.add(packageName);
         }
       }
       _session.dropResultsFor(selected);
@@ -750,92 +715,6 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
                         : 'Checking remaining providers…',
                     completed: _videoProgress,
                     total: _videoProgressTotal,
-                  ),
-                ),
-              SliverPadding(
-                padding: EdgeInsets.only(top: AppSpace.xxl),
-                sliver: SliverList.list(
-                  children: <Widget>[
-                    KickerHeading(
-                      'MIHON SOURCE HEALTH',
-                      padding: EdgeInsetsDirectional.fromSTEB(
-                        gutter,
-                        0,
-                        gutter,
-                        AppSpace.xs,
-                      ),
-                      trailing: Text(
-                        '${_mihonResults.length}',
-                        style: AppType.metadata.copyWith(
-                          color: palette.mutedText,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: gutter),
-                      child: Text(
-                        _isArabic
-                            ? 'يتم اختبار كل مصدر Mihon مثبت عبر بحث فعلي بالحرف M، من دون ربط الاختبار بمانغا أو مانهوا محددة.'
-                            : 'Each installed Mihon source is tested with a real search for the letter M, without depending on a specific manga or manhwa title.',
-                        style: AppType.metadata.copyWith(
-                          color: palette.mutedText,
-                        ),
-                      ),
-                    ),
-                    if (_mihonError != null)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          gutter,
-                          AppSpace.sm,
-                          gutter,
-                          0,
-                        ),
-                        child: DetailsMessage(message: _mihonError!),
-                      )
-                    else if (_checkingMihon && _mihonResults.isEmpty)
-                      _buildProgressPanel(
-                        label: _isArabic
-                            ? 'فحص مصادر Mihon المثبتة…'
-                            : 'Checking installed Mihon sources…',
-                        completed: _mihonProgress,
-                        total: _mihonProgressTotal,
-                      )
-                    else if (_mihonResults.isEmpty)
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: gutter),
-                        child: DetailsMessage(
-                          message: _isArabic
-                              ? 'لا توجد مصادر Mihon مثبتة حاليًا.'
-                              : 'No Mihon sources are currently installed.',
-                        ),
-                      )
-                    else
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          gutter,
-                          AppSpace.md,
-                          gutter,
-                          AppSpace.xs,
-                        ),
-                        child: _buildSummary(_mihonResults),
-                      ),
-                  ],
-                ),
-              ),
-              if (_mihonResults.isNotEmpty)
-                SliverList.builder(
-                  itemCount: _mihonResults.length,
-                  itemBuilder: (context, index) =>
-                      _buildSourceRow(_mihonResults[index]),
-                ),
-              if (_checkingMihon && _mihonResults.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: _buildProgressPanel(
-                    label: _isArabic
-                        ? 'يتم فحص بقية مصادر Mihon…'
-                        : 'Checking remaining Mihon sources…',
-                    completed: _mihonProgress,
-                    total: _mihonProgressTotal,
                   ),
                 ),
               SliverToBoxAdapter(

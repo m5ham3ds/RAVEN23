@@ -1,6 +1,27 @@
-# Current verified main status — 29 December 2026
+# Current verified main status — 1 January 2027
 
-**Current RAVEN23 main:** `3cadeac2757f9be48cd84e63cf58270b984a931c`.
+**RAVEN23 baseline at Phase75 start:** `3373ad378ceba99a888aace09e2912200f4ce2b4`. The new Phase75 source commit and its CI result are recorded after the change is pushed; do not treat the baseline runs below as Phase75 acceptance.
+
+- Android CI [#53075484072](https://github.com/m5ham3ds/RAVEN23/actions/runs/53075484072): PASS on the preceding baseline.
+- Laravel HTTP Integration [#53075483190](https://github.com/m5ham3ds/RAVEN23/actions/runs/53075483190): PASS on the preceding baseline.
+- Phase75 scope: Mihon is excluded from Check server status health scanning; admin deep scan covers video SOURCE CATALOG only. Standard-user Provider Health remains an installed-provider endpoint check. Manga browsing and extension features elsewhere are unchanged.
+- Phase75 also records scan-evidence/fairness limits and the still-open catalogue installation/priority mutation side effect. The scan is not described as read-only or as playback proof.
+- Phase75 validation: pending a fresh CI run on the new source commit and physical-device acceptance.
+
+---
+
+## PHASE75 — Source-health review and Mihon exclusion (1 January 2027)
+
+- The admin deep scan now covers video SOURCE CATALOG only. Mihon is excluded from scan execution, result display, failure review and extension-removal actions on Check server status.
+- Legacy persisted Mihon health state is discarded and migrated to compatibility placeholders; manga browsing and extension features outside this screen remain untouched.
+- The ordinary-user Provider Health session remains a separate cache-first endpoint-only check.
+- The report distinguishes endpoint reachability, search response, stream extraction and actual playback, and documents false-positive risks from empty searches/partial category outcomes, uneven engine depth, missing shared budgets/retries and incomplete edge-case tests.
+- One important issue remains open: the full catalogue scan still activates safe catalogue entries and prunes blocked identities. Read-only scan semantics and preference-invariance tests are the next required correction.
+- Detailed record: [PHASE75_SOURCE_HEALTH_AUDIT_AND_MIHON_SCAN_EXCLUSION.md](PHASE75_SOURCE_HEALTH_AUDIT_AND_MIHON_SCAN_EXCLUSION.md).
+
+---
+
+# Historical verified main status — 29 December 2026 (superseded)
 
 - Android CI [#52430935457](https://github.com/m5ham3ds/RAVEN23/actions/runs/52430935457): PASS. 736 Flutter tests / 89 files; 57 Android ABI/offline contracts; ARM64 Release APK audited and uploaded.
 - Laravel HTTP Integration [#52430935235](https://github.com/m5ham3ds/RAVEN23/actions/runs/52430935235): PASS against current Backend main using disposable PostgreSQL.

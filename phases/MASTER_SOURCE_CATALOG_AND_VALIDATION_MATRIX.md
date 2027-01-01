@@ -231,3 +231,13 @@ OpenStream's two Beta Movie/Series adapters and five Beta Anime adapters remain 
 - Do not promote health-only candidates into BACKUP. BACKUP still requires real playback verification; this audit may only remove excluded Hentai entries from it.
 - The current QuickJS sample checks one search result at a time (up to two candidates) for every declared/available category. Stremio manifest reachability, Web Embed/AnimeSite page reachability and unsupported engines are reported with their actual evidence level and are not treated as extracted stream or playback success.
 
+
+
+## PHASE75 — Current video health-scan scope and evidence limits (2027-01-01)
+
+- Current Check server status scope: administrator-authorized deep scan of video SOURCE CATALOG only. Mihon is excluded from the scan and denominator. Standard-user Provider Health remains cache-first and endpoint-only for installed video providers.
+- QuickJS generic `M` search and sample `getVideoSources` extraction are not playback tests. Empty results and partial declared-category failures require corrected semantics before a global health percentage can represent content availability.
+- Stremio manifest, VidKing seed, Web Embed, VidKing WebView and Anime Site probes currently establish endpoint/manifest reachability only unless a concrete content contract is added.
+- Bounded HTTP redirect/host validation and response-size controls remain mandatory security invariants.
+- **Open defect:** the current full-catalogue health session still enables safe catalogue entries and uninstalls excluded/stale blocked entries while removing Hentai/Hanime keys from priority lanes. Make this read-only in a separately tested follow-up; Mihon exclusion does not fix these side effects.
+- Preserve Movies/Series/Anime PRIMARY and BACKUP order based on existing policy; BACKUP still requires actual playback evidence. See the Phase75 report for full detail.

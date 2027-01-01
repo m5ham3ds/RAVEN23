@@ -1,3 +1,14 @@
+RAVEN23 — PHASE75: video-only SOURCE CATALOG health scan and Mihon scan exclusion (2027-01-01)
+
+- `lib/screens/common/source_health_session_controller.dart` — remove Mihon runtime enumeration/probing from the deep health session; migrate old Mihon rows/errors/progress and persist empty compatibility fields.
+- `lib/screens/common/server_status_screen.dart` — remove Mihon health UI, failed-source navigation and extension-removal behavior from Check server status. Other manga and extension screens are unchanged.
+- `test/provider_health_session_controller_test.dart` — prove legacy Mihon health state is cleared and the saved scan is treated as video-only completion; this file is already included in the CI and formatter inventories.
+- `phases/PHASE75_SOURCE_HEALTH_AUDIT_AND_MIHON_SCAN_EXCLUSION.md`, `phases/IMPLEMENTATION_TRACKER_PHASE36_58.md`, `phases/README_MASTER_IMPLEMENTATION.md`, `phases/MASTER_SOURCE_CATALOG_AND_VALIDATION_MATRIX.md` — synchronize the report, current scope, known risks and follow-up roadmap.
+
+Validation: previous baseline Android and Laravel CI runs passed, but they do not validate Phase75. A fresh CI run and physical-device acceptance are required. Safe-catalogue activation and stale/excluded priority cleanup remain explicitly open side effects.
+
+---
+
 RAVEN23 — PHASE63.31: nullable byte-counter build repair and revised Movies/Series PRIMARY defaults (2026-11-18)
 
 - `lib/screens/common/player.dart` — guard nullable `networkBytesTransferred` before subtraction in the app-owned automatic-quality throughput sampler. If the counter is not available, clear the incomplete baseline and retry on a later player update; preserve the three-second sampling window and one-time app-owned quality selection.

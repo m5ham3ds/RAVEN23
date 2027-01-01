@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../manga/mihon/mihon_runtime.dart';
 import '../../video_providers/unified/source_catalog_safety_policy.dart';
 import '../../video_providers/unified/source_manifest.dart';
 import '../../video_providers/unified/source_priority_manager.dart';
@@ -29,7 +28,6 @@ class SourceHealthSessionController extends ChangeNotifier {
   final UnifiedSourceService _sourceService = UnifiedSourceService();
   final SourceHealthProbeService _probeService = SourceHealthProbeService();
   final SourcePriorityManager _priorityManager = SourcePriorityManager();
-  final MihonRuntimeService _mihonRuntime = MihonRuntimeService.instance;
 
   List<SourceHealthCheckResult> videoResults =
       const <SourceHealthCheckResult>[];
@@ -38,7 +36,8 @@ class SourceHealthSessionController extends ChangeNotifier {
 
   bool isRunning = false;
   bool videoPhaseComplete = false;
-  bool mihonPhaseComplete = false;
+  // Legacy persistence compatibility only; Mihon is excluded from health scans.
+  bool mihonPhaseComplete = true;
   bool hasRun = false;
   bool isLoadingCatalogue = false;
   bool isLoadingMihonSources = false;
@@ -60,20 +59,13 @@ class SourceHealthSessionController extends ChangeNotifier {
   Future<void>? _activeTask;
   Future<void> _persistTail = Future<void>.value();
 
-  bool get hasResults => videoResults.isNotEmpty || mihonResults.isNotEmpty;
-  bool get isComplete =>
-      hasRun && !isRunning && videoPhaseComplete && mihonPhaseComplete;
+  bool get hasResults => videoResults.isNotEmpty;
+  bool get isComplete => hasRun && !isRunning && videoPhaseComplete;
   bool get canReviewFailures =>
-      !isRunning &&
-      <SourceHealthCheckResult>[
-        ...videoResults,
-        ...mihonResults,
-      ].any((result) => result.needsAttention);
+      !isRunning && videoResults.any((result) => result.needsAttention);
 
-  List<SourceHealthCheckResult> get problemResults => <SourceHealthCheckResult>[
-    ...videoResults.where((result) => result.needsAttention),
-    ...mihonResults.where((result) => result.needsAttention),
-  ];
+  List<SourceHealthCheckResult> get problemResults =>
+      videoResults.where((result) => result.needsAttention).toList(growable: false);
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -91,15 +83,27 @@ class SourceHealthSessionController extends ChangeNotifier {
   Future<void> _restore() async {
     final preferences = await SharedPreferences.getInstance();
     final raw = preferences.getString(_storageKey);
+    var clearLegacyMihonState = false;
     if (raw != null && raw.isNotEmpty) {
       try {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
           final data = Map<String, dynamic>.from(decoded);
+          final legacyMihonResults = data['mihonResults'];
+          clearLegacyMihonState =
+              (legacyMihonResults is List && legacyMihonResults.isNotEmpty) ||
+              data['mihonPhaseComplete'] != true ||
+              (data['mihonProgress'] as num?)?.toInt() != 0 ||
+              (data['mihonProgressTotal'] as num?)?.toInt() != 0 ||
+              (data['mihonError'] is String &&
+                  (data['mihonError'] as String).isNotEmpty);
+
           videoResults = _decodeResults(data['videoResults']);
-          mihonResults = _decodeResults(data['mihonResults']);
+          // Legacy Mihon scan rows are discarded. Manga source browsing and
+          // extension management elsewhere in the app are not affected.
+          mihonResults = const <SourceHealthCheckResult>[];
           videoPhaseComplete = data['videoPhaseComplete'] == true;
-          mihonPhaseComplete = data['mihonPhaseComplete'] == true;
+          mihonPhaseComplete = true;
           hasRun = data['hasRun'] == true;
           isRunning = data['isRunning'] == true;
           startedAt = DateTime.tryParse('${data['startedAt'] ?? ''}');
@@ -107,11 +111,11 @@ class SourceHealthSessionController extends ChangeNotifier {
           videoProgress = (data['videoProgress'] as num?)?.toInt() ?? 0;
           videoProgressTotal =
               (data['videoProgressTotal'] as num?)?.toInt() ?? 0;
-          mihonProgress = (data['mihonProgress'] as num?)?.toInt() ?? 0;
-          mihonProgressTotal =
-              (data['mihonProgressTotal'] as num?)?.toInt() ?? 0;
+          mihonProgress = 0;
+          mihonProgressTotal = 0;
+          isLoadingMihonSources = false;
           videoError = data['videoError'] as String?;
-          mihonError = data['mihonError'] as String?;
+          mihonError = null;
           repositoryWarning = data['repositoryWarning'] as String?;
           excludedHentaiSourceCount =
               (data['excludedHentaiSourceCount'] as num?)?.toInt() ?? 0;
@@ -127,6 +131,9 @@ class SourceHealthSessionController extends ChangeNotifier {
     }
     _initialized = true;
     notifyListeners();
+    if (clearLegacyMihonState) {
+      await _persist();
+    }
   }
 
   /// Starts the first run, resumes a previously interrupted run, or does
@@ -153,7 +160,7 @@ class SourceHealthSessionController extends ChangeNotifier {
       videoResults = const <SourceHealthCheckResult>[];
       mihonResults = const <SourceHealthCheckResult>[];
       videoPhaseComplete = false;
-      mihonPhaseComplete = false;
+      mihonPhaseComplete = true;
       videoError = null;
       mihonError = null;
       repositoryWarning = null;
@@ -163,6 +170,7 @@ class SourceHealthSessionController extends ChangeNotifier {
       videoProgressTotal = 0;
       mihonProgress = 0;
       mihonProgressTotal = 0;
+      isLoadingMihonSources = false;
       startedAt = DateTime.now();
       completedAt = null;
       hasRun = true;
@@ -184,13 +192,15 @@ class SourceHealthSessionController extends ChangeNotifier {
   }
 
   Future<void> _run({required bool resume}) async {
-    // Video and Mihon catalogues are independent. Prepare and probe both in
-    // parallel so every installed item appears as "Checking" as soon as its
-    // own catalogue is ready, rather than waiting for the other phase.
-    await Future.wait<void>(<Future<void>>[
-      _runVideoPhaseSafely(resume: resume),
-      _runMihonPhaseSafely(resume: resume),
-    ]);
+    // The administrator deep scan covers the video SOURCE CATALOG only.
+    // Mihon remains outside health scanning until a separate test design is approved.
+    await _runVideoPhaseSafely(resume: resume);
+    mihonResults = const <SourceHealthCheckResult>[];
+    mihonPhaseComplete = true;
+    mihonProgress = 0;
+    mihonProgressTotal = 0;
+    isLoadingMihonSources = false;
+    mihonError = null;
 
     isRunning = false;
     _resumeRequired = false;
@@ -210,20 +220,6 @@ class SourceHealthSessionController extends ChangeNotifier {
           .map(_finishInterruptedResult)
           .toList(growable: false);
       videoPhaseComplete = true;
-      _notifyAndPersist();
-    }
-  }
-
-  Future<void> _runMihonPhaseSafely({required bool resume}) async {
-    try {
-      await _runMihonPhase(resume: resume);
-    } catch (error, stack) {
-      debugPrint('[SourceHealth] Mihon phase failed: $error\n$stack');
-      mihonError = _friendlyError(error);
-      mihonResults = mihonResults
-          .map(_finishInterruptedResult)
-          .toList(growable: false);
-      mihonPhaseComplete = true;
       _notifyAndPersist();
     }
   }
@@ -350,57 +346,6 @@ class SourceHealthSessionController extends ChangeNotifier {
     _notifyAndPersist();
   }
 
-  Future<void> _runMihonPhase({required bool resume}) async {
-    if (mihonPhaseComplete) return;
-    List<MihonSourceInfo> pendingSources;
-    if (resume && mihonResults.isNotEmpty) {
-      pendingSources = mihonResults
-          .where((result) => result.isChecking && result.mihonSource != null)
-          .map((result) => result.mihonSource!)
-          .toList(growable: false);
-      if (pendingSources.isEmpty) {
-        mihonPhaseComplete = true;
-        _notifyAndPersist();
-        return;
-      }
-    } else {
-      isLoadingMihonSources = true;
-      notifyListeners();
-      pendingSources = await _mihonRuntime.listSources();
-      mihonResults = pendingSources
-          .map(_checkingMihonResult)
-          .toList(growable: false);
-      mihonProgress = 0;
-      mihonProgressTotal = pendingSources.length;
-      isLoadingMihonSources = false;
-      _notifyAndPersist();
-    }
-
-    final completedBeforeRun = mihonResults
-        .where((result) => !result.isChecking)
-        .length;
-    mihonProgress = completedBeforeRun;
-    mihonProgressTotal = mihonResults.length;
-    await _probeService.checkMihonSources(
-      sources: pendingSources,
-      onProgress: (completed, total) {
-        mihonProgress = completedBeforeRun + completed;
-        mihonProgressTotal = completedBeforeRun + total;
-        notifyListeners();
-      },
-      onResult: (source, result) {
-        _replaceMihonResult(source, result);
-        mihonProgress = mihonResults.where((item) => !item.isChecking).length;
-        mihonProgressTotal = mihonResults.length;
-        _notifyAndPersist();
-      },
-    );
-    mihonPhaseComplete = true;
-    mihonProgress = mihonResults.length;
-    mihonProgressTotal = mihonResults.length;
-    _notifyAndPersist();
-  }
-
   SourceHealthCheckResult _checkingVideoResult(SourceManifest source) =>
       SourceHealthCheckResult(
         id: source.stableKey,
@@ -410,17 +355,6 @@ class SourceHealthSessionController extends ChangeNotifier {
         reason: SourceHealthReason.unknown,
         elapsed: Duration.zero,
         videoSource: source,
-      );
-
-  SourceHealthCheckResult _checkingMihonResult(MihonSourceInfo source) =>
-      SourceHealthCheckResult(
-        id: source.id.toString(),
-        name: source.name,
-        engineLabel: 'Mihon · ${source.lang}',
-        status: SourceHealthStatus.checking,
-        reason: SourceHealthReason.unknown,
-        elapsed: Duration.zero,
-        mihonSource: source,
       );
 
   void _replaceVideoResult(
@@ -436,22 +370,6 @@ class SourceHealthSessionController extends ChangeNotifier {
       final updated = List<SourceHealthCheckResult>.of(videoResults);
       updated[index] = result;
       videoResults = updated;
-    }
-  }
-
-  void _replaceMihonResult(
-    MihonSourceInfo source,
-    SourceHealthCheckResult result,
-  ) {
-    final index = mihonResults.indexWhere(
-      (item) => item.mihonSource?.id == source.id,
-    );
-    if (index < 0) {
-      mihonResults = <SourceHealthCheckResult>[...mihonResults, result];
-    } else {
-      final updated = List<SourceHealthCheckResult>.of(mihonResults);
-      updated[index] = result;
-      mihonResults = updated;
     }
   }
 
@@ -484,9 +402,7 @@ class SourceHealthSessionController extends ChangeNotifier {
     videoResults = videoResults
         .where((result) => !keys.contains(result.selectionKey))
         .toList(growable: false);
-    mihonResults = mihonResults
-        .where((result) => !keys.contains(result.selectionKey))
-        .toList(growable: false);
+    mihonResults = const <SourceHealthCheckResult>[];
     _notifyAndPersist();
   }
 
@@ -539,35 +455,33 @@ class SourceHealthSessionController extends ChangeNotifier {
       _nativeCall('update', <String, Object?>{
         'videoDone': videoProgress,
         'videoTotal': videoProgressTotal,
-        'mihonDone': mihonProgress,
-        'mihonTotal': mihonProgressTotal,
+        'mihonDone': 0,
+        'mihonTotal': 0,
         'isRunning': isRunning,
       });
 
   Future<void> _persist() {
     final snapshot = jsonEncode(<String, Object?>{
-      'version': 1,
+      'version': 2,
       'isRunning': isRunning,
       'hasRun': hasRun,
       'videoPhaseComplete': videoPhaseComplete,
-      'mihonPhaseComplete': mihonPhaseComplete,
+      'mihonPhaseComplete': true,
       'startedAt': startedAt?.toIso8601String(),
       'completedAt': completedAt?.toIso8601String(),
       'videoProgress': videoProgress,
       'videoProgressTotal': videoProgressTotal,
-      'mihonProgress': mihonProgress,
-      'mihonProgressTotal': mihonProgressTotal,
+      'mihonProgress': 0,
+      'mihonProgressTotal': 0,
       'videoError': videoError,
-      'mihonError': mihonError,
+      'mihonError': null,
       'repositoryWarning': repositoryWarning,
       'excludedHentaiSourceCount': excludedHentaiSourceCount,
       'activatedCatalogSourceCount': activatedCatalogSourceCount,
       'videoResults': videoResults
           .map((result) => result.toJson())
           .toList(growable: false),
-      'mihonResults': mihonResults
-          .map((result) => result.toJson())
-          .toList(growable: false),
+      'mihonResults': const <Object?>[],
     });
     _persistTail = _persistTail
         .then((_) async {

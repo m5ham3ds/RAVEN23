@@ -676,3 +676,16 @@ RAVEN23 — PHASE63.17: persistent source-health session and page-load optimizat
 - Current CI inventory: 22 focused Flutter test files and 150 formatter targets. The owner-provided PHASE63.25 run `43779340866` succeeded for its then-configured 18 tests/146 formatter targets and produced a 45.33 MiB ARM64 Release APK; a new run is required for PHASE63.26.
 - Static YAML/Bash/inventory/archive checks only. Dart/Flutter are unavailable locally; Analyze, Flutter tests, Mihon ABI test, APK build and device verification remain pending.
 - See `PHASE63.26_PLAYER_QUALITY_PICKER_AND_NAV_FEEDBACK.md` and preserved logs under `docs/build-reports/2026-11-16-phase63.25-run-43779340866/`.
+
+
+---
+
+## PHASE75 — Source-health review and Mihon scan exclusion (2027-01-01)
+
+- Excluded Mihon from Check server status: the administrator deep scan now executes only the video SOURCE CATALOG phase; the Mihon health panel, failed-row navigation and extension-removal path are removed from this screen. Manga browsing and extension features elsewhere are unchanged.
+- Migrated persisted health sessions to a video-only completion model. Legacy Mihon rows/errors/progress are cleared; an interrupted older session resumes only remaining video-source work.
+- Added a regression test for the legacy-state migration in `test/provider_health_session_controller_test.dart`, an existing focused CI and formatter target.
+- Recorded scan fairness findings and the next-step plan in the Phase75 report: empty search false positives, partial category outcomes, extraction versus playback evidence, engine-specific test-depth differences, global/per-host budgets, retries and missing edge-case tests.
+- **Open follow-up:** the current video catalogue scan still enables all non-excluded catalogue entries and removes excluded/stale blocked entries and their priority keys. This is documented as a side effect, not represented as fixed or read-only by this phase.
+- PHASE63.15 / .17 / .29 remain historical and are superseded for current Check server status behavior by Phase75.
+- Phase75 CI and device acceptance must be recorded against the new source commit; previous CI results validate only the prior baseline.
