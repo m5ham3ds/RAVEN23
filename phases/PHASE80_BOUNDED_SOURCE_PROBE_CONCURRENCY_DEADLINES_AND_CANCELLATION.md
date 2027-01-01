@@ -32,4 +32,14 @@ Only idempotent diagnostic GET/HEAD requests can be retried, once, for 429/502/5
 
 Fake-adapter tests validate global/per-host concurrency caps independently, one Retry-After=0 retry, no early retry when Retry-After exceeds the cap, per-source deadline cancellation, and batch cancellation. Controller regression verifies cancellation reaches its probe batch and leaves a partial session snapshot intact.
 
-CI acceptance: pending Android Analyze/test/ABI/offline/ARM64 build and Laravel HTTP Integration for the implementation commit.
+## CI acceptance
+
+**Accepted on implementation SHA:** `086afd960e50fdd86516d31065dba94fea476ff8`.
+
+- [Android APK CI #694](https://github.com/m5ham3ds/RAVEN23/actions/runs/53167745907) — **SUCCESS**. Flutter Analyze, focused Flutter tests, Android ABI/offline-download contract tests, ARM64 release APK build, APK size/ABI audit, artifact upload, and final job cleanup all passed.
+- [Laravel HTTP Integration #290](https://github.com/m5ham3ds/RAVEN23/actions/runs/53167745891) — **SUCCESS**.
+- APK artifact `RAVEN23-apk` was uploaded by the accepted run (45,257,064 bytes). Build report and raw diagnostics were also uploaded.
+- Analyzer regression repaired on this SHA: both exhaustive `SourceHealthReason` switches now represent `cancelled`; source-probe test doubles accept the optional `cancellationToken`; an unused test import was removed.
+- The fixes are contract/test compatibility only. They do not alter the bounded concurrency budget, source priority, playback selection, or probe cancellation semantics.
+
+This is source and automated-CI acceptance, not a new production deployment or physical-device playback validation.
