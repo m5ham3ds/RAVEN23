@@ -182,7 +182,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
                           '';
                       return Card(
                         child: ListTile(
-                          key: ValueKey('support-ticket-\${ticket['id']}'),
+                          key: ValueKey('support-ticket-${ticket['id']}'),
                           leading: const CircleAvatar(
                             child: Icon(Icons.support_agent_outlined),
                           ),
@@ -195,7 +195,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
                           subtitle: Padding(
                             padding: const EdgeInsets.only(top: 6),
                             child: Text(
-                              '\${ticket['reference'] ?? ''} · $category\n\${_statusLabel(ticket['status']?.toString() ?? '')}',
+                              '${ticket['reference'] ?? ''} · $category\n${_statusLabel(ticket['status']?.toString() ?? '')}',
                             ),
                           ),
                           isThreeLine: true,
@@ -435,12 +435,12 @@ class _SupportTicketDetailScreenState extends State<_SupportTicketDetailScreen> 
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
               children: [
                 Text(
-                  '\${data['reference'] ?? ''} · \${data['subject'] ?? ''}',
+                  '${data['reference'] ?? ''} · ${data['subject'] ?? ''}',
                   style: AppType.sectionHeader.copyWith(color: palette.foreground),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'الحالة: \${data['status'] ?? ''}',
+                  'الحالة: ${data['status'] ?? ''}',
                   style: AppType.body.copyWith(color: palette.mutedText),
                 ),
                 const SizedBox(height: 14),
