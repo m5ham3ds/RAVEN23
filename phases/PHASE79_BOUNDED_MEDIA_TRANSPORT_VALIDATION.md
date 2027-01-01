@@ -21,7 +21,7 @@ All URLs and redirects use SourceHostPolicy. HLS variants/segments and DASH Base
 Previous video Healthy results without mediaTransportValidated downgrade to Partial (or Reachable when no sample result existed); category evidence migrates similarly. Mihon manga-source health results are explicitly excluded from this video-only migration.
 
 ## Deterministic tests
-Fake-Dio fixtures cover QuickJS HLS/Range, Stremio master→variant→segment, DASH→initialization resource, Range-ignored HTTP 200 and legacy-result migration. No live providers are contacted.
+Fake-Dio fixtures cover QuickJS HLS/Range, Stremio master→variant→segment, DASH→initialization resource, Range-ignored HTTP 200, HTTPS-child downgrade rejection and legacy-result migration. A QuickJS controller regression also proves an unvalidated media URL cannot be reported Healthy. No live providers are contacted.
 
 ## Deferred
 Next phase: shared global/per-host worker budgets, per-source deadlines, cancellation propagation and one bounded transient retry honoring Retry-After. CI acceptance is pending and does not imply device playback. The transport-outcome helper now has an explicit non-validated default constructor so strict analysis has no unused optional parameter.

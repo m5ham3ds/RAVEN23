@@ -424,7 +424,7 @@ void main() {
     );
   });
 
-  test('QuickJS reports healthy only after sample stream extraction', () async {
+  test('QuickJS remains Partial when the sample media URL fails transport validation', () async {
     final runtime = _FakeQuickJsRuntime((source, method, arguments) {
       if (method == 'getInfo') return <String, Object?>{'name': 'Fake'};
       if (method == 'search') {
@@ -449,11 +449,11 @@ void main() {
       _source('stream-validated', tags: <String>['movie']),
     );
 
-    expect(result.status, SourceHealthStatus.healthy);
-    expect(result.reason, SourceHealthReason.streamsExtracted);
-    expect(result.extractedStreamCount, 1);
-    expect(result.categoryEvidence['movies']?.status, SourceHealthStatus.healthy);
-    expect(result.qualityLabels, contains('1080p'));
+    expect(result.status, SourceHealthStatus.partial);
+    expect(result.reason, SourceHealthReason.streamExtractionFailed);
+    expect(result.extractedStreamCount, 0);
+    expect(result.categoryEvidence['movies']?.status, SourceHealthStatus.failed);
+    expect(result.qualityLabels, isEmpty);
   });
 
   test('QuickJS source is partial when category evidence is mixed', () async {

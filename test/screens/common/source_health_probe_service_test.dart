@@ -687,7 +687,7 @@ void main() {
     );
     try {
       final result = await probe.checkVideoSource(source);
-      expect(result.status, SourceHealthStatus.failed);
+      expect(result.status, SourceHealthStatus.partial);
       expect(
         adapter.requests.map((request) => request.uri.toString()),
         <String>['https://media.example.com/master.m3u8'],
@@ -727,7 +727,7 @@ void main() {
     );
     try {
       final result = await probe.checkVideoSource(source);
-      expect(result.status, SourceHealthStatus.failed);
+      expect(result.status, SourceHealthStatus.partial);
       expect(
         adapter.requests.map((request) => request.uri.toString()),
         <String>['https://media.example.com/manifest.mpd'],
