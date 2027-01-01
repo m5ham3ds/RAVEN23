@@ -20,15 +20,23 @@ enum SourceHealthStatus {
   checking,
   healthy,
   reachable,
+  partial,
+  needsConfiguration,
+  temporarilyBlocked,
+  // Legacy persisted value; new probes use the more precise states above.
   attention,
   failed,
+  notTested,
+  // Legacy persisted value; new probes use notTested.
   unsupported,
 }
 
 enum SourceHealthReason {
   searchResponded,
+  emptySearchResults,
   streamsExtracted,
   streamExtractionFailed,
+  partialCategoryFailure,
   endpointResponded,
   apiRequiresMedia,
   cloudflare,
@@ -56,6 +64,9 @@ class SourceHealthCategoryEvidence {
     required this.resultCount,
     required this.streamCount,
     required this.elapsedMs,
+    this.status = SourceHealthStatus.reachable,
+    this.reason = SourceHealthReason.searchResponded,
+    this.httpStatusCode,
     this.qualityLabels = const <String>[],
     this.containerLabels = const <String>[],
     this.audioKinds = const <String>[],
@@ -66,6 +77,9 @@ class SourceHealthCategoryEvidence {
   final int resultCount;
   final int streamCount;
   final int elapsedMs;
+  final SourceHealthStatus status;
+  final SourceHealthReason reason;
+  final int? httpStatusCode;
   final List<String> qualityLabels;
   final List<String> containerLabels;
   final List<String> audioKinds;
@@ -76,23 +90,48 @@ class SourceHealthCategoryEvidence {
     'resultCount': resultCount,
     'streamCount': streamCount,
     'elapsedMs': elapsedMs,
+    'status': status.name,
+    'reason': reason.name,
+    'httpStatusCode': httpStatusCode,
     'qualityLabels': qualityLabels,
     'containerLabels': containerLabels,
     'audioKinds': audioKinds,
     'subtitleTrackCount': subtitleTrackCount,
   };
 
-  factory SourceHealthCategoryEvidence.fromJson(Map<String, dynamic> json) =>
-      SourceHealthCategoryEvidence(
-        category: '${json['category'] ?? ''}',
-        resultCount: (json['resultCount'] as num?)?.toInt() ?? 0,
-        streamCount: (json['streamCount'] as num?)?.toInt() ?? 0,
-        elapsedMs: (json['elapsedMs'] as num?)?.toInt() ?? 0,
-        qualityLabels: _stringList(json['qualityLabels']),
-        containerLabels: _stringList(json['containerLabels']),
-        audioKinds: _stringList(json['audioKinds']),
-        subtitleTrackCount: (json['subtitleTrackCount'] as num?)?.toInt() ?? 0,
-      );
+  factory SourceHealthCategoryEvidence.fromJson(Map<String, dynamic> json) {
+    final resultCount = (json['resultCount'] as num?)?.toInt() ?? 0;
+    final streamCount = (json['streamCount'] as num?)?.toInt() ?? 0;
+    final status = SourceHealthStatus.values.firstWhere(
+      (value) => value.name == json['status'],
+      orElse: () => streamCount > 0
+          ? SourceHealthStatus.healthy
+          : resultCount > 0
+          ? SourceHealthStatus.partial
+          : SourceHealthStatus.reachable,
+    );
+    final reason = SourceHealthReason.values.firstWhere(
+      (value) => value.name == json['reason'],
+      orElse: () => streamCount > 0
+          ? SourceHealthReason.streamsExtracted
+          : resultCount > 0
+          ? SourceHealthReason.streamExtractionFailed
+          : SourceHealthReason.emptySearchResults,
+    );
+    return SourceHealthCategoryEvidence(
+      category: '${json['category'] ?? ''}',
+      resultCount: resultCount,
+      streamCount: streamCount,
+      elapsedMs: (json['elapsedMs'] as num?)?.toInt() ?? 0,
+      status: status,
+      reason: reason,
+      httpStatusCode: (json['httpStatusCode'] as num?)?.toInt(),
+      qualityLabels: _stringList(json['qualityLabels']),
+      containerLabels: _stringList(json['containerLabels']),
+      audioKinds: _stringList(json['audioKinds']),
+      subtitleTrackCount: (json['subtitleTrackCount'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class SourceHealthCheckResult {
@@ -139,8 +178,15 @@ class SourceHealthCheckResult {
       status == SourceHealthStatus.reachable;
 
   bool get needsAttention =>
+      status == SourceHealthStatus.partial ||
+      status == SourceHealthStatus.needsConfiguration ||
+      status == SourceHealthStatus.temporarilyBlocked ||
       status == SourceHealthStatus.failed ||
       status == SourceHealthStatus.attention;
+
+  bool get isNotTested =>
+      status == SourceHealthStatus.notTested ||
+      status == SourceHealthStatus.unsupported;
 
   String get selectionKey => videoSource != null
       ? 'video:${videoSource!.stableKey}'
@@ -188,6 +234,32 @@ class SourceHealthCheckResult {
       );
     }
 
+    final restoredResultCount = (json['resultCount'] as num?)?.toInt();
+    final restoredStreamCount =
+        (json['extractedStreamCount'] as num?)?.toInt() ?? 0;
+    var restoredStatus = enumValue(
+      SourceHealthStatus.values,
+      json['status'],
+      SourceHealthStatus.checking,
+    );
+    var restoredReason = enumValue(
+      SourceHealthReason.values,
+      json['reason'],
+      SourceHealthReason.unknown,
+    );
+
+    // Older builds incorrectly called a search-only QuickJS result healthy.
+    // Reclassify those persisted rows to prevent a stale false positive.
+    if (restoredStatus == SourceHealthStatus.healthy &&
+        restoredStreamCount == 0) {
+      restoredStatus = (restoredResultCount ?? 0) > 0
+          ? SourceHealthStatus.partial
+          : SourceHealthStatus.reachable;
+      restoredReason = (restoredResultCount ?? 0) > 0
+          ? SourceHealthReason.streamExtractionFailed
+          : SourceHealthReason.emptySearchResults;
+    }
+
     final rawMihon = json['mihonSource'];
     final mihon = rawMihon is Map
         ? MihonSourceInfo.fromJson(Map<String, dynamic>.from(rawMihon))
@@ -209,23 +281,14 @@ class SourceHealthCheckResult {
       id: '${json['id'] ?? ''}',
       name: '${json['name'] ?? ''}',
       engineLabel: '${json['engineLabel'] ?? ''}',
-      status: enumValue(
-        SourceHealthStatus.values,
-        json['status'],
-        SourceHealthStatus.checking,
-      ),
-      reason: enumValue(
-        SourceHealthReason.values,
-        json['reason'],
-        SourceHealthReason.unknown,
-      ),
+      status: restoredStatus,
+      reason: restoredReason,
       elapsed: Duration(
         milliseconds: (json['elapsedMs'] as num?)?.toInt() ?? 0,
       ),
-      resultCount: (json['resultCount'] as num?)?.toInt(),
+      resultCount: restoredResultCount,
       httpStatusCode: (json['httpStatusCode'] as num?)?.toInt(),
-      extractedStreamCount:
-          (json['extractedStreamCount'] as num?)?.toInt() ?? 0,
+      extractedStreamCount: restoredStreamCount,
       qualityLabels: _stringList(json['qualityLabels']),
       containerLabels: _stringList(json['containerLabels']),
       audioKinds: _stringList(json['audioKinds']),
@@ -414,7 +477,7 @@ class SourceHealthProbeService {
       if (source.requiresLiveTvAdapter) {
         return _result(
           source,
-          status: SourceHealthStatus.unsupported,
+          status: SourceHealthStatus.notTested,
           reason: SourceHealthReason.unsupportedEngine,
           watch: watch,
         );
@@ -425,7 +488,7 @@ class SourceHealthProbeService {
           source.engine.kind == SourceEngineKind.native) {
         return _result(
           source,
-          status: SourceHealthStatus.unsupported,
+          status: SourceHealthStatus.notTested,
           reason: SourceHealthReason.unsupportedEngine,
           watch: watch,
         );
@@ -454,7 +517,7 @@ class SourceHealthProbeService {
         case SourceEngineKind.unsupported:
           return _result(
             source,
-            status: SourceHealthStatus.unsupported,
+            status: SourceHealthStatus.notTested,
             reason: SourceHealthReason.unsupportedEngine,
             watch: watch,
           );
@@ -483,7 +546,7 @@ class SourceHealthProbeService {
       if (source.requiresLiveTvAdapter) {
         return _result(
           source,
-          status: SourceHealthStatus.unsupported,
+          status: SourceHealthStatus.notTested,
           reason: SourceHealthReason.unsupportedEngine,
           watch: watch,
         );
@@ -523,7 +586,7 @@ class SourceHealthProbeService {
         case SourceEngineKind.unsupported:
           return _result(
             source,
-            status: SourceHealthStatus.unsupported,
+            status: SourceHealthStatus.notTested,
             reason: SourceHealthReason.unsupportedEngine,
             watch: watch,
           );
@@ -590,7 +653,6 @@ class SourceHealthProbeService {
       );
     }
 
-    Object? lastSearchError;
     var hasSearchResponse = false;
     var totalResults = 0;
     var totalStreams = 0;
@@ -599,6 +661,55 @@ class SourceHealthProbeService {
     final allContainers = <String>{};
     final allAudioKinds = <String>{};
     final evidence = <String, SourceHealthCategoryEvidence>{};
+    final categoryOutcomes = <SourceHealthCategoryEvidence>[];
+
+    void recordCategory({
+      required String providerCategory,
+      required SourceHealthStatus status,
+      required SourceHealthReason reason,
+      required int resultCount,
+      required int streamCount,
+      required int elapsedMs,
+      int? httpStatusCode,
+      List<String> qualities = const <String>[],
+      List<String> containers = const <String>[],
+      List<String> audioKinds = const <String>[],
+      int subtitleCount = 0,
+    }) {
+      for (final categoryName in _priorityCategoryNames(
+        source,
+        providerCategory,
+      )) {
+        evidence[categoryName] = SourceHealthCategoryEvidence(
+          category: categoryName,
+          resultCount: resultCount,
+          streamCount: streamCount,
+          elapsedMs: elapsedMs,
+          status: status,
+          reason: reason,
+          httpStatusCode: httpStatusCode,
+          qualityLabels: qualities,
+          containerLabels: containers,
+          audioKinds: audioKinds,
+          subtitleTrackCount: subtitleCount,
+        );
+      }
+      categoryOutcomes.add(
+        SourceHealthCategoryEvidence(
+          category: providerCategory,
+          resultCount: resultCount,
+          streamCount: streamCount,
+          elapsedMs: elapsedMs,
+          status: status,
+          reason: reason,
+          httpStatusCode: httpStatusCode,
+          qualityLabels: qualities,
+          containerLabels: containers,
+          audioKinds: audioKinds,
+          subtitleTrackCount: subtitleCount,
+        ),
+      );
+    }
 
     for (final providerCategory in _quickJsSearchCategories(source)) {
       final categoryWatch = Stopwatch()..start();
@@ -609,8 +720,18 @@ class SourceHealthProbeService {
           <String, dynamic>{'category': providerCategory},
         ], timeout: const Duration(seconds: 20));
         if (response is! List) {
-          lastSearchError = const FormatException(
+          const error = FormatException(
             'Provider search() did not return a list.',
+          );
+          final failure = _classifyError(error);
+          recordCategory(
+            providerCategory: providerCategory,
+            status: failure.status,
+            reason: failure.reason,
+            resultCount: 0,
+            streamCount: 0,
+            elapsedMs: categoryWatch.elapsed.inMilliseconds,
+            httpStatusCode: failure.httpStatusCode,
           );
           continue;
         }
@@ -627,13 +748,19 @@ class SourceHealthProbeService {
         final qualities = streams
             .map((stream) => stream.quality?.trim() ?? '')
             .where((value) => value.isNotEmpty)
-            .toSet();
+            .toSet()
+            .toList()
+          ..sort();
         final containers = streams
             .map((stream) => stream.container.name)
-            .toSet();
+            .toSet()
+            .toList()
+          ..sort();
         final audioKinds = streams
             .map((stream) => stream.audioKind.name)
-            .toSet();
+            .toSet()
+            .toList()
+          ..sort();
         final subtitleCount = streams.fold<int>(
           0,
           (total, stream) => total + stream.subtitles.length,
@@ -645,46 +772,97 @@ class SourceHealthProbeService {
         allContainers.addAll(containers);
         allAudioKinds.addAll(audioKinds);
 
-        final categoryNames = _priorityCategoryNames(source, providerCategory);
-        for (final categoryName in categoryNames) {
-          evidence[categoryName] = SourceHealthCategoryEvidence(
-            category: categoryName,
-            resultCount: response.length,
-            streamCount: streams.length,
-            elapsedMs: categoryWatch.elapsed.inMilliseconds,
-            qualityLabels: qualities.toList()..sort(),
-            containerLabels: containers.toList()..sort(),
-            audioKinds: audioKinds.toList()..sort(),
-            subtitleTrackCount: subtitleCount,
-          );
-        }
+        final categoryStatus = response.isEmpty
+            ? SourceHealthStatus.reachable
+            : streams.isNotEmpty
+            ? SourceHealthStatus.healthy
+            : SourceHealthStatus.partial;
+        final categoryReason = response.isEmpty
+            ? SourceHealthReason.emptySearchResults
+            : streams.isNotEmpty
+            ? SourceHealthReason.streamsExtracted
+            : SourceHealthReason.streamExtractionFailed;
+        recordCategory(
+          providerCategory: providerCategory,
+          status: categoryStatus,
+          reason: categoryReason,
+          resultCount: response.length,
+          streamCount: streams.length,
+          elapsedMs: categoryWatch.elapsed.inMilliseconds,
+          qualities: qualities,
+          containers: containers,
+          audioKinds: audioKinds,
+          subtitleCount: subtitleCount,
+        );
       } catch (error) {
-        // A mixed provider may implement only one category contract. Keep
-        // testing the other declared contract before marking the source down.
-        lastSearchError = error;
+        final failure = _classifyError(error);
+        recordCategory(
+          providerCategory: providerCategory,
+          status: failure.status,
+          reason: failure.reason,
+          resultCount: 0,
+          streamCount: 0,
+          elapsedMs: categoryWatch.elapsed.inMilliseconds,
+          httpStatusCode: failure.httpStatusCode,
+        );
       }
     }
 
     if (!hasSearchResponse) {
-      if (lastSearchError != null) throw lastSearchError;
+      if (categoryOutcomes.isEmpty) {
+        return _result(
+          source,
+          status: SourceHealthStatus.failed,
+          reason: SourceHealthReason.invalidResponse,
+          watch: watch,
+        );
+      }
+      final rankedFailures = List<SourceHealthCategoryEvidence>.of(
+        categoryOutcomes,
+      )..sort(
+          (left, right) => _categoryFailurePriority(
+            right.status,
+          ).compareTo(_categoryFailurePriority(left.status)),
+        );
+      final primaryFailure = rankedFailures.first;
       return _result(
         source,
-        status: SourceHealthStatus.failed,
-        reason: SourceHealthReason.invalidResponse,
+        status: primaryFailure.status,
+        reason: primaryFailure.reason,
+        httpStatusCode: primaryFailure.httpStatusCode,
+        categoryEvidence: evidence,
         watch: watch,
       );
     }
 
+    final allCategoriesEmpty = categoryOutcomes.isNotEmpty &&
+        categoryOutcomes.every(
+          (item) => item.reason == SourceHealthReason.emptySearchResults,
+        );
+    final allCategoriesValidated = totalStreams > 0 &&
+        categoryOutcomes.isNotEmpty &&
+        categoryOutcomes.every(
+          (item) => item.status == SourceHealthStatus.healthy,
+        );
+    final resultStatus = allCategoriesValidated
+        ? SourceHealthStatus.healthy
+        : allCategoriesEmpty
+        ? SourceHealthStatus.reachable
+        : SourceHealthStatus.partial;
+    final hasMixedCategoryEvidence =
+        categoryOutcomes.map((item) => item.status).toSet().length > 1;
+    final reason = switch (resultStatus) {
+      SourceHealthStatus.healthy => SourceHealthReason.streamsExtracted,
+      SourceHealthStatus.reachable => SourceHealthReason.emptySearchResults,
+      _ => hasMixedCategoryEvidence
+          ? SourceHealthReason.partialCategoryFailure
+          : SourceHealthReason.streamExtractionFailed,
+    };
+
     return _result(
       source,
-      status: totalResults > 0 && totalStreams == 0
-          ? SourceHealthStatus.attention
-          : SourceHealthStatus.healthy,
-      reason: totalStreams > 0
-          ? SourceHealthReason.streamsExtracted
-          : totalResults > 0
-          ? SourceHealthReason.streamExtractionFailed
-          : SourceHealthReason.searchResponded,
+      status: resultStatus,
+      reason: reason,
       resultCount: totalResults,
       extractedStreamCount: totalStreams,
       qualityLabels: allQualities.toList()..sort(),
@@ -695,6 +873,14 @@ class SourceHealthProbeService {
       watch: watch,
     );
   }
+
+  int _categoryFailurePriority(SourceHealthStatus status) => switch (status) {
+    SourceHealthStatus.needsConfiguration => 4,
+    SourceHealthStatus.temporarilyBlocked => 3,
+    SourceHealthStatus.failed => 2,
+    SourceHealthStatus.partial || SourceHealthStatus.attention => 1,
+    _ => 0,
+  };
 
   Future<List<UnifiedStreamOption>> _extractQuickJsSample(
     SourceManifest source,
@@ -851,7 +1037,7 @@ class SourceHealthProbeService {
         source.engine.config['needsConfiguration'] == true) {
       return _result(
         source,
-        status: SourceHealthStatus.attention,
+        status: SourceHealthStatus.needsConfiguration,
         reason: SourceHealthReason.configurationRequired,
         watch: watch,
       );
@@ -880,7 +1066,7 @@ class SourceHealthProbeService {
             statusCode: statusCode,
           )
           ? const _HealthFailure(
-              SourceHealthStatus.attention,
+              SourceHealthStatus.temporarilyBlocked,
               SourceHealthReason.cloudflare,
             )
           : const _HealthFailure(
@@ -957,7 +1143,7 @@ class SourceHealthProbeService {
     )) {
       return _result(
         source,
-        status: SourceHealthStatus.attention,
+        status: SourceHealthStatus.temporarilyBlocked,
         reason: SourceHealthReason.cloudflare,
         httpStatusCode: statusCode,
         watch: watch,
@@ -1060,7 +1246,7 @@ class SourceHealthProbeService {
     )) {
       return _result(
         source,
-        status: SourceHealthStatus.attention,
+        status: SourceHealthStatus.temporarilyBlocked,
         reason: SourceHealthReason.cloudflare,
         httpStatusCode: statusCode,
         watch: watch,
@@ -1242,8 +1428,10 @@ class SourceHealthProbeService {
         id: source.id.toString(),
         name: source.name,
         engineLabel: 'Mihon · ${source.lang}',
-        status: SourceHealthStatus.healthy,
-        reason: SourceHealthReason.searchResponded,
+        status: SourceHealthStatus.reachable,
+        reason: matches.isEmpty
+            ? SourceHealthReason.emptySearchResults
+            : SourceHealthReason.searchResponded,
         elapsed: watch.elapsed,
         resultCount: matches.length,
         mihonSource: source,
@@ -1307,7 +1495,7 @@ class SourceHealthProbeService {
       statusCode: statusCode,
     )) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.temporarilyBlocked,
         SourceHealthReason.cloudflare,
       );
     }
@@ -1342,7 +1530,7 @@ class SourceHealthProbeService {
     if (error is PlatformException) {
       if (error.code.toUpperCase() == 'CLOUDFLARE') {
         return const _HealthFailure(
-          SourceHealthStatus.attention,
+          SourceHealthStatus.temporarilyBlocked,
           SourceHealthReason.cloudflare,
         );
       }
@@ -1361,7 +1549,7 @@ class SourceHealthProbeService {
         statusCode: error.response?.statusCode ?? 0,
       )) {
         return const _HealthFailure(
-          SourceHealthStatus.attention,
+          SourceHealthStatus.temporarilyBlocked,
           SourceHealthReason.cloudflare,
         );
       }
@@ -1408,7 +1596,7 @@ class SourceHealthProbeService {
           message.contains('maximum content length') ||
           message.contains('content-length exceeded')) {
         return const _HealthFailure(
-          SourceHealthStatus.attention,
+          SourceHealthStatus.failed,
           SourceHealthReason.invalidResponse,
         );
       }
@@ -1477,14 +1665,14 @@ class SourceHealthProbeService {
     }
     if (message.contains('http error 401') || message.contains('401')) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.needsConfiguration,
         SourceHealthReason.unauthorized,
         httpStatusCode: 401,
       );
     }
     if (message.contains('http error 403') || message.contains('403')) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.needsConfiguration,
         SourceHealthReason.forbidden,
         httpStatusCode: 403,
       );
@@ -1498,7 +1686,7 @@ class SourceHealthProbeService {
     }
     if (message.contains('http error 429') || message.contains('429')) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.temporarilyBlocked,
         SourceHealthReason.rateLimited,
         httpStatusCode: 429,
       );
@@ -1516,13 +1704,13 @@ class SourceHealthProbeService {
         message.contains('maximum content length') ||
         message.contains('content-length exceeded')) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.failed,
         SourceHealthReason.invalidResponse,
       );
     }
     if (message.contains('cloudflare')) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.temporarilyBlocked,
         SourceHealthReason.cloudflare,
       );
     }
@@ -1530,7 +1718,7 @@ class SourceHealthProbeService {
         message.contains('requires setup') ||
         message.contains('configuration required')) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.needsConfiguration,
         SourceHealthReason.configurationRequired,
       );
     }
@@ -1559,7 +1747,7 @@ class SourceHealthProbeService {
       return _networkFailure(message);
     }
     return const _HealthFailure(
-      SourceHealthStatus.attention,
+      SourceHealthStatus.failed,
       SourceHealthReason.unknown,
     );
   }
@@ -1584,21 +1772,21 @@ class SourceHealthProbeService {
   _HealthFailure _classifyHttpStatus(int statusCode) {
     if (statusCode == 401) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.needsConfiguration,
         SourceHealthReason.unauthorized,
         httpStatusCode: 401,
       );
     }
     if (statusCode == 403) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.needsConfiguration,
         SourceHealthReason.forbidden,
         httpStatusCode: 403,
       );
     }
     if (statusCode == 429) {
       return const _HealthFailure(
-        SourceHealthStatus.attention,
+        SourceHealthStatus.temporarilyBlocked,
         SourceHealthReason.rateLimited,
         httpStatusCode: 429,
       );

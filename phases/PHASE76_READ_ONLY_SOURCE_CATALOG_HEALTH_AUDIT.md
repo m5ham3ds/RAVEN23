@@ -81,3 +81,13 @@ The test is added to `test/provider_health_session_controller_test.dart`, which 
 The previous Phase75 baseline CI completed successfully (Android APK build and Laravel HTTP Integration both passed). Those runs do not validate Phase76. The new Phase76 commit requires a fresh formatting, Analyze, focused Flutter test, Android contract and ARM64 APK run. No live source playback is inferred from a fake-probe regression test.
 
 Phase76 is complete only when the new regression test and full configured CI gate pass. The follow-up work on accurate empty-result/partial-category classifications, bounded retries, shared/per-host concurrency and engine-specific content validation remains in later phases; it is intentionally not folded into this first read-only correction.
+
+
+## 9. CI acceptance — PHASE76 (2027-01-01)
+
+The Phase76 commit afdbc105b9294f1cd134257bd440b0d90d05f626 completed its own push-triggered CI successfully:
+
+- Android run [#53088737730](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730): formatting, Flutter Analyze, focused Flutter tests, Gradle Wrapper generation, Android ABI/offline contract tests, ARM64 Release APK build, APK ABI/size audit and artifact uploads all passed.
+- Laravel HTTP Integration [#53088737761](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737761): passed.
+- APK artifact RAVEN23-apk, artifact ID 18382310625, uploaded archive size 45,222,458 bytes.
+- The APK was built and audited in CI's development-signing configuration. Physical-device installation/playback acceptance and production-signing compatibility are not implied.

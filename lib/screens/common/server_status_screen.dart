@@ -582,7 +582,7 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
                     else
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: gutter),
-                        child: _buildSummary(results),
+                        child: _buildSummary(results, endpointOnly: true),
                       ),
                   ],
                 ),
@@ -768,36 +768,71 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
     );
   }
 
-  Widget _buildSummary(List<SourceHealthCheckResult> results) {
-    final online = results.where((result) => result.isOnline).length;
-    final attention = results.where((result) => result.needsAttention).length;
-    final unsupported = results
-        .where((result) => result.status == SourceHealthStatus.unsupported)
+  Widget _buildSummary(
+    List<SourceHealthCheckResult> results, {
+    bool endpointOnly = false,
+  }) {
+    final healthy = results
+        .where((result) => result.status == SourceHealthStatus.healthy)
         .length;
+    final reachable = results
+        .where((result) => result.status == SourceHealthStatus.reachable)
+        .length;
+    final partial = results
+        .where(
+          (result) =>
+              result.status == SourceHealthStatus.partial ||
+              result.status == SourceHealthStatus.attention,
+        )
+        .length;
+    final actionRequired = results
+        .where(
+          (result) =>
+              result.status == SourceHealthStatus.needsConfiguration ||
+              result.status == SourceHealthStatus.temporarilyBlocked ||
+              result.status == SourceHealthStatus.failed,
+        )
+        .length;
+    final notTested = results.where((result) => result.isNotTested).length;
     final pending = results.where((result) => result.isChecking).length;
-    final tested = online + attention;
+    final assessable = endpointOnly
+        ? healthy + reachable + actionRequired
+        : healthy + reachable + partial + actionRequired;
+    final passing = endpointOnly ? healthy + reachable : healthy;
+    final completed = results.length - pending;
     final percent = pending > 0
-        ? ((results.length - pending) / results.length * 100).round()
-        : (tested == 0 ? 0 : (online / tested * 100).round());
+        ? (completed / results.length * 100).round()
+        : (assessable == 0 ? 0 : (passing / assessable * 100).round());
     final progressValue = pending > 0
-        ? (results.length - pending) / results.length
-        : (tested == 0 ? 0.0 : online / tested);
+        ? completed / results.length
+        : (assessable == 0 ? 0.0 : passing / assessable);
     final palette = AppPalette.of(context);
     final error = Theme.of(context).colorScheme.error;
-    final allResponding = attention == 0 && tested > 0;
     final status = pending > 0
         ? (_isArabic ? 'جارٍ فحص المصادر…' : 'Source checks in progress…')
-        : tested == 0
+        : assessable == 0
         ? (_isArabic
               ? 'لا توجد اختبارات مدعومة لهذا النوع'
               : 'No supported checks ran')
-        : allResponding
+        : actionRequired > 0
         ? (_isArabic
-              ? 'جميع المصادر المختبرة تستجيب'
-              : 'All tested sources are responding')
+              ? 'بعض المصادر تحتاج إلى إعداد أو معالجة'
+              : 'Some sources need configuration or attention')
+        : endpointOnly
+        ? (_isArabic
+              ? 'جميع عناوين السيرفرات المختبرة تستجيب'
+              : 'All tested provider endpoints are responding')
+        : partial > 0
+        ? (_isArabic
+              ? 'نتائج جزئية؛ راجع أدلة الفئات'
+              : 'Partial results; review category evidence')
+        : reachable > 0
+        ? (_isArabic
+              ? 'استجابت العناوين دون إثبات روابط تشغيل'
+              : 'Endpoints responded; no stream was validated')
         : (_isArabic
-              ? 'بعض المصادر تحتاج إلى معالجة'
-              : 'Some sources need attention');
+              ? 'اجتازت المصادر المختبرة تحقق استخراج الروابط'
+              : 'Tested sources passed stream extraction');
     return Container(
       padding: const EdgeInsets.all(AppSpace.lg),
       decoration: BoxDecoration(
@@ -822,7 +857,9 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
                         strokeCap: StrokeCap.round,
                         color: pending > 0
                             ? palette.foreground
-                            : (attention > 0 ? error : palette.foreground),
+                            : (actionRequired + partial > 0
+                                  ? error
+                                  : palette.foreground),
                         backgroundColor: palette.idleFill,
                       ),
                     ),
@@ -843,14 +880,20 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
                     Text(
                       status,
                       style: AppType.sectionHeader.copyWith(
-                        color: attention > 0 ? error : palette.foreground,
+                        color: actionRequired + partial > 0
+                            ? error
+                            : palette.foreground,
                       ),
                     ),
                     const SizedBox(height: AppSpace.xs),
                     Text(
-                      _isArabic
-                          ? '$online يستجيب · $attention يحتاج إلى معالجة · $pending جارٍ فحصه · $unsupported غير مدعوم'
-                          : '$online responding · $attention need attention · $pending checking · $unsupported unsupported',
+                      endpointOnly
+                          ? (_isArabic
+                                ? '$passing يستجيب · $actionRequired مشكلات · $notTested لم يُختبر · $pending جارٍ'
+                                : '$passing reachable · $actionRequired issues · $notTested not tested · $pending checking')
+                          : (_isArabic
+                                ? '$healthy صحي · $reachable مستجيب · $partial جزئي · $actionRequired يحتاج معالجة · $notTested لم يُختبر · $pending جارٍ'
+                                : '$healthy healthy · $reachable reachable · $partial partial · $actionRequired need action · $notTested not tested · $pending checking'),
                       style: AppType.metadata.copyWith(
                         color: palette.mutedText,
                       ),
@@ -865,16 +908,20 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
             children: <Widget>[
               Expanded(
                 child: _buildMetric(
-                  _isArabic ? 'يستجيب' : 'Responding',
-                  online,
+                  endpointOnly
+                      ? (_isArabic ? 'يستجيب' : 'Reachable')
+                      : (_isArabic ? 'روابط مثبتة' : 'Validated'),
+                  passing,
                 ),
               ),
               const SizedBox(width: AppSpace.sm),
               Expanded(
                 child: _buildMetric(
-                  _isArabic ? 'مشكلات' : 'Issues',
-                  attention,
-                  warn: attention > 0,
+                  endpointOnly
+                      ? (_isArabic ? 'المشكلات' : 'Issues')
+                      : (_isArabic ? 'جزئي' : 'Partial'),
+                  endpointOnly ? actionRequired : partial,
+                  warn: endpointOnly ? actionRequired > 0 : partial > 0,
                 ),
               ),
               const SizedBox(width: AppSpace.sm),
@@ -882,6 +929,7 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
                 child: _buildMetric(
                   _isArabic ? 'الإجمالي' : 'Total',
                   results.length,
+                  warn: false,
                 ),
               ),
             ],
@@ -924,13 +972,18 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
   Widget _buildSourceRow(SourceHealthCheckResult result) {
     final palette = AppPalette.of(context);
     final error = Theme.of(context).colorScheme.error;
-    final isGood = result.isOnline;
-    final isAttention = result.status == SourceHealthStatus.attention;
-    final isUnsupported = result.status == SourceHealthStatus.unsupported;
+    final isHealthy = result.status == SourceHealthStatus.healthy;
+    final isReachable = result.status == SourceHealthStatus.reachable;
+    final isWarning = result.status == SourceHealthStatus.partial ||
+        result.status == SourceHealthStatus.needsConfiguration ||
+        result.status == SourceHealthStatus.temporarilyBlocked ||
+        result.status == SourceHealthStatus.attention;
+    final isFailed = result.status == SourceHealthStatus.failed;
+    final isNotTested = result.isNotTested;
     final isChecking = result.isChecking;
-    final color = isGood
+    final color = isHealthy
         ? palette.secondaryText
-        : (isAttention || isUnsupported || isChecking)
+        : (isReachable || isNotTested || isChecking)
         ? palette.mutedText
         : error;
     final subtitleParts = <String>[
@@ -949,8 +1002,23 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
         _isArabic
             ? 'الجودات: ${result.qualityLabels.join('، ')}'
             : 'Qualities: ${result.qualityLabels.join(', ')}',
+      if (result.categoryEvidence.isNotEmpty)
+        _isArabic
+            ? 'الفئات: ${result.categoryEvidence.entries.map((entry) => _categoryEvidenceLabel(entry.value)).join('، ')}'
+            : 'Categories: ${result.categoryEvidence.entries.map((entry) => _categoryEvidenceLabel(entry.value)).join(', ')}',
       if (result.httpStatusCode != null) 'HTTP ${result.httpStatusCode}',
     ];
+    final icon = isChecking
+        ? PhosphorIcons.info()
+        : isHealthy
+        ? PhosphorIcons.checkCircle()
+        : isReachable || isNotTested
+        ? PhosphorIcons.info()
+        : isFailed
+        ? PhosphorIcons.xCircle()
+        : isWarning
+        ? PhosphorIcons.warningCircle()
+        : PhosphorIcons.info();
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: AppSpace.gutter(context)),
       child: Container(
@@ -970,16 +1038,7 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
                     color: palette.foreground,
                   ),
                 )
-              : Icon(
-                  isGood
-                      ? PhosphorIcons.checkCircle()
-                      : isAttention
-                      ? PhosphorIcons.warningCircle()
-                      : isUnsupported
-                      ? PhosphorIcons.info()
-                      : PhosphorIcons.xCircle(),
-                  color: color,
-                ),
+              : Icon(icon, color: color),
           title: Text(
             result.name,
             style: AppType.body.copyWith(fontWeight: FontWeight.w600),
@@ -1001,19 +1060,51 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
     );
   }
 
+  String _categoryEvidenceLabel(SourceHealthCategoryEvidence evidence) {
+    final category = switch (evidence.category.toLowerCase()) {
+      'movies' || 'movie' => _isArabic ? 'أفلام' : 'Movies',
+      'series' || 'tv' => _isArabic ? 'مسلسلات' : 'Series',
+      'anime' => _isArabic ? 'أنمي' : 'Anime',
+      _ => evidence.category,
+    };
+    final state = switch (evidence.status) {
+      SourceHealthStatus.healthy =>
+        _isArabic ? 'تم التحقق من الروابط' : 'streams validated',
+      SourceHealthStatus.reachable =>
+        _isArabic ? 'استجابة بلا نتائج' : 'responded with no results',
+      SourceHealthStatus.partial =>
+        _isArabic ? 'جزئي؛ ${evidence.streamCount} روابط' : 'partial; ${evidence.streamCount} streams',
+      SourceHealthStatus.needsConfiguration =>
+        _isArabic ? 'يتطلب إعدادًا' : 'needs configuration',
+      SourceHealthStatus.temporarilyBlocked =>
+        _isArabic ? 'محظور مؤقتًا' : 'temporarily blocked',
+      SourceHealthStatus.failed || SourceHealthStatus.attention =>
+        _isArabic ? 'فشل الفحص' : 'check failed',
+      SourceHealthStatus.checking =>
+        _isArabic ? 'جارٍ الفحص' : 'checking',
+      SourceHealthStatus.notTested || SourceHealthStatus.unsupported =>
+        _isArabic ? 'لم يُختبر' : 'not tested',
+    };
+    return '$category: $state';
+  }
+
   String _statusLabel(
     SourceHealthCheckResult result,
   ) => switch (result.status) {
-    SourceHealthStatus.checking => _isArabic ? 'جاري' : 'Checking',
-    SourceHealthStatus.healthy =>
-      result.extractedStreamCount > 0
-          ? (_isArabic ? 'روابط مستخرجة' : 'Streams extracted')
-          : (_isArabic ? 'استجاب البحث' : 'Search responds'),
-    SourceHealthStatus.reachable =>
-      _isArabic ? 'العنوان متاح' : 'Endpoint reachable',
-    SourceHealthStatus.attention => _isArabic ? 'يحتاج معالجة' : 'Attention',
+    SourceHealthStatus.checking => _isArabic ? 'جارٍ' : 'Checking',
+    SourceHealthStatus.healthy => _isArabic ? 'صحي' : 'Healthy',
+    SourceHealthStatus.reachable => _isArabic ? 'مستجيب' : 'Reachable',
+    SourceHealthStatus.partial => _isArabic ? 'جزئي' : 'Partial',
+    SourceHealthStatus.needsConfiguration =>
+      _isArabic ? 'يتطلب إعدادًا' : 'Needs configuration',
+    SourceHealthStatus.temporarilyBlocked =>
+      _isArabic ? 'محظور مؤقتًا' : 'Temporarily blocked',
+    SourceHealthStatus.attention =>
+      _isArabic ? 'يحتاج مراجعة' : 'Needs review',
     SourceHealthStatus.failed => _isArabic ? 'فشل' : 'Failed',
-    SourceHealthStatus.unsupported => _isArabic ? 'غير مدعوم' : 'Unsupported',
+    SourceHealthStatus.notTested => _isArabic ? 'لم يُختبر' : 'Not tested',
+    SourceHealthStatus.unsupported =>
+      _isArabic ? 'غير مدعوم' : 'Unsupported',
   };
 
   String _reasonLabel(SourceHealthCheckResult result) {
@@ -1024,16 +1115,24 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
     return switch (result.reason) {
       SourceHealthReason.searchResponded =>
         _isArabic
-            ? 'نجح البحث بالحرف M وأعاد $count نتيجة؛ لم تُختبر روابط تشغيل'
-            : 'M search responded with $count results; no stream URL was tested',
+            ? 'استجاب البحث وأعاد $count نتيجة دون تحقق من رابط تشغيل'
+            : 'Search responded with $count results; stream evidence is unavailable',
+      SourceHealthReason.emptySearchResults =>
+        _isArabic
+            ? 'استجاب البحث لكن لم يعثر على نتائج؛ لا يُعد ذلك نجاح تشغيل'
+            : 'Search responded with zero results; this is not stream validation',
       SourceHealthReason.streamsExtracted =>
         _isArabic
             ? 'استخراج ${result.extractedStreamCount} رابط تشغيل صالح؛ الجودات: ${result.qualityLabels.isEmpty ? 'غير معلومة' : result.qualityLabels.join('، ')}'
             : 'Extracted ${result.extractedStreamCount} valid stream URLs; qualities: ${result.qualityLabels.isEmpty ? 'unknown' : result.qualityLabels.join(', ')}',
       SourceHealthReason.streamExtractionFailed =>
         _isArabic
-            ? 'استجاب البحث لكن تعذر استخراج رابط تشغيل صالح من العينة'
-            : 'Search responded, but no valid sample stream URL could be extracted',
+            ? 'وُجدت نتائج لكن تعذر استخراج رابط تشغيل صالح من العينة'
+            : 'Search returned results, but no valid sample stream URL was extracted',
+      SourceHealthReason.partialCategoryFailure =>
+        _isArabic
+            ? 'اختلفت نتائج الفئات؛ نجحت فئة وتعذرت فئة أخرى أو لم تُثبت روابطها'
+            : 'Category outcomes differ; at least one category is incomplete or failed',
       SourceHealthReason.endpointResponded =>
         _isArabic
             ? 'استجاب عنوان الخدمة؛ لم يتم اختبار استخراج الفيديو'

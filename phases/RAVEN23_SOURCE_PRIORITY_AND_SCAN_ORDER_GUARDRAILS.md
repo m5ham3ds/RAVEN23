@@ -16,6 +16,7 @@ Change authority: Only a direct, explicit user request may authorize changing th
 8. Removing a repository does not delete or reorder its global priority identities. If the repository is restored, the source retains its previous category position.
 9. Only a direct owner request may change the canonical application policy. Such a change is an app-wide policy update, never an individual account sync.
 10. A diagnostic Check Server Status scan is read-only with respect to provider configuration: it must not call install/uninstall operations, alter installed-source keys, change disabled-default overrides, or write/remove/reorder PRIMARY/BACKUP entries. Source-level safety exclusions filter only the scan candidate list. The repository catalogue/cache may refresh so the audit can inspect the current manifest snapshot.
+11. Health labels must describe only evidence actually collected. Healthy requires successful sample stream extraction; search response or endpoint/manifest reachability alone is Reachable, and an empty result must never be counted as healthy. Keep zero-result and failed-category evidence separate for every tested category. A mixed or incomplete category outcome is Partial; Needs configuration, Temporarily blocked, Failed and Not tested remain distinct. Extraction is not playback proof.
 
 ## Scan-order rules
 
@@ -24,7 +25,7 @@ Change authority: Only a direct, explicit user request may authorize changing th
 - A playback scan has a global budget of three concurrent providers (or fewer only when fewer than three are eligible).
 - Supported engines must not silently reduce the default three-source budget to one or two. All three worker slots remain available while existing deferred-fallback/head-start policy is respected.
 - Different QuickJS provider namespaces may run concurrently on Android's dedicated JS isolate. Calls to the same provider remain serialized, and per-source network cancellation remains isolated.
-- Unsupported engines may continue to be reported as unsupported and do not consume a source-extraction slot.
+- Unsupported engines are reported as not tested (legacy unsupported snapshots remain readable) and do not consume a source-extraction slot.
 - Playback and download must use the same source discovery order and same three-worker scan policy. Download may continue collecting results until its quality catalog is ready, but it must not use a separate sequential first-success loop or reorder the source list.
 
 ## Quality-list rules

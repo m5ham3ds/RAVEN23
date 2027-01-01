@@ -701,5 +701,20 @@ RAVEN23 — PHASE63.17: persistent source-health session and page-load optimizat
 - Renamed the UI's misleading “activated” count to the number of safe sources included in the audit. Existing persisted sessions still read the old counter as a fallback.
 - Added an injectable controller constructor and a focused regression test that seeds install/disabled settings and all PRIMARY/BACKUP lanes, runs an audit with safe uninstalled sources plus an excluded Hentai source, then asserts that scan mutation APIs are untouched and every saved preference remains identical.
 - Strengthened `RAVEN23_SOURCE_PRIORITY_AND_SCAN_ORDER_GUARDRAILS.md` with a mandatory read-only health-scan rule.
-- Phase76 source CI: pending for the new commit; the previous Phase75 run is the accepted baseline only. Later result-semantics/retry/engine-contract work remains out of scope.
+- Phase76 source CI: accepted. Android [#53088737730](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730) and Laravel HTTP Integration [#53088737761](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737761) passed; ARM64 APK build, ABI/size audit and artifact upload passed. No physical-device playback or production-signing claim is made.
 - Detailed report: `PHASE76_READ_ONLY_SOURCE_CATALOG_HEALTH_AUDIT.md`.
+
+
+---
+
+## PHASE77 — Evidence-based health outcomes and category evidence (2027-01-01)
+
+- Replaced the false-positive QuickJS search semantics: Healthy now requires at least one valid sample stream to be extracted from every tested provider-category contract.
+- A successful search with zero results is Reachable, not Healthy. Search results without valid stream extraction are Partial.
+- A mixed result (for example Movies succeeds but Series fails) remains Partial; each category persists its own status/reason, result count, extracted-stream count, duration and HTTP status when known.
+- Added explicit Needs configuration, Temporarily blocked, Failed and Not tested outcomes. Legacy attention and unsupported values remain readable.
+- Legacy saved QuickJS rows that used healthy/searchResponded without extracted streams migrate to Reachable or Partial when restored.
+- Check Server Status now displays the evidence level and per-category outcomes. Endpoint/manifest checks remain Reachable; this does not represent media playback.
+- Five regressions cover successful extraction, zero results, mixed Movie/Series evidence, rate-limit handling and old-session migration.
+- Phase77 CI: pending for the new source commit. Engine-specific deterministic fixtures, bounded stream/manifest validation, global/per-host concurrency limits and bounded retries remain separate follow-up phases.
+- Detailed report: PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md.

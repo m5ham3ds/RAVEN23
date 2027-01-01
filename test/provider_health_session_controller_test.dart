@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -7,6 +9,7 @@ import 'package:raven23/screens/common/provider_health_session_controller.dart';
 import 'package:raven23/screens/common/source_health_session_controller.dart';
 import 'package:raven23/screens/common/source_health_probe_service.dart';
 import 'package:raven23/video_providers/unified/source_manifest.dart';
+import 'package:raven23/video_providers/unified/quickjs/quickjs_provider_runtime.dart';
 import 'package:raven23/video_providers/unified/source_priority_manager.dart';
 import 'package:raven23/video_providers/unified/source_repository_manager.dart';
 import 'package:raven23/video_providers/unified/unified_source_service.dart';
@@ -58,13 +61,39 @@ class _EndpointOnlyProbe extends SourceHealthProbeService {
   void dispose() {}
 }
 
+class _FakeQuickJsRuntime extends QuickJsProviderRuntime {
+  _FakeQuickJsRuntime(this.onCall);
+
+  final Object? Function(
+    SourceManifest source,
+    String method,
+    List<Object?> arguments,
+  ) onCall;
+
+  @override
+  Future<dynamic> call(
+    SourceManifest source,
+    String method,
+    List<Object?> arguments, {
+    Duration timeout = const Duration(seconds: 65),
+    CancelToken? cancelToken,
+  }) async => onCall(source, method, arguments);
+
+  @override
+  void dispose() {
+    super.dispose();
+  }
+}
+
 SourceManifest _source(
   String id, {
   bool installedByDefault = false,
   String? name,
+  List<String> tags = const <String>[],
 }) => SourceManifest(
   id: id,
   name: name ?? id,
+  tags: tags,
   installedByDefault: installedByDefault,
   repositoryUrl: 'https://example.test/providers.json',
   engine: SourceEngineDescriptor(
@@ -365,6 +394,162 @@ void main() {
         reason: entry.key,
       );
     }
+  });
+
+
+  test('zero-result QuickJS searches are reachable, never healthy', () async {
+    final runtime = _FakeQuickJsRuntime((source, method, arguments) {
+      if (method == 'getInfo') return <String, Object?>{'name': 'Fake'};
+      if (method == 'search') return <dynamic>[];
+      throw StateError('Unexpected QuickJS method: $method');
+    });
+    final probe = SourceHealthProbeService(quickJsRuntime: runtime);
+    addTearDown(probe.dispose);
+
+    final result = await probe.checkVideoSource(
+      _source('empty-catalogue', tags: <String>['movie', 'series']),
+    );
+
+    expect(result.status, SourceHealthStatus.reachable);
+    expect(result.reason, SourceHealthReason.emptySearchResults);
+    expect(result.extractedStreamCount, 0);
+    expect(result.categoryEvidence.keys, containsAll(<String>['movies', 'series']));
+    expect(
+      result.categoryEvidence.values,
+      everyElement(
+        isA<SourceHealthCategoryEvidence>()
+            .having((item) => item.status, 'status', SourceHealthStatus.reachable)
+            .having((item) => item.reason, 'reason', SourceHealthReason.emptySearchResults),
+      ),
+    );
+  });
+
+  test('QuickJS reports healthy only after sample stream extraction', () async {
+    final runtime = _FakeQuickJsRuntime((source, method, arguments) {
+      if (method == 'getInfo') return <String, Object?>{'name': 'Fake'};
+      if (method == 'search') {
+        return <dynamic>[
+          <String, Object?>{'id': 'https://example.test/movie/42'},
+        ];
+      }
+      if (method == 'getVideoSources') {
+        return <dynamic>[
+          <String, Object?>{
+            'url': 'https://cdn.example.test/video.mp4',
+            'quality': '1080p',
+          },
+        ];
+      }
+      throw StateError('Unexpected QuickJS method: $method');
+    });
+    final probe = SourceHealthProbeService(quickJsRuntime: runtime);
+    addTearDown(probe.dispose);
+
+    final result = await probe.checkVideoSource(
+      _source('stream-validated', tags: <String>['movie']),
+    );
+
+    expect(result.status, SourceHealthStatus.healthy);
+    expect(result.reason, SourceHealthReason.streamsExtracted);
+    expect(result.extractedStreamCount, 1);
+    expect(result.categoryEvidence['movies']?.status, SourceHealthStatus.healthy);
+    expect(result.qualityLabels, contains('1080p'));
+  });
+
+  test('QuickJS source is partial when category evidence is mixed', () async {
+    final runtime = _FakeQuickJsRuntime((source, method, arguments) {
+      if (method == 'getInfo') return <String, Object?>{'name': 'Fake'};
+      if (method == 'search') {
+        final category = (arguments[2] as Map)['category'];
+        if (category == 'sub') throw Exception('HTTP error 503');
+        return <dynamic>[
+          <String, Object?>{'id': 'https://example.test/movie/42'},
+        ];
+      }
+      if (method == 'getVideoSources') return <dynamic>[];
+      throw StateError('Unexpected QuickJS method: $method');
+    });
+    final probe = SourceHealthProbeService(quickJsRuntime: runtime);
+    addTearDown(probe.dispose);
+
+    final result = await probe.checkVideoSource(
+      _source('mixed-categories', tags: <String>['movie', 'series']),
+    );
+
+    expect(result.status, SourceHealthStatus.partial);
+    expect(result.reason, SourceHealthReason.partialCategoryFailure);
+    expect(result.categoryEvidence['movies']?.status, SourceHealthStatus.partial);
+    expect(
+      result.categoryEvidence['movies']?.reason,
+      SourceHealthReason.streamExtractionFailed,
+    );
+    expect(result.categoryEvidence['series']?.status, SourceHealthStatus.failed);
+    expect(result.categoryEvidence['series']?.reason, SourceHealthReason.serverError);
+  });
+
+  test('QuickJS rate limits are reported as temporarily blocked', () async {
+    final runtime = _FakeQuickJsRuntime((source, method, arguments) {
+      if (method == 'getInfo') return <String, Object?>{'name': 'Fake'};
+      if (method == 'search') throw Exception('HTTP error 429: rate limited');
+      throw StateError('Unexpected QuickJS method: $method');
+    });
+    final probe = SourceHealthProbeService(quickJsRuntime: runtime);
+    addTearDown(probe.dispose);
+
+    final result = await probe.checkVideoSource(
+      _source('rate-limited', tags: <String>['movie', 'series']),
+    );
+
+    expect(result.status, SourceHealthStatus.temporarilyBlocked);
+    expect(result.reason, SourceHealthReason.rateLimited);
+    expect(result.httpStatusCode, 429);
+    expect(result.categoryEvidence.values, hasLength(2));
+    expect(
+      result.categoryEvidence.values,
+      everyElement(
+        predicate<SourceHealthCategoryEvidence>(
+          (item) => item.status == SourceHealthStatus.temporarilyBlocked,
+        ),
+      ),
+    );
+  });
+
+  test('legacy search-only healthy snapshots are migrated without false success', () {
+    final empty = SourceHealthCheckResult.fromJson(<String, dynamic>{
+      'id': 'old-empty',
+      'name': 'Old empty source',
+      'engineLabel': 'javascript',
+      'status': 'healthy',
+      'reason': 'searchResponded',
+      'elapsedMs': 1,
+      'resultCount': 0,
+      'extractedStreamCount': 0,
+    });
+    final noStream = SourceHealthCheckResult.fromJson(<String, dynamic>{
+      'id': 'old-no-stream',
+      'name': 'Old search-only source',
+      'engineLabel': 'javascript',
+      'status': 'healthy',
+      'reason': 'searchResponded',
+      'elapsedMs': 1,
+      'resultCount': 2,
+      'extractedStreamCount': 0,
+    });
+    final legacyCategory = SourceHealthCategoryEvidence.fromJson(
+      <String, dynamic>{
+        'category': 'movies',
+        'resultCount': 0,
+        'streamCount': 0,
+        'elapsedMs': 1,
+      },
+    );
+
+    expect(empty.status, SourceHealthStatus.reachable);
+    expect(empty.reason, SourceHealthReason.emptySearchResults);
+    expect(noStream.status, SourceHealthStatus.partial);
+    expect(noStream.reason, SourceHealthReason.streamExtractionFailed);
+    expect(legacyCategory.status, SourceHealthStatus.reachable);
+    expect(legacyCategory.reason, SourceHealthReason.emptySearchResults);
   });
 
 }

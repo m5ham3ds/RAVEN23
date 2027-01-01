@@ -251,3 +251,17 @@ OpenStream's two Beta Movie/Series adapters and five Beta Anime adapters remain 
 - The regression verifies safe uninstalled candidates are tested, excluded candidates are skipped, no install/uninstall/priority mutation method is called, and persisted provider preference values remain unchanged.
 - Repository catalogue snapshot/provider-script cache may refresh; that is distinct from changing provider installation or priority preferences.
 - Later work remains for evidence-based empty-result/partial-category statuses, per-engine validation depth, bounded retries and shared concurrency controls.
+
+
+## PHASE77 — Evidence-based source-health matrix (2027-01-01)
+
+- Healthy: requires a sample stream URL successfully extracted by the engine contract. It does not prove the URL was fetched, decoded or played.
+- Reachable: a search/endpoint/manifest answered, but there is no stream evidence. A valid empty QuickJS search is shown as zero results and remains Reachable.
+- Partial: a search returned candidate results but stream extraction did not succeed, or the tested category outcomes differ. The category map retains each category's independent outcome.
+- Needs configuration: explicit setup/authentication/authorization is required.
+- Temporarily blocked: Cloudflare challenge or HTTP 429/rate limiting.
+- Failed: invalid response, unavailable path, DNS/network/timeout/TLS or server failure.
+- Not tested: an unsupported engine contract. Legacy serialized unsupported remains compatible.
+- Every QuickJS category evidence record stores result count, extracted stream count, elapsed time, status, reason and HTTP status when supplied. Empty results must never be treated as stream success.
+- Existing Phase76 read-only scan invariant remains mandatory: this audit changes no provider installation, disabled-default override or PRIMARY/BACKUP preference.
+- The Phase77 UI is explicit that reachability/extraction are not playback proof. Stremio and website adapters still report only the evidence their current probes actually gather.

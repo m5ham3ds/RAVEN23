@@ -1,3 +1,14 @@
+RAVEN23 — PHASE77: evidence-based source health and per-category outcomes (2027-01-01)
+
+- lib/screens/common/source_health_probe_service.dart — add explicit Healthy/Reachable/Partial/Needs configuration/Temporarily blocked/Failed/Not tested semantics; QuickJS empty search no longer reports Healthy; persist per-category status, reason, result/stream counts, duration and HTTP code; migrate old search-only healthy snapshots.
+- lib/screens/common/server_status_screen.dart — update summary and result rows to distinguish validated streams from endpoint reachability, partial category evidence, configuration/rate-limit states and not-tested engines; display the Movie/Series/Anime evidence.
+- test/provider_health_session_controller_test.dart — add fake QuickJS contract regressions for successful stream extraction, zero results, mixed Movie/Series results, HTTP 429 and legacy result migration.
+- phases/PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md, current master status, implementation tracker, source validation matrix and mandatory scan guardrails updated.
+
+PHASE77 source CI is pending for its own commit. No stream playback claim is made; bounded media validation and engine-specific test depth remain later work.
+
+---
+
 RAVEN23 — PHASE76: read-only full SOURCE CATALOG health audit (2027-01-01)
 
 - `lib/screens/common/source_health_session_controller.dart` — remove priority-manager dependency and all source install/uninstall/stale-key cleanup operations from health scans. Keep source-level Hentai/Hanime candidate filtering; probe safe catalogue entries directly even when not installed. Add test-only service injection and persist `safeCatalogSourceCount` with legacy counter fallback.

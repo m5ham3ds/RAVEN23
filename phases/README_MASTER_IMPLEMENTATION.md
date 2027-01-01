@@ -1,13 +1,28 @@
 # Current verified main status — 1 January 2027
 
-**RAVEN23 baseline before Phase76:** `d0c895394c4ac896ebffa37dac996750fd8df7e9`. Phase75 is CI-accepted; Phase76 source changes require their own CI run.
+PHASE76 is accepted on main at afdbc105b9294f1cd134257bd440b0d90d05f626. Its read-only catalogue audit passed its own full CI gate:
+- Android [#53088737730](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730): formatting, Flutter Analyze, focused Flutter tests, Android ABI/offline tests, ARM64 Release APK build, ABI/size audit and artifact upload all passed.
+- Laravel HTTP Integration [#53088737761](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737761): PASS.
+- APK artifact [RAVEN23-apk / #18382310625](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730): archive size 45,222,458 bytes.
 
-- Android CI [#53075484072](https://github.com/m5ham3ds/RAVEN23/actions/runs/53075484072): PASS on the preceding baseline.
-- Laravel HTTP Integration [#53075483190](https://github.com/m5ham3ds/RAVEN23/actions/runs/53075483190): PASS on the preceding baseline.
-- Phase75 scope: Mihon is excluded from Check server status health scanning; admin deep scan covers video SOURCE CATALOG only. Standard-user Provider Health remains an installed-provider endpoint check. Manga browsing and extension features elsewhere are unchanged.
-- Phase75 report recorded the earlier catalogue-install/priority mutation; Phase76 removes that behavior. Empty-result/partial-category evidence, retries and engine-specific validation remain later work.
-- Phase75 CI: PASS on [Android run #53086642850](https://github.com/m5ham3ds/RAVEN23/actions/runs/53086642850) and [Laravel integration #53086642936](https://github.com/m5ham3ds/RAVEN23/actions/runs/53086642936). These runs validate Phase75 only.
-- Phase76 validation: pending a fresh CI run for its own source commit.
+The CI artifact uses the development-signing configuration. This is not physical-device acceptance or a production-signed distribution build.
+
+PHASE77 adds evidence-based source statuses and category-level outcomes. Its implementation and regression tests are recorded below; its new commit requires its own CI gate before acceptance.
+
+---
+
+## PHASE77 — Evidence-based source status and per-category outcomes (1 January 2027)
+
+- Healthy now requires actual sample stream extraction. Search response alone can no longer be labelled healthy.
+- A valid empty search is Reachable, explicitly recording zero results and no stream proof.
+- Search results without an extracted stream, or mixed category outcomes, are Partial. Each tested category retains its own result count, stream count, elapsed time, status, reason and HTTP code when available.
+- Authentication/configuration outcomes, temporary Cloudflare/rate-limit blocks, hard failures and unsupported/not-tested engines are represented separately.
+- The UI shows category evidence rather than collapsing a successful Movie query over a failed Series query. Existing saved false-positive healthy search-only rows are migrated when restored.
+- Added focused tests for zero-result searches, mixed category outcomes, HTTP 429 classification and legacy-session migration.
+- This phase does not claim that an extracted URL played. Stremio/VidKing/Web Embed/Anime Site probe depth, actual bounded media validation, shared per-host budgets and retry policy remain later work.
+- Phase77 CI: pending for its own commit. Details: [PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md](PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md).
+
+---
 
 ---
 
