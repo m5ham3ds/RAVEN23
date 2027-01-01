@@ -190,6 +190,68 @@ class PlaybackDiagnosticsEvent {
         hex.substring(20);
   }
 
+  /// Converts an installed-provider health result into coarse, aggregate
+  /// telemetry. Source IDs/names, endpoints, HTTP codes, manifests and probe
+  /// details are deliberately not accepted by this factory.
+  factory PlaybackDiagnosticsEvent.fromProviderHealthResult({
+    required String engineLabel,
+    required String status,
+    required String reason,
+  }) {
+    final normalizedStatus = status.trim().toLowerCase();
+    final normalizedReason = reason.trim().toLowerCase();
+    final networkFailure = const <String>{
+      'networkunavailable',
+      'dnsfailure',
+      'timeout',
+      'tlsfailure',
+    }.contains(normalizedReason);
+    final configurationFailure = const <String>{
+      'configurationrequired',
+      'invalidendpoint',
+    }.contains(normalizedReason);
+    final isFailed = !const <String>{
+      'healthy',
+      'reachable',
+    }.contains(normalizedStatus);
+    final failureCategory = !isFailed
+        ? null
+        : networkFailure
+            ? PlaybackDiagnosticsFailureCategory.network
+            : configurationFailure
+                ? PlaybackDiagnosticsFailureCategory.configuration
+                : PlaybackDiagnosticsFailureCategory.provider;
+    final reasonCode = networkFailure
+        ? PlaybackDiagnosticsReasonCode.networkUnavailable
+        : normalizedReason == 'sourcemissing'
+            ? PlaybackDiagnosticsReasonCode.sourceUnavailable
+            : isFailed
+                ? PlaybackDiagnosticsReasonCode.providerUnavailable
+                : PlaybackDiagnosticsReasonCode.completed;
+    final outcome = normalizedStatus == 'partial'
+        ? PlaybackDiagnosticsOutcome.partial
+        : isFailed
+            ? PlaybackDiagnosticsOutcome.failed
+            : PlaybackDiagnosticsOutcome.completed;
+
+    return PlaybackDiagnosticsEvent(
+      eventType: PlaybackDiagnosticsEventType.providerHealthResult,
+      mediaType: PlaybackDiagnosticsMediaType.other,
+      surface: PlaybackDiagnosticsSurface.other,
+      providerKey: PlaybackDiagnosticsEvent.provider(engineLabel, 'other'),
+      failureCategory: failureCategory,
+      reasonCode: reasonCode,
+      outcome: outcome,
+      startupMs: null,
+      watchedMs: 0,
+      bufferingMs: 0,
+      bufferCount: 0,
+      errorCount: isFailed ? 1 : 0,
+      sourceSwitchCount: 0,
+      networkClass: null,
+    );
+  }
+
   factory PlaybackDiagnosticsEvent.fromPlayback({
     String? eventId,
     DateTime? occurredAt,

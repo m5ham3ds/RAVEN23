@@ -188,6 +188,33 @@ void main() {
     );
   });
 
+  test('provider health result maps reasons to coarse network or provider categories', () {
+    final networkEvent = PlaybackDiagnosticsEvent.fromProviderHealthResult(
+      engineLabel: 'vidking-direct',
+      status: 'failed',
+      reason: 'dnsFailure',
+    );
+    final networkPayload = networkEvent.toJson();
+    expect(networkPayload['event_type'], 'provider_health_result');
+    expect(networkPayload['provider_key'], 'vidking');
+    expect(networkPayload['failure_category'], 'network');
+    expect(networkPayload['reason_code'], 'network_unavailable');
+    expect(networkPayload['outcome'], 'failed');
+    expect(networkPayload['error_count'], 1);
+    expect(networkPayload.containsKey('source_id'), isFalse);
+    expect(networkPayload.containsKey('source_name'), isFalse);
+    expect(networkPayload.containsKey('endpoint'), isFalse);
+    expect(networkPayload.containsKey('http_status_code'), isFalse);
+
+    final providerEvent = PlaybackDiagnosticsEvent.fromProviderHealthResult(
+      engineLabel: 'javascript',
+      status: 'failed',
+      reason: 'extensionFailure',
+    );
+    expect(providerEvent.toJson()['provider_key'], 'quickjs');
+    expect(providerEvent.toJson()['failure_category'], 'provider');
+  });
+
   test('subtitle failure diagnostic contains only coarse allow-listed fields', () {
     const context = StreamFeedbackContext(
       mediaType: 'tv',

@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../video_providers/unified/source_manifest.dart';
 import '../../video_providers/unified/unified_source_service.dart';
+import '../../services/playback_diagnostics_contract.dart';
+import '../../services/playback_diagnostics_runtime.dart';
 import 'source_health_probe_service.dart';
 
 /// Lightweight, app-user health session.
@@ -165,6 +167,14 @@ class ProviderHealthSessionController extends ChangeNotifier {
         },
         onResult: (source, result) {
           _replaceResult(source, result);
+          if (result.needsAttention) {
+            final event = PlaybackDiagnosticsEvent.fromProviderHealthResult(
+              engineLabel: result.engineLabel,
+              status: result.status.name,
+              reason: result.reason.name,
+            );
+            unawaited(PlaybackDiagnosticsRuntime.instance?.submit(event));
+          }
           progress = results.where((item) => !item.isChecking).length;
           progressTotal = results.length;
           notifyListeners();
