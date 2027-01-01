@@ -1,5 +1,16 @@
 # Current verified main status — 1 January 2027
 
+## PHASE37 — First-party Playback Diagnostics (CI accepted 1 January 2027)
+
+- RAVEN23 client source \`245fb48eecbe1324116713c256f70a77360a520b\`: Android CI #700 (35/35), ARM64 APK artifact \`18425177399\` (45,264,303-byte archive), Laravel HTTP Integration #296 — PASS.
+- RAVEN23-BACKEND source \`cd2c09b5f6dd7fe2d7ef4fe4123456045ecea253\`: Docker/Neon #1124, Auth #746, Pint #868, Security #870 — PASS.
+- RAVEN23-ADMIN source \`229e01ebd3a6f8404b35f768c5ab8a6c3bab348d\`: Android CI #194 (29/29), ARM64 APK artifact \`18425820180\` (10,596,277-byte archive) — PASS.
+- The client opt-in defaults OFF and remains separate from Mixpanel. Backend enforces authenticated consent, strict typed ingest, rate limits, idempotency, 30-day retention and a minimum cohort of ten. ADMIN shows aggregate-only playback diagnostics under \`support.playback.read\`.
+- CI acceptance does not prove production deployment or device playback. Migration 000038, scheduler execution and hash-key configuration must be verified in the target environment before production reporting is enabled.
+
+---
+
+
 **PHASE76 accepted** at `afdbc105b9294f1cd134257bd440b0d90d05f626`. Its read-only catalogue audit passed Android CI [#53088737730](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730), Laravel HTTP Integration [#53088737761](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737761), ARM64 APK build, ABI/size audit and artifact upload. Artifact `RAVEN23-apk` [#18382310625](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730), archive size 45,222,458 bytes.
 
 **PHASE77 accepted on the current main head** `46e246c8632fb0a6f70bb8584db2fc51219f5c1f`.

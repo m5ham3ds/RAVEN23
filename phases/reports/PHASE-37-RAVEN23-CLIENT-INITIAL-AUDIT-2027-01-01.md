@@ -1,6 +1,6 @@
 # Phase37 RAVEN23 client initial audit — 1 January 2027
 
-**Status:** IN_PROGRESS — source audit complete; no Phase37 runtime code changed.
+**Status:** ACCEPTED — the source audit is historical; the follow-up client, Backend and ADMIN implementation passed the final CI gates recorded below.
 
 ## Files reviewed
 
@@ -28,3 +28,13 @@
 Do not reuse or mirror the legacy Mixpanel property map. First implement a separate explicit opt-in setting (default OFF), a strict privacy-safe typed DTO and negative serialization/network tests. Upload must be best-effort and must not wake a permanent background worker.
 
 See companion ADMIN and Backend Phase37 specifications for the aggregate API and UI contract.
+
+## Final acceptance — 1 January 2027
+
+The initial findings were resolved by the following accepted source heads:
+
+- RAVEN23 client \`245fb48eecbe1324116713c256f70a77360a520b\`: Android CI #700 (35/35) and Laravel HTTP Integration #296 passed. ARM64 APK artifact ID \`18425177399\` (\`RAVEN23-apk\`, 45,264,303-byte archive).
+- RAVEN23-BACKEND \`cd2c09b5f6dd7fe2d7ef4fe4123456045ecea253\`: Docker/Neon #1124, Auth #746, Pint #868 and Security #870 passed.
+- RAVEN23-ADMIN \`229e01ebd3a6f8404b35f768c5ab8a6c3bab348d\`: Android CI #194 passed 29/29; ARM64 APK artifact ID \`18425820180\` (10,596,277-byte archive).
+
+The implementation keeps Mixpanel unchanged and separate. The first-party client payload is typed and redacted; Backend consent/ingest is authenticated and bounded; ADMIN reads only privacy-thresholded aggregates. This acceptance is CI/source acceptance, not proof of a production deployment or physical-device playback. Apply migration 000038 and verify Laravel Scheduler/hash-key configuration in the target environment before enabling production reporting.
