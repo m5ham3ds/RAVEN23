@@ -1427,6 +1427,10 @@ class _FailedSourcesSheetState extends State<_FailedSourcesSheet> {
         arabic
             ? 'استجاب البحث دون استخراج رابط'
             : 'Search responded; no stream tested',
+      SourceHealthReason.emptySearchResults =>
+        arabic ? 'لا توجد نتائج بحث' : 'Search returned no results',
+      SourceHealthReason.partialCategoryFailure =>
+        arabic ? 'نتائج الفئات غير مكتملة' : 'Partial category results',
       SourceHealthReason.streamsExtracted =>
         arabic ? 'استُخرجت روابط تشغيل' : 'Streams extracted',
       SourceHealthReason.streamExtractionFailed =>
