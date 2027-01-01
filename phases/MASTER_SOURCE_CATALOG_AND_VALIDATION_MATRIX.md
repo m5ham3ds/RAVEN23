@@ -274,3 +274,22 @@ OpenStream's two Beta Movie/Series adapters and five Beta Anime adapters remain 
 - ARM64 APK artifact [#18383059051](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865): archive size 45,228,370 bytes.
 - Laravel HTTP Integration [#53092937582](https://github.com/m5ham3ds/RAVEN23/actions/runs/53092937582): passed against implementation head before the final test-only adjustment.
 - This is CI acceptance only. Extracted URLs are not claimed to be fetched, decoded, or played on a physical device.
+
+
+## PHASE78 — Engine-specific source-health contract matrix (2027-01-01)
+
+| Engine | Diagnostic contract | Maximum honest outcome |
+|---|---|---|
+| QuickJS | Per-declared-category search followed by sample getVideoSources extraction. | Healthy only with direct sample stream extraction; empty is Reachable; extraction failure/mixed categories Partial. |
+| Stremio | Manifest → compatible default catalog → first metadata item compatible with declared stream resource → stream response. | Healthy only when at least one direct HTTP(S) URL is extracted. Torrent/magnet/external links are not direct streams. |
+| VidKing Direct | Fixed /seed endpoint without a fabricated title/media ID. | Reachable, including expected 400/422 that means a real media ID is required; never stream Healthy. |
+| VidKing WebView | VidKing website origin only. | Reachable; no media extraction evidence. |
+| Web Embed | Declared homepage/template origin, HEAD first, GET only after 405/501. | Reachable; no title route or stream is fabricated. |
+| Anime Site | Normalized homepage origin only. | Reachable; no search/title route is fabricated. |
+| Unsupported/native/legacy APIs | No safe diagnostic execution contract. | Not tested; excluded from offline denominator. |
+
+Stremio follows declared root/resource types and ID prefixes and does not fabricate identifiers. Required add-on configuration is Needs configuration. A successful empty catalog is Reachable; nonempty meta results without a direct stream are Partial. Per-category result/stream counts, reason and HTTP status are retained.
+
+Fifteen deterministic tests use a fake Dio adapter and test-only DNS-disabled host policy; tests do not contact live external providers. Existing production HTTP checks continue to enforce public-host validation, redirect revalidation, HTTPS downgrade denial and the 512 KiB response cap.
+
+PHASE78 CI is pending until this implementation commit's own Flutter/Android/Laravel gates finish. Extracted URLs do not prove fetching, decoding or playback.

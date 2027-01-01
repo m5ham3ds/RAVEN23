@@ -312,6 +312,12 @@ String _readString(Map<String, dynamic> map, List<String> keys) {
   return '';
 }
 
+String? _nonEmptyString(Object? raw) {
+  if (raw == null) return null;
+  final value = raw.toString().trim();
+  return value.isEmpty || value == 'null' ? null : value;
+}
+
 List<String> _stringList(Object? raw) => raw is List
     ? raw.whereType<String>().toList(growable: false)
     : const <String>[];
@@ -1029,6 +1035,7 @@ class SourceHealthProbeService {
     return const <String>['movie', 'sub'];
   }
 
+
   Future<SourceHealthCheckResult> _checkStremio(
     SourceManifest source,
     Stopwatch watch,
@@ -1042,63 +1049,491 @@ class SourceHealthProbeService {
         watch: watch,
       );
     }
-    final uri = _stremioManifestUri(source.engine.endpoint);
-    final response = await _safeGet(uri);
-    final statusCode = response.statusCode ?? 0;
-    if (statusCode < 200 || statusCode >= 300) {
-      final failure = _classifyResponse(response);
+
+    final manifestUri = _stremioManifestUri(source.engine.endpoint);
+    final manifestResponse = await _safeGet(manifestUri);
+    final manifestStatus = manifestResponse.statusCode ?? 0;
+    if (manifestStatus < 200 || manifestStatus >= 300) {
+      final failure = _classifyResponse(manifestResponse);
       return _result(
         source,
         status: failure.status,
         reason: failure.reason,
-        httpStatusCode: statusCode,
+        httpStatusCode: manifestStatus,
         watch: watch,
       );
     }
-    dynamic decoded;
-    try {
-      decoded = jsonDecode(response.data ?? '');
-    } on FormatException {
-      final failure =
-          _looksLikeCloudflare(
-            response.data,
-            response.headers,
-            statusCode: statusCode,
-          )
-          ? const _HealthFailure(
-              SourceHealthStatus.temporarilyBlocked,
-              SourceHealthReason.cloudflare,
-            )
-          : const _HealthFailure(
-              SourceHealthStatus.failed,
-              SourceHealthReason.invalidResponse,
-            );
+
+    final manifest = _decodeStremioObject(manifestResponse);
+    if (manifest == null) {
+      final blocked = _looksLikeCloudflare(
+        manifestResponse.data,
+        manifestResponse.headers,
+        statusCode: manifestStatus,
+      );
+      final needsConfiguration =
+          _isStremioConfigurationPage(manifestResponse);
       return _result(
         source,
-        status: failure.status,
-        reason: failure.reason,
-        httpStatusCode: statusCode,
+        status: blocked
+            ? SourceHealthStatus.temporarilyBlocked
+            : needsConfiguration
+            ? SourceHealthStatus.needsConfiguration
+            : SourceHealthStatus.failed,
+        reason: blocked
+            ? SourceHealthReason.cloudflare
+            : needsConfiguration
+            ? SourceHealthReason.configurationRequired
+            : SourceHealthReason.invalidResponse,
+        httpStatusCode: manifestStatus,
         watch: watch,
       );
     }
-    if (decoded is! Map ||
-        decoded['id'] is! String ||
-        (decoded['id'] as String).trim().isEmpty ||
-        decoded['resources'] is! List) {
+    final rawResources = manifest['resources'];
+    if (_nonEmptyString(manifest['id']) == null ||
+        rawResources is! List ||
+        rawResources.isEmpty ||
+        rawResources.length > 64 ||
+        rawResources.every((resource) => _stremioResourceName(resource) == null) ||
+        (manifest.containsKey('types') && manifest['types'] is! List) ||
+        (manifest.containsKey('idPrefixes') &&
+            manifest['idPrefixes'] is! List) ||
+        (manifest.containsKey('catalogs') && manifest['catalogs'] is! List) ||
+        (manifest.containsKey('behaviorHints') &&
+            manifest['behaviorHints'] is! Map)) {
       return _result(
         source,
         status: SourceHealthStatus.failed,
         reason: SourceHealthReason.invalidResponse,
-        httpStatusCode: statusCode,
+        httpStatusCode: manifestStatus,
         watch: watch,
       );
     }
+
+    final behaviorHints = manifest['behaviorHints'];
+    if (behaviorHints is Map &&
+        behaviorHints['configurationRequired'] == true) {
+      return _result(
+        source,
+        status: SourceHealthStatus.needsConfiguration,
+        reason: SourceHealthReason.configurationRequired,
+        httpStatusCode: manifestStatus,
+        watch: watch,
+      );
+    }
+
+    final rootTypes = _stringList(manifest['types'])
+        .map((value) => value.toLowerCase())
+        .where((value) => value.isNotEmpty)
+        .toList(growable: false);
+    final rootIdPrefixes = _stringList(manifest['idPrefixes'])
+        .where((value) => value.isNotEmpty)
+        .toList(growable: false);
+
+    // A valid manifest may expose only a stream resource and require the
+    // caller to supply a media ID. Do not fabricate an ID or report this as
+    // stream health; wait for a real catalogue-provided ID.
+    if (!_stremioSupportsResource(
+      rawResources,
+      'catalog',
+      rootTypes: rootTypes,
+      rootIdPrefixes: rootIdPrefixes,
+    )) {
+      return _result(
+        source,
+        status: SourceHealthStatus.reachable,
+        reason: SourceHealthReason.endpointResponded,
+        httpStatusCode: manifestStatus,
+        watch: watch,
+      );
+    }
+
+    final rawCatalogs = manifest['catalogs'];
+    if (rawCatalogs is! List || rawCatalogs.isEmpty) {
+      return _result(
+        source,
+        status: SourceHealthStatus.reachable,
+        reason: SourceHealthReason.endpointResponded,
+        httpStatusCode: manifestStatus,
+        watch: watch,
+      );
+    }
+
+    Map<String, dynamic>? selectedCatalog;
+    for (final rawCatalog in rawCatalogs.whereType<Map>()) {
+      final candidate = Map<String, dynamic>.from(rawCatalog);
+      final catalogId = _nonEmptyString(candidate['id']);
+      final catalogType = _nonEmptyString(candidate['type'])?.toLowerCase();
+      if (catalogId == null ||
+          catalogType == null ||
+          !_stremioSupportsResource(
+            rawResources,
+            'catalog',
+            type: catalogType,
+            rootTypes: rootTypes,
+            rootIdPrefixes: rootIdPrefixes,
+          )) {
+        continue;
+      }
+      final extra = candidate['extra'];
+      final requiresExtra = extra is List && extra.any(
+        (item) => item is Map && item['isRequired'] == true,
+      );
+      if (requiresExtra) continue;
+      selectedCatalog = candidate;
+      break;
+    }
+
+    if (selectedCatalog == null) {
+      return _result(
+        source,
+        status: SourceHealthStatus.reachable,
+        reason: SourceHealthReason.endpointResponded,
+        httpStatusCode: manifestStatus,
+        watch: watch,
+      );
+    }
+
+    final catalogType = _nonEmptyString(selectedCatalog['type'])!
+        .toLowerCase();
+    final catalogId = _nonEmptyString(selectedCatalog['id'])!;
+    final category = _stremioCategoryName(catalogType);
+    final catalogUri = _stremioResourceUri(
+      manifestUri,
+      <String>['catalog', catalogType, catalogId + '.json'],
+    );
+
+    late final Response<String> catalogResponse;
+    try {
+      catalogResponse = await _safeGet(catalogUri);
+    } catch (error) {
+      final failure = _classifyError(error);
+      return _stremioCategoryResult(
+        source,
+        watch: watch,
+        category: category,
+        status: failure.status,
+        reason: failure.reason,
+        httpStatusCode: failure.httpStatusCode,
+      );
+    }
+
+    final catalogStatus = catalogResponse.statusCode ?? 0;
+    if (catalogStatus < 200 || catalogStatus >= 300) {
+      final failure = _classifyResponse(catalogResponse);
+      return _stremioCategoryResult(
+        source,
+        watch: watch,
+        category: category,
+        status: failure.status,
+        reason: failure.reason,
+        httpStatusCode: catalogStatus,
+      );
+    }
+
+    final catalogPayload = _decodeStremioObject(catalogResponse);
+    final rawMetas = catalogPayload?['metas'];
+    if (rawMetas is! List) {
+      final blocked = _looksLikeCloudflare(
+        catalogResponse.data,
+        catalogResponse.headers,
+        statusCode: catalogStatus,
+      );
+      final needsConfiguration =
+          _isStremioConfigurationPage(catalogResponse);
+      return _stremioCategoryResult(
+        source,
+        watch: watch,
+        category: category,
+        status: blocked
+            ? SourceHealthStatus.temporarilyBlocked
+            : needsConfiguration
+            ? SourceHealthStatus.needsConfiguration
+            : SourceHealthStatus.failed,
+        reason: blocked
+            ? SourceHealthReason.cloudflare
+            : needsConfiguration
+            ? SourceHealthReason.configurationRequired
+            : SourceHealthReason.invalidResponse,
+        httpStatusCode: catalogStatus,
+      );
+    }
+    if (rawMetas.isEmpty) {
+      return _stremioCategoryResult(
+        source,
+        watch: watch,
+        category: category,
+        status: SourceHealthStatus.reachable,
+        reason: SourceHealthReason.emptySearchResults,
+        httpStatusCode: catalogStatus,
+      );
+    }
+
+    Map<String, dynamic>? sampleMeta;
+    for (final rawMeta in rawMetas.whereType<Map>()) {
+      final candidate = Map<String, dynamic>.from(rawMeta);
+      final metaId = _nonEmptyString(candidate['id']);
+      final metaType =
+          (_nonEmptyString(candidate['type']) ?? catalogType).toLowerCase();
+      if (metaId == null || metaType != catalogType) continue;
+      candidate['type'] = metaType;
+      if (_stremioSupportsResource(
+        rawResources,
+        'stream',
+        type: metaType,
+        id: metaId,
+        rootTypes: rootTypes,
+        rootIdPrefixes: rootIdPrefixes,
+        requireType: true,
+      )) {
+        sampleMeta = candidate;
+        break;
+      }
+    }
+
+    if (sampleMeta == null) {
+      final hasUsableMeta = rawMetas.whereType<Map>().any(
+        (item) => _nonEmptyString(item['id']) != null,
+      );
+      return _stremioCategoryResult(
+        source,
+        watch: watch,
+        category: category,
+        resultCount: rawMetas.length,
+        status: hasUsableMeta
+            ? SourceHealthStatus.reachable
+            : SourceHealthStatus.failed,
+        reason: hasUsableMeta
+            ? SourceHealthReason.endpointResponded
+            : SourceHealthReason.invalidResponse,
+        httpStatusCode: catalogStatus,
+      );
+    }
+
+    final metaId = _nonEmptyString(sampleMeta['id'])!;
+    final metaType = _nonEmptyString(sampleMeta['type'])!;
+    final streamUri = _stremioResourceUri(
+      manifestUri,
+      <String>['stream', metaType, metaId + '.json'],
+    );
+
+    late final Response<String> streamResponse;
+    try {
+      streamResponse = await _safeGet(streamUri);
+    } catch (error) {
+      final failure = _classifyError(error);
+      return _stremioCategoryResult(
+        source,
+        watch: watch,
+        category: _stremioCategoryName(metaType),
+        resultCount: rawMetas.length,
+        status: failure.status,
+        reason: failure.reason,
+        httpStatusCode: failure.httpStatusCode,
+      );
+    }
+
+    final streamStatus = streamResponse.statusCode ?? 0;
+    if (streamStatus < 200 || streamStatus >= 300) {
+      final failure = _classifyResponse(streamResponse);
+      return _stremioCategoryResult(
+        source,
+        watch: watch,
+        category: _stremioCategoryName(metaType),
+        resultCount: rawMetas.length,
+        status: failure.status,
+        reason: failure.reason,
+        httpStatusCode: streamStatus,
+      );
+    }
+
+    final streamPayload = _decodeStremioObject(streamResponse);
+    final rawStreams = streamPayload?['streams'];
+    if (rawStreams is! List) {
+      final blocked = _looksLikeCloudflare(
+        streamResponse.data,
+        streamResponse.headers,
+        statusCode: streamStatus,
+      );
+      final needsConfiguration =
+          _isStremioConfigurationPage(streamResponse);
+      return _stremioCategoryResult(
+        source,
+        watch: watch,
+        category: _stremioCategoryName(metaType),
+        resultCount: rawMetas.length,
+        status: blocked
+            ? SourceHealthStatus.temporarilyBlocked
+            : needsConfiguration
+            ? SourceHealthStatus.needsConfiguration
+            : SourceHealthStatus.failed,
+        reason: blocked
+            ? SourceHealthReason.cloudflare
+            : needsConfiguration
+            ? SourceHealthReason.configurationRequired
+            : SourceHealthReason.invalidResponse,
+        httpStatusCode: streamStatus,
+      );
+    }
+
+    final directStreamCount = rawStreams.whereType<Map>().where((stream) {
+      final url = _nonEmptyString(stream['url']);
+      final uri = url == null ? null : Uri.tryParse(url);
+      return uri != null &&
+          (uri.scheme == 'https' || uri.scheme == 'http') &&
+          uri.host.isNotEmpty &&
+          uri.userInfo.isEmpty;
+    }).length;
+    final resultStatus = directStreamCount > 0
+        ? SourceHealthStatus.healthy
+        : SourceHealthStatus.partial;
+    return _stremioCategoryResult(
+      source,
+      watch: watch,
+      category: _stremioCategoryName(metaType),
+      resultCount: rawMetas.length,
+      streamCount: directStreamCount,
+      status: resultStatus,
+      reason: directStreamCount > 0
+          ? SourceHealthReason.streamsExtracted
+          : SourceHealthReason.streamExtractionFailed,
+      httpStatusCode: streamStatus,
+    );
+  }
+
+  bool _isStremioConfigurationPage(Response<String> response) {
+    final finalPath = response.realUri.pathSegments
+        .map((segment) => segment.toLowerCase())
+        .toList(growable: false);
+    final contentType =
+        response.headers.value(Headers.contentTypeHeader)?.toLowerCase() ?? '';
+    return finalPath.isNotEmpty &&
+        finalPath.last == 'configure' &&
+        contentType.contains('text/html');
+  }
+
+  Map<String, dynamic>? _decodeStremioObject(Response<String> response) {
+    final body = response.data ?? '';
+    if (body.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  String? _stremioResourceName(dynamic resource) {
+    if (resource is String) return _nonEmptyString(resource)?.toLowerCase();
+    if (resource is! Map ||
+        (resource.containsKey('types') && resource['types'] is! List) ||
+        (resource.containsKey('idPrefixes') &&
+            resource['idPrefixes'] is! List)) {
+      return null;
+    }
+    return _nonEmptyString(resource['name'])?.toLowerCase();
+  }
+
+  bool _stremioSupportsResource(
+    List<dynamic> resources,
+    String resourceName, {
+    String? type,
+    String? id,
+    List<String> rootTypes = const <String>[],
+    List<String> rootIdPrefixes = const <String>[],
+    bool requireType = false,
+  }) {
+    for (final resource in resources) {
+      if (_stremioResourceName(resource) != resourceName) continue;
+
+      var supportedTypes = rootTypes;
+      List<String>? acceptedPrefixes = resource is String
+          ? rootIdPrefixes
+          : null;
+      if (resource is Map) {
+        final rawTypes = resource['types'];
+        if (resource.containsKey('types')) {
+          supportedTypes = _stringList(rawTypes)
+              .map((value) => value.toLowerCase())
+              .where((value) => value.isNotEmpty)
+              .toList(growable: false);
+        }
+        final rawPrefixes = resource['idPrefixes'];
+        if (resource.containsKey('idPrefixes')) {
+          acceptedPrefixes = _stringList(rawPrefixes)
+              .where((value) => value.isNotEmpty)
+              .toList(growable: false);
+        }
+      }
+
+      if (type != null) {
+        if (supportedTypes.isNotEmpty && !supportedTypes.contains(type)) {
+          continue;
+        }
+        if (requireType && supportedTypes.isEmpty) continue;
+      }
+      if (id != null &&
+          acceptedPrefixes != null &&
+          acceptedPrefixes.isNotEmpty &&
+          !acceptedPrefixes.any((prefix) => id.startsWith(prefix))) {
+        continue;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  String _stremioCategoryName(String type) => switch (type.toLowerCase()) {
+    'movie' || 'movies' => 'movies',
+    'series' || 'tv' => 'series',
+    'anime' => 'anime',
+    _ => type.toLowerCase(),
+  };
+
+  Uri _stremioResourceUri(Uri manifestUri, List<String> resourceSegments) {
+    final baseSegments = manifestUri.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+    if (baseSegments.isNotEmpty &&
+        baseSegments.last.toLowerCase() == 'manifest.json') {
+      baseSegments.removeLast();
+    }
+    return manifestUri.replace(
+      pathSegments: <String>[...baseSegments, ...resourceSegments],
+      fragment: '',
+    );
+  }
+
+  SourceHealthCheckResult _stremioCategoryResult(
+    SourceManifest source, {
+    required Stopwatch watch,
+    required String category,
+    required SourceHealthStatus status,
+    required SourceHealthReason reason,
+    int resultCount = 0,
+    int streamCount = 0,
+    int? httpStatusCode,
+  }) {
+    final evidence = SourceHealthCategoryEvidence(
+      category: category,
+      resultCount: resultCount,
+      streamCount: streamCount,
+      elapsedMs: watch.elapsed.inMilliseconds,
+      status: status,
+      reason: reason,
+      httpStatusCode: httpStatusCode,
+    );
     return _result(
       source,
-      status: SourceHealthStatus.reachable,
-      reason: SourceHealthReason.endpointResponded,
-      httpStatusCode: statusCode,
+      status: status,
+      reason: reason,
       watch: watch,
+      resultCount: resultCount,
+      extractedStreamCount: streamCount,
+      httpStatusCode: httpStatusCode,
+      categoryEvidence: <String, SourceHealthCategoryEvidence>{
+        category: evidence,
+      },
     );
   }
 

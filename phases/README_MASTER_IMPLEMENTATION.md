@@ -20,12 +20,25 @@ Artifacts use the CI development-signing configuration. CI does not imply physic
 - The UI shows category evidence rather than collapsing a successful Movie query over a failed Series query. Existing saved false-positive healthy search-only rows are migrated when restored.
 - Added five QuickJS regression tests for zero-result searches, successful sample extraction, mixed category outcomes, HTTP 429 classification and legacy-session migration; updated the existing extraction-failure expectation and category evidence assertions.
 - The endpoint-only user view has a separate Reachable/Issues summary; it no longer presents endpoint checks as failed stream extraction.
-- This phase does not claim that an extracted URL played. Stremio/VidKing/Web Embed/Anime Site probe depth, actual bounded media validation, shared per-host budgets and retry policy remain later work.
+- This phase does not claim that an extracted URL played. Engine-specific Stremio/VidKing/Web Embed/Anime Site probe contracts and deterministic fixtures are addressed by PHASE78; bounded media URL validation, shared per-host budgets and retry policy remain later work.
 - Phase77 CI: **PASS** — Android [#53093533865](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865), 899 tests passed and ARM64 APK artifact [#18383059051](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865); Laravel HTTP Integration [#53092937582](https://github.com/m5ham3ds/RAVEN23/actions/runs/53092937582). Details: [PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md](PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md).
 
 ---
 
+## PHASE78 — Engine-specific source-health contracts (2027-01-01)
+
+- Stremio's deep probe now validates manifest, catalog and a compatible stream resource; it honors resource type/ID-prefix rules and required configuration, and never invents a media ID.
+- Only direct HTTP(S) stream URLs count as extracted. Torrent/infoHash, magnet and external/YouTube entries are not counted because the current RAVEN23 Stremio adapter does not resolve them.
+- Empty catalog or missing safe sample route remains Reachable; a catalog result with no direct stream is Partial; valid direct stream extraction is Healthy. Per-category HTTP/status evidence is persisted.
+- VidKing Direct remains seed-endpoint reachability-only without a media ID; Web Embed and Anime Site remain origin checks, with bounded GET fallback only for HEAD 405/501. Unsupported engines remain Not tested.
+- Fifteen deterministic engine-contract tests were added to the existing probe test file using a fake Dio adapter; no live provider endpoints are called by the tests.
+- Existing host-policy, redirect, downgrade and 512 KiB response-cap controls remain active. PHASE76 read-only preference invariance and PHASE77 evidence semantics remain mandatory.
+- PHASE78 CI: pending for its own implementation commit. Bounded media URL validation, shared per-host budgets and retry policy remain later work.
+- Detailed record: [PHASE78_ENGINE_SPECIFIC_SOURCE_HEALTH_CONTRACTS.md](PHASE78_ENGINE_SPECIFIC_SOURCE_HEALTH_CONTRACTS.md).
+
 ---
+
+
 
 ## PHASE76 — Read-only SOURCE CATALOG health audit (1 January 2027)
 
@@ -44,7 +57,7 @@ Artifacts use the CI development-signing configuration. CI does not imply physic
 - Legacy persisted Mihon health state is discarded and migrated to compatibility placeholders; manga browsing and extension features outside this screen remain untouched.
 - The ordinary-user Provider Health session remains a separate cache-first endpoint-only check.
 - The report distinguishes endpoint reachability, search response, stream extraction and actual playback, and documents false-positive risks from empty searches/partial category outcomes, uneven engine depth, missing shared budgets/retries and incomplete edge-case tests.
-- One important issue remains open: the full catalogue scan still activates safe catalogue entries and prunes blocked identities. Read-only scan semantics and preference-invariance tests are the next required correction.
+- The original catalogue install/uninstall and priority cleanup side effect recorded in this historical Phase75 section was resolved by PHASE76; the current scan is read-only with respect to provider preferences.
 - Detailed record: [PHASE75_SOURCE_HEALTH_AUDIT_AND_MIHON_SCAN_EXCLUSION.md](PHASE75_SOURCE_HEALTH_AUDIT_AND_MIHON_SCAN_EXCLUSION.md).
 
 ---

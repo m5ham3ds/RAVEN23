@@ -1,3 +1,14 @@
+RAVEN23 — PHASE78: engine-specific health contracts and deterministic tests (2027-01-01)
+
+- lib/screens/common/source_health_probe_service.dart — validate Stremio manifest, supported catalog, type/ID-prefix-compatible metadata and stream resource; count only direct HTTP(S) stream URLs; retain category status/reason/HTTP evidence; preserve Cloudflare and configuration-required classifications. VidKing Direct without media remains reachability-only; VidKing WebView/Web Embed/Anime Site stay origin-only.
+- test/screens/common/source_health_probe_service_test.dart — add 15 deterministic engine-contract regressions with a fake Dio HttpClientAdapter, covering Stremio manifest/catalog/stream, empty catalog, config, root/resource ID prefixes, torrent/external filtering, 429/Cloudflare, VidKing 422, Web Embed HEAD fallback/no-fallback, Anime Site origin and unsupported engines.
+- phases/PHASE78_ENGINE_SPECIFIC_SOURCE_HEALTH_CONTRACTS.md plus master implementation index, tracker, source matrix, Phase75 follow-up and source-priority guardrails updated.
+- The test file and implementation source already belong to the focused Flutter and scoped formatter inventories; no CI inventory expansion is required.
+
+PHASE78 CI is pending for its own source commit. No live-provider, URL-fetch, decoding or physical-device playback result is claimed.
+
+---
+
 RAVEN23 — PHASE77: evidence-based source health and per-category outcomes (2027-01-01)
 
 - lib/screens/common/source_health_probe_service.dart — add explicit Healthy/Reachable/Partial/Needs configuration/Temporarily blocked/Failed/Not tested semantics; QuickJS empty search no longer reports Healthy; persist per-category status, reason, result/stream counts, duration and HTTP code; migrate old search-only healthy snapshots.

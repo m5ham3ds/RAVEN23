@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:raven23/screens/common/source_health_probe_service.dart';
 import 'package:raven23/video_providers/unified/quickjs/quickjs_provider_runtime.dart';
+import 'package:raven23/video_providers/unified/source_host_policy.dart';
 import 'package:raven23/video_providers/unified/source_manifest.dart';
 
 class _FakeQuickJsProviderRuntime extends QuickJsProviderRuntime {
@@ -195,9 +198,553 @@ void main() {
       );
       failingService.dispose();
     },
+
+  );
+
+  test(
+    'Stremio probes manifest, default catalogue and a compatible direct stream',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        switch (request.uri.path) {
+          case '/addon/manifest.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'id': 'org.example.addon',
+              'resources': <Object?>[
+                <String, Object?>{'name': 'catalog', 'types': <String>['movie']},
+                <String, Object?>{
+                  'name': 'stream',
+                  'types': <String>['movie'],
+                  'idPrefixes': <String>['tt'],
+                },
+              ],
+              'catalogs': <Object?>[
+                <String, Object?>{'type': 'movie', 'id': 'popular'},
+              ],
+            });
+          case '/addon/catalog/movie/popular.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'metas': <Object?>[
+                <String, Object?>{'id': 'tt12345', 'type': 'movie'},
+              ],
+            });
+          case '/addon/stream/movie/tt12345.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{
+                  'url': 'https://media.example.com/feature.m3u8',
+                  'name': '1080p',
+                },
+              ],
+            });
+          default:
+            return _response(404, 'not found');
+        }
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(result.reason, SourceHealthReason.streamsExtracted);
+        expect(result.resultCount, 1);
+        expect(result.extractedStreamCount, 1);
+        expect(result.categoryEvidence['movies']?.status, SourceHealthStatus.healthy);
+        expect(
+          adapter.requests.map((request) => request.uri.path),
+          <String>[
+            '/addon/manifest.json',
+            '/addon/catalog/movie/popular.json',
+            '/addon/stream/movie/tt12345.json',
+          ],
+        );
+        expect(adapter.requests.every((request) => request.method == 'GET'), isTrue);
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test('Stremio configuration redirect is reported as setup required', () async {
+    final adapter = _FakeHttpAdapter((request) {
+      if (request.uri.path == '/addon/manifest.json') {
+        return _response(
+          302,
+          '',
+          headers: <String, List<String>>{
+            'location': <String>['/addon/configure'],
+          },
+        );
+      }
+      if (request.uri.path == '/addon/configure') {
+        return _response(
+          200,
+          '<html>Configure add-on</html>',
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>['text/html; charset=utf-8'],
+          },
+        );
+      }
+      return _response(404, 'not found');
+    });
+    final probe = _probeWithAdapter(adapter);
+
+    try {
+      final result = await probe.checkVideoSource(_stremioSource());
+
+      expect(result.status, SourceHealthStatus.needsConfiguration);
+      expect(result.reason, SourceHealthReason.configurationRequired);
+      expect(adapter.requests.map((request) => request.uri.path), <String>[
+        '/addon/manifest.json',
+        '/addon/configure',
+      ]);
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('Stremio configuration requirement stops before network access', () async {
+    final adapter = _FakeHttpAdapter((request) => _response(200, 'unexpected'));
+    final probe = _probeWithAdapter(adapter);
+    const source = SourceManifest(
+      id: 'configured-addon',
+      name: 'Configured Add-on',
+      engine: SourceEngineDescriptor(
+        rawType: 'stremio',
+        kind: SourceEngineKind.stremio,
+        endpoint: 'https://addon.example.com/manifest.json',
+        config: <String, dynamic>{'configurationRequired': true},
+      ),
+    );
+
+    try {
+      final result = await probe.checkVideoSource(source);
+
+      expect(result.status, SourceHealthStatus.needsConfiguration);
+      expect(result.reason, SourceHealthReason.configurationRequired);
+      expect(adapter.requests, isEmpty);
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('Stremio empty catalogue is reachable, not healthy', () async {
+    final adapter = _FakeHttpAdapter((request) {
+      if (request.uri.path.endsWith('/manifest.json')) {
+        return _jsonResponse(200, _stremioManifest());
+      }
+      return _jsonResponse(200, <String, dynamic>{'metas': <Object?>[]});
+    });
+    final probe = _probeWithAdapter(adapter);
+
+    try {
+      final result = await probe.checkVideoSource(_stremioSource());
+
+      expect(result.status, SourceHealthStatus.reachable);
+      expect(result.reason, SourceHealthReason.emptySearchResults);
+      expect(result.resultCount, 0);
+      expect(result.categoryEvidence['movies']?.reason, SourceHealthReason.emptySearchResults);
+      expect(adapter.requests, hasLength(2));
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('Stremio does not probe a stream resource with a mismatched ID prefix', () async {
+    final adapter = _FakeHttpAdapter((request) {
+      if (request.uri.path.endsWith('/manifest.json')) {
+        return _jsonResponse(200, _stremioManifest(idPrefixes: <String>['tmdb:']));
+      }
+      return _jsonResponse(200, <String, dynamic>{
+        'metas': <Object?>[
+          <String, Object?>{'id': 'tt12345', 'type': 'movie'},
+        ],
+      });
+    });
+    final probe = _probeWithAdapter(adapter);
+
+    try {
+      final result = await probe.checkVideoSource(_stremioSource());
+
+      expect(result.status, SourceHealthStatus.reachable);
+      expect(result.reason, SourceHealthReason.endpointResponded);
+      expect(result.resultCount, 1);
+      expect(adapter.requests, hasLength(2));
+      expect(
+        adapter.requests.any((request) => request.uri.path.contains('/stream/')),
+        isFalse,
+      );
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('Stremio string stream resources honor root ID prefixes', () async {
+    final adapter = _FakeHttpAdapter((request) {
+      if (request.uri.path.endsWith('/manifest.json')) {
+        return _jsonResponse(200, <String, dynamic>{
+          'id': 'org.example.root-prefix',
+          'types': <String>['movie'],
+          'idPrefixes': <String>['tmdb:'],
+          'resources': <String>['catalog', 'stream'],
+          'catalogs': <Object?>[
+            <String, Object?>{'type': 'movie', 'id': 'popular'},
+          ],
+        });
+      }
+      if (request.uri.path.endsWith('/catalog/movie/popular.json')) {
+        return _jsonResponse(200, <String, dynamic>{
+          'metas': <Object?>[
+            <String, Object?>{'id': 'tt12345', 'type': 'movie'},
+          ],
+        });
+      }
+      return _response(404, 'not found');
+    });
+    final probe = _probeWithAdapter(adapter);
+
+    try {
+      final result = await probe.checkVideoSource(_stremioSource());
+
+      expect(result.status, SourceHealthStatus.reachable);
+      expect(result.reason, SourceHealthReason.endpointResponded);
+      expect(adapter.requests, hasLength(2));
+      expect(
+        adapter.requests.any((request) => request.uri.path.contains('/stream/')),
+        isFalse,
+      );
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('Stremio torrent and external entries are not counted as direct streams', () async {
+    final adapter = _stremioAdapter(
+      streamBody: <String, dynamic>{
+        'streams': <Object?>[
+          <String, Object?>{'infoHash': '0123456789abcdef'},
+          <String, Object?>{'externalUrl': 'https://youtube.com/watch?v=sample'},
+          <String, Object?>{'url': 'magnet:?xt=urn:btih:0123456789abcdef'},
+        ],
+      },
+    );
+    final probe = _probeWithAdapter(adapter);
+
+    try {
+      final result = await probe.checkVideoSource(_stremioSource());
+
+      expect(result.status, SourceHealthStatus.partial);
+      expect(result.reason, SourceHealthReason.streamExtractionFailed);
+      expect(result.extractedStreamCount, 0);
+      expect(result.categoryEvidence['movies']?.streamCount, 0);
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('Stremio preserves rate-limit evidence from the stream resource', () async {
+    final adapter = _stremioAdapter(
+      streamStatus: 429,
+      streamBodyText: 'rate limited',
+    );
+    final probe = _probeWithAdapter(adapter);
+
+    try {
+      final result = await probe.checkVideoSource(_stremioSource());
+
+      expect(result.status, SourceHealthStatus.temporarilyBlocked);
+      expect(result.reason, SourceHealthReason.rateLimited);
+      expect(result.httpStatusCode, 429);
+      expect(
+        result.categoryEvidence['movies']?.status,
+        SourceHealthStatus.temporarilyBlocked,
+      );
+      expect(result.categoryEvidence['movies']?.httpStatusCode, 429);
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('VidKing 422 without a media ID is reachable, not stream healthy', () async {
+    final adapter = _FakeHttpAdapter(
+      (_) => _response(422, 'mediaId is required'),
+    );
+    final probe = _probeWithAdapter(adapter);
+    const source = SourceManifest(
+      id: 'vidking-source',
+      name: 'VidKing Direct',
+      engine: SourceEngineDescriptor(
+        rawType: 'vidking-direct',
+        kind: SourceEngineKind.vidkingDirect,
+        endpoint: 'api/source',
+      ),
+    );
+
+    try {
+      final result = await probe.checkVideoSource(source);
+
+      expect(result.status, SourceHealthStatus.reachable);
+      expect(result.reason, SourceHealthReason.apiRequiresMedia);
+      expect(result.httpStatusCode, 422);
+      expect(adapter.requests.single.uri.host, 'api.speedracelight.com');
+      expect(adapter.requests.single.uri.path, '/seed');
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('VidKing WebView checks the VidKing site origin only', () async {
+    final adapter = _FakeHttpAdapter((request) => _response(200, ''));
+    final probe = _probeWithAdapter(adapter);
+    const source = SourceManifest(
+      id: 'vidking-webview',
+      name: 'VidKing WebView',
+      engine: SourceEngineDescriptor(
+        rawType: 'vidking-webview',
+        kind: SourceEngineKind.vidkingWebView,
+      ),
+    );
+
+    try {
+      final result = await probe.checkVideoSource(source);
+
+      expect(result.status, SourceHealthStatus.reachable);
+      expect(result.reason, SourceHealthReason.endpointResponded);
+      expect(adapter.requests.single.method, 'HEAD');
+      expect(adapter.requests.single.uri.origin, 'https://www.vidking.net');
+      expect(adapter.requests.single.uri.path, '/');
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('Web Embed falls back from HEAD only when the origin rejects HEAD', () async {
+    final adapter = _FakeHttpAdapter((request) {
+      if (request.method == 'HEAD') return _response(405, '');
+      return _response(200, '<html>player</html>');
+    });
+    final probe = _probeWithAdapter(adapter);
+    const source = SourceManifest(
+      id: 'web-embed',
+      name: 'Web Embed',
+      homepage: 'https://embed.example.com/watch/title/123',
+      engine: SourceEngineDescriptor(
+        rawType: 'web-embed',
+        kind: SourceEngineKind.webEmbed,
+      ),
+    );
+
+    try {
+      final result = await probe.checkVideoSource(source);
+
+      expect(result.status, SourceHealthStatus.reachable);
+      expect(result.reason, SourceHealthReason.endpointResponded);
+      expect(adapter.requests.map((request) => request.method), <String>['HEAD', 'GET']);
+      expect(
+          adapter.requests.every(
+            (request) => !request.uri.path.contains('/watch/'),
+          ),
+          isTrue,
+        );
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('endpoint probes do not fall back to GET after a real HEAD error', () async {
+    final adapter = _FakeHttpAdapter((request) {
+      if (request.method == 'HEAD') return _response(404, '');
+      return _response(200, '<html>unexpected fallback</html>');
+    });
+    final probe = _probeWithAdapter(adapter);
+    const source = SourceManifest(
+      id: 'web-embed-404',
+      name: 'Web Embed 404',
+      homepage: 'https://embed.example.com/watch/title/404',
+      engine: SourceEngineDescriptor(
+        rawType: 'web-embed',
+        kind: SourceEngineKind.webEmbed,
+      ),
+    );
+
+    try {
+      final result = await probe.checkVideoSource(source);
+
+      expect(result.status, SourceHealthStatus.failed);
+      expect(result.reason, SourceHealthReason.pathNotFound);
+      expect(adapter.requests.map((request) => request.method), <String>['HEAD']);
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('unsupported source engines remain not tested without network calls', () async {
+    final adapter = _FakeHttpAdapter((request) => _response(200, 'unexpected'));
+    final probe = _probeWithAdapter(adapter);
+    const source = SourceManifest(
+      id: 'unsupported-source',
+      name: 'Unsupported source',
+      engine: SourceEngineDescriptor(
+        rawType: 'future-engine',
+        kind: SourceEngineKind.unsupported,
+      ),
+    );
+
+    try {
+      final result = await probe.checkVideoSource(source);
+
+      expect(result.status, SourceHealthStatus.notTested);
+      expect(result.reason, SourceHealthReason.unsupportedEngine);
+      expect(adapter.requests, isEmpty);
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('Stremio HTML challenge remains temporarily blocked', () async {
+    final adapter = _FakeHttpAdapter(
+      (_) => _response(
+        200,
+        'Just a moment... checking your browser',
+        headers: <String, List<String>>{
+          'server': <String>['cloudflare'],
+        },
+      ),
+    );
+    final probe = _probeWithAdapter(adapter);
+
+    try {
+      final result = await probe.checkVideoSource(_stremioSource());
+
+      expect(result.status, SourceHealthStatus.temporarilyBlocked);
+      expect(result.reason, SourceHealthReason.cloudflare);
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('Anime Site checks its homepage origin without inventing a title route', () async {
+    final adapter = _FakeHttpAdapter((request) => _response(200, ''));
+    final probe = _probeWithAdapter(adapter);
+    const source = SourceManifest(
+      id: 'anime-site',
+      name: 'Anime Site',
+      homepage: 'https://anime.example.com/watch/a-title',
+      engine: SourceEngineDescriptor(
+        rawType: 'animepahe',
+        kind: SourceEngineKind.animeSite,
+        endpoint: 'https://anime.example.com/api',
+      ),
+    );
+
+    try {
+      final result = await probe.checkVideoSource(source);
+
+      expect(result.status, SourceHealthStatus.reachable);
+      expect(adapter.requests.single.method, 'HEAD');
+      expect(adapter.requests.single.uri.path.contains('/watch/'), isFalse);
+    } finally {
+      probe.dispose();
+    }
+  });
+}
+
+
+
+class _FakeHttpAdapter implements HttpClientAdapter {
+  _FakeHttpAdapter(this.respond);
+
+  final ResponseBody Function(RequestOptions request) respond;
+  final requests = <RequestOptions>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    return respond(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _response(
+  int status,
+  String text, {
+  Map<String, List<String>> headers = const <String, List<String>>{},
+}) => ResponseBody.fromString(text, status, headers: headers);
+
+ResponseBody _jsonResponse(int status, Map<String, dynamic> value) =>
+    ResponseBody.fromString(
+      jsonEncode(value),
+      status,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+      },
+    );
+
+SourceHealthProbeService _probeWithAdapter(_FakeHttpAdapter adapter) {
+  final dio = Dio();
+  dio.httpClientAdapter = adapter;
+  return SourceHealthProbeService(
+    dio: dio,
+    quickJsRuntime: _FakeQuickJsProviderRuntime(),
+    hostPolicy: const SourceHostPolicy(resolveDns: false),
   );
 }
 
+SourceManifest _stremioSource() => const SourceManifest(
+  id: 'stremio-addon',
+  name: 'Stremio Add-on',
+  engine: SourceEngineDescriptor(
+    rawType: 'stremio',
+    kind: SourceEngineKind.stremio,
+    endpoint: 'https://addon.example.com/addon/manifest.json',
+  ),
+);
+
+Map<String, dynamic> _stremioManifest({
+  List<String> idPrefixes = const <String>['tt'],
+}) => <String, dynamic>{
+  'id': 'org.example.addon',
+  'resources': <Object?>[
+    <String, Object?>{'name': 'catalog', 'types': <String>['movie']},
+    <String, Object?>{
+      'name': 'stream',
+      'types': <String>['movie'],
+      'idPrefixes': idPrefixes,
+    },
+  ],
+  'catalogs': <Object?>[
+    <String, Object?>{'type': 'movie', 'id': 'popular'},
+  ],
+};
+
+_FakeHttpAdapter _stremioAdapter({
+  Map<String, dynamic>? streamBody,
+  int streamStatus = 200,
+  String? streamBodyText,
+}) => _FakeHttpAdapter((request) {
+  switch (request.uri.path) {
+    case '/addon/manifest.json':
+      return _jsonResponse(200, _stremioManifest());
+    case '/addon/catalog/movie/popular.json':
+      return _jsonResponse(200, <String, dynamic>{
+        'metas': <Object?>[
+          <String, Object?>{'id': 'tt12345', 'type': 'movie'},
+        ],
+      });
+    case '/addon/stream/movie/tt12345.json':
+      return streamBody == null
+          ? _response(streamStatus, streamBodyText ?? '')
+          : _jsonResponse(streamStatus, streamBody);
+    default:
+      return _response(404, 'not found');
+  }
+});
 
 class _OrderedSourceHealthProbeService extends SourceHealthProbeService {
   _OrderedSourceHealthProbeService({

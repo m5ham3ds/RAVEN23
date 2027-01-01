@@ -718,3 +718,18 @@ RAVEN23 — PHASE63.17: persistent source-health session and page-load optimizat
 - Five regressions cover successful extraction, zero results, mixed Movie/Series evidence, rate-limit handling and old-session migration.
 - Phase77 CI: **accepted** on main head `46e246c8632fb0a6f70bb8584db2fc51219f5c1f`. Android [#53093533865](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865) completed 35/35 steps; 899 focused Flutter tests passed; ARM64 APK artifact [#18383059051](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865) uploaded (45,228,370-byte archive). Laravel HTTP Integration [#53092937582](https://github.com/m5ham3ds/RAVEN23/actions/runs/53092937582) passed on the final implementation code commit. CI uses development signing and does not prove device playback. Engine-specific deterministic fixtures, bounded stream/manifest validation, global/per-host concurrency limits and bounded retries remain separate follow-up phases.
 - Detailed report: PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md.
+
+
+---
+
+## PHASE78 — Engine-specific source-health contracts and fixtures (2027-01-01)
+
+- Stremio health now follows manifest → default catalog → compatible stream resource. It checks declared resource names, types and ID-prefix compatibility, skips catalogs that require extra input, and preserves the add-on's configuration-required state.
+- The diagnostic never fabricates a title/IMDb/TMDB ID. Only direct HTTP(S) URLs in the Stremio stream response count as extracted. Torrent/infoHash, magnet, YouTube and external entries remain unsupported by the current direct-stream adapter and do not count as Healthy.
+- Stremio empty catalog or no compatible catalog/stream route remains Reachable; a nonempty catalog without a direct stream is Partial; a direct stream URL extraction is Healthy. HTTP/Cloudflare evidence is retained at category level.
+- VidKing Direct stays endpoint-only when no actual TMDB/episode ID is supplied; 400/422 missing-media responses are Reachable/apiRequiresMedia. VidKing WebView, Web Embed and Anime Site remain homepage-origin checks. HEAD falls back to a bounded GET only for 405/501; a real HEAD error is preserved.
+- Unsupported engines remain Not tested and do not consume a media extraction slot.
+- Added 15 deterministic engine-contract tests in the existing focused probe test file via a fake Dio HttpClientAdapter: Stremio manifest/catalog/stream flow, empty catalogs, type/ID-prefix constraints, direct URL filtering, 429/Cloudflare/configuration, VidKing 422, Web Embed HEAD fallback/no-fallback, Anime Site origin and unsupported engines.
+- Existing SourceHostPolicy public-host checks, redirect validation, HTTPS downgrade protection, and 512 KiB streamed response limit remain in effect. PHASE76 read-only and PHASE77 evidence invariants are unchanged.
+- PHASE78 CI: pending for its own implementation commit. Bounded media fetch/HLS/DASH checks, shared global/per-host concurrency, per-source deadlines and bounded transient retries remain future stages.
+- Detailed report: PHASE78_ENGINE_SPECIFIC_SOURCE_HEALTH_CONTRACTS.md.

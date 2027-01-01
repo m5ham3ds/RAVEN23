@@ -91,3 +91,8 @@ The regression test extends an existing Flutter test file already present in the
 ## Follow-up resolution — PHASE76 (2027-01-01)
 
 The catalogue-scan side effect recorded above was removed in PHASE76. The controller no longer calls source install/uninstall APIs, reads installed-source keys to purge them, or accesses priority managers to remove keys. Source-level Hentai/Hanime filtering now changes only the scan candidate list and its counters. Existing installation preferences (including explicit disabled-default overrides) and every Movies/Series/Anime PRIMARY/BACKUP lane remain untouched. A regression test snapshots these preferences before and after a full catalogue audit, verifies no mutation API is invoked, and confirms that safe providers which are not installed are still included in the test population.
+
+
+## Follow-up resolution — PHASE78 engine contracts (2027-01-01)
+
+The Phase75 sequence item 4 is implemented in PHASE78. Stremio health now validates a compatible catalog and stream resource instead of stopping at manifest JSON; VidKing Direct is explicitly reachability-only without a real media ID; Web Embed and Anime Site remain homepage-origin checks, not fabricated title searches. Unsupported engines remain Not tested. The work does not change the read-only scan/preferences invariant and does not claim HLS/DASH fetch or real playback.
