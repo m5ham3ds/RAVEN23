@@ -7,18 +7,29 @@ import '../models/api_error.dart';
 class LaravelApi {
   const LaravelApi(this.dio);
   final Dio dio;
-  Future<Map<String, dynamic>> request(String path,
-      {String method = 'GET',
-      Object? data,
-      Map<String, dynamic>? query,
-      bool authenticated = true}) async {
-    final response = await dio.request<Object>(path,
-        data: data,
-        queryParameters: query,
-        options: Options(method: method, extra: {
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Object? data,
+    Map<String, dynamic>? query,
+    bool authenticated = true,
+    CancelToken? cancelToken,
+    bool raven23VersionHeaders = false,
+  }) async {
+    final response = await dio.request<Object>(
+      path,
+      data: data,
+      queryParameters: query,
+      cancelToken: cancelToken,
+      options: Options(
+        method: method,
+        extra: {
           'authRequired': authenticated,
-          'cachePolicy': CachePolicy.noStore
-        }));
+          'cachePolicy': CachePolicy.noStore,
+          if (raven23VersionHeaders) 'raven23VersionHeaders': true,
+        },
+      ),
+    );
     final body = response.data;
     if (body is! Map<String, dynamic> || body['success'] is! bool) {
       throw const FormatException('Invalid Laravel response');

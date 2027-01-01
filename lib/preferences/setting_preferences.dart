@@ -560,6 +560,9 @@ class SettingsPreferences {
   Future<bool> getSharePlaybackDiagnostics() async =>
       sharedPrefsSingleton.getBool(PLAYBACK_DIAGNOSTICS_CONSENT) ?? false;
 
+  bool hasSharePlaybackDiagnosticsChoice() =>
+      sharedPrefsSingleton.containsKey(PLAYBACK_DIAGNOSTICS_CONSENT);
+
   static const AUTO_LOAD_SOURCES = 'auto_load_sources_v1';
 
   setAutoLoadSources(bool value) {

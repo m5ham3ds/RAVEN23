@@ -21,6 +21,8 @@ import 'package:raven23/data/sources/google_identity_client.dart';
 import 'package:raven23/presentation/session/session_view_model.dart';
 import 'package:raven23/core/network/interceptors/auth_interceptor.dart';
 import 'package:raven23/services/local_account_data.dart';
+import 'package:raven23/services/playback_diagnostics_runtime.dart';
+import 'package:raven23/preferences/setting_preferences.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
 import 'package:raven23/core/cache/http_cache.dart';
@@ -57,6 +59,7 @@ class AppInjector {
     required this.syncCoordinator,
     required this.billingRepository,
     required this.plus,
+    required this.playbackDiagnostics,
   });
 
   final AppEnvironment environment;
@@ -81,6 +84,7 @@ class AppInjector {
 
   /// RAVEN23 Plus for the signed-in account; it also drives AdsPolicy.
   final PlusController plus;
+  final PlaybackDiagnosticsRuntime playbackDiagnostics;
 
   /// Existing repositories share this client, so their next request uses the
   /// new endpoint without rebuilding the session or billing controllers.
@@ -89,6 +93,7 @@ class AppInjector {
   }
 
   Future<void> dispose() async {
+    playbackDiagnostics.dispose();
     plus.dispose();
     session.dispose();
     syncCoordinator.dispose();
@@ -178,6 +183,14 @@ Future<AppInjector> buildInjector({
       } : null);
   laravelClient.interceptors.insert(0, AuthInterceptor(session, config.laravelApiUrl,
       apiUrlProvider: () => laravelClient.options.baseUrl));
+  final playbackDiagnostics = PlaybackDiagnosticsRuntime.install(
+    api: LaravelApi(laravelClient),
+    preferences: SettingsPreferences(),
+    sessionNotifier: session,
+    isAuthenticated: () =>
+        !session.localGuestOnly && session.user != null && session.token != null,
+    accountKey: () => session.ownerId.value,
+  );
   final billing = BillingRepository(laravelClient);
   return AppInjector._(
     environment: config,
@@ -200,5 +213,6 @@ Future<AppInjector> buildInjector({
     billingRepository: billing,
     plus: PlusController(
         repository: billing, store: preferences, owner: session.ownerId),
+    playbackDiagnostics: playbackDiagnostics,
   );
 }

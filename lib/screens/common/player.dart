@@ -72,6 +72,8 @@ import 'player/stream_feedback_prompt.dart';
 import '../../services/stream_feedback_session.dart';
 import '../../services/stream_feedback_service.dart';
 import '../../services/automatic_stream_report.dart';
+import '../../services/playback_diagnostics_contract.dart';
+import '../../services/playback_diagnostics_runtime.dart';
 import '../../services/streaming_dnd_service.dart';
 import '../../services/playback_stream_cache.dart';
 import '../../widgets/ad_block_playback_guard.dart';
@@ -170,6 +172,7 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
   final _automaticStreamReport = AutomaticStreamReport();
   final _feedbackConnection = StreamFeedbackConnection();
   bool _exitingPlayer = false;
+  bool _playbackDiagnosticsSubmitted = false;
   bool _adBlockStopped = false;
   String _automaticReportEndReason = 'route_disposed';
   int _feedbackSourceSwitches = 0;
@@ -6106,12 +6109,74 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     );
   }
 
+
+  void _submitPlaybackDiagnostics(
+    StreamFeedbackMeasurement measurement,
+    StreamFeedbackContext reportContext, {
+    required String endReason,
+  }) {
+    if (_playbackDiagnosticsSubmitted || !measurement.eligible) return;
+    _playbackDiagnosticsSubmitted = true;
+
+    final failed = measurement.errorCount > 0 ||
+        measurement.outcome == 'failed_to_start';
+    final completed = measurement.outcome == 'completed';
+    final outcome = failed
+        ? PlaybackDiagnosticsOutcome.failed
+        : completed
+            ? PlaybackDiagnosticsOutcome.completed
+            : endReason == 'content_switch'
+                ? PlaybackDiagnosticsOutcome.partial
+                : PlaybackDiagnosticsOutcome.exited;
+    final reasonCode = completed
+        ? PlaybackDiagnosticsReasonCode.completed
+        : endReason == 'user_exit'
+            ? PlaybackDiagnosticsReasonCode.userExit
+            : endReason == 'content_switch'
+                ? PlaybackDiagnosticsReasonCode.contentSwitch
+                : endReason == 'route_disposed'
+                    ? PlaybackDiagnosticsReasonCode.routeDisposed
+                    : failed
+                        ? PlaybackDiagnosticsReasonCode.other
+                        : PlaybackDiagnosticsReasonCode.unknown;
+    final failureCategory = failed
+        ? PlaybackDiagnosticsFailureCategory.other
+        : measurement.bufferingMs > 0
+            ? PlaybackDiagnosticsFailureCategory.buffering
+            : (measurement.startupMs ?? 0) >= 10000
+                ? PlaybackDiagnosticsFailureCategory.startup
+                : null;
+
+    try {
+      final event = PlaybackDiagnosticsEvent.fromPlayback(
+        eventType: failed
+            ? PlaybackDiagnosticsEventType.playbackFailure
+            : PlaybackDiagnosticsEventType.playbackEnd,
+        outcome: outcome,
+        reasonCode: reasonCode,
+        context: reportContext,
+        measurement: measurement,
+        failureCategory: failureCategory,
+      );
+      unawaited(PlaybackDiagnosticsRuntime.instance?.submit(event));
+    } catch (error) {
+      debugPrint('[PlaybackDiagnostics] local event rejected: ' + error.runtimeType.toString());
+    }
+  }
+
   void _sendAutomaticStreamReport() {
+    final measurement = _feedbackSession.freeze();
+    final reportContext = _streamFeedbackContext;
+    _submitPlaybackDiagnostics(
+      measurement,
+      reportContext,
+      endReason: _automaticReportEndReason,
+    );
     if (!_automaticStreamReport.shouldReport) return;
     unawaited(
       _automaticStreamReport.send(
-        measurement: _feedbackSession.freeze(),
-        context: _streamFeedbackContext,
+        measurement: measurement,
+        context: reportContext,
         endReason: _automaticReportEndReason,
         fallbackNetworkBytes: _betterPlayerController.networkBytesTransferred,
         flushNetworkUsage: _flushNetworkUsage,
@@ -6132,6 +6197,11 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     }
     final measurement = _feedbackSession.freeze();
     final reportContext = _streamFeedbackContext;
+    _submitPlaybackDiagnostics(
+      measurement,
+      reportContext,
+      endReason: 'user_exit',
+    );
     final metadata = reportContext.parameters;
     // The platform flush is requested before dispose; it never holds Back.
     final networkBytes = _flushNetworkUsage();

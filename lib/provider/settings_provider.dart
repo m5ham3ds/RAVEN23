@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:raven23/services/playback_diagnostics_runtime.dart';
 import '../functions/subtitle_style.dart';
 import '../data/sync/library_scope.dart';
 import '../models/app_mode.dart';
@@ -114,8 +115,12 @@ class SettingsProvider with ChangeNotifier {
     if (_sharePlaybackDiagnostics == value) return;
     _sharePlaybackDiagnostics = value;
     notifyListeners();
+    if (!value) {
+      PlaybackDiagnosticsRuntime.instance?.disableImmediately();
+    }
     try {
       await _settingsPreferences.setSharePlaybackDiagnostics(value);
+      await PlaybackDiagnosticsRuntime.instance?.onLocalConsentChanged(value);
     } catch (_) {
       // Fail closed if persisting an opt-in fails.
       if (value) {
