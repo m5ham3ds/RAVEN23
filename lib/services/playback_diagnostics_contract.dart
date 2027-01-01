@@ -330,9 +330,11 @@ PlaybackDiagnosticsEvent? buildPlaybackDiagnosticsEvent({
                   : failed
                       ? PlaybackDiagnosticsReasonCode.other
                       : PlaybackDiagnosticsReasonCode.unknown;
-  final failureCategory = failed
-      ? PlaybackDiagnosticsFailureCategory.other
-      : measurement.bufferingMs > 0
+  final failureCategory = measurement.outcome == 'failed_to_start'
+      ? PlaybackDiagnosticsFailureCategory.startup
+      : failed
+          ? PlaybackDiagnosticsFailureCategory.other
+          : measurement.bufferingMs > 0
           ? PlaybackDiagnosticsFailureCategory.buffering
           : (measurement.startupMs ?? 0) >= 10000
               ? PlaybackDiagnosticsFailureCategory.startup

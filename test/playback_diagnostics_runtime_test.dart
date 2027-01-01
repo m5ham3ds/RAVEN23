@@ -161,7 +161,7 @@ void main() {
     expect(payload['provider_key'], 'live_tv');
     expect(payload['outcome'], 'failed');
     expect(payload['reason_code'], 'route_disposed');
-    expect(payload['failure_category'], 'other');
+    expect(payload['failure_category'], 'startup');
     expect(payload.containsKey('channel_id'), isFalse);
     expect(payload.containsKey('initial_channel_id'), isFalse);
   });
