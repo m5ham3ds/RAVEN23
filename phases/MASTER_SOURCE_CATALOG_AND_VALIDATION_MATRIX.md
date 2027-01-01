@@ -302,3 +302,5 @@ PHASE78 CI accepted on commit `edf5d3dfd96fe04736868d2c553761746b146cdc`: Androi
 - No media decode/play/storage, no provider installation changes, no PRIMARY/BACKUP mutations.
 - Old persisted Healthy entries without mediaTransportValidated downgrade to Partial.
 - Report: PHASE79_BOUNDED_MEDIA_TRANSPORT_VALIDATION.md.
+
+- The legacy Healthy migration is scoped to video-source results; Mihon manga-source health records remain unaffected.

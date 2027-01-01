@@ -635,6 +635,30 @@ void main() {
     expect(category.status,SourceHealthStatus.partial);
   });
 
+
+  test('Mihon Healthy sessions are not downgraded by video transport migration', () {
+    final restored = SourceHealthCheckResult.fromJson(<String, dynamic>{
+      'id': '42',
+      'name': 'Example Manga',
+      'engineLabel': 'Mihon',
+      'status': 'healthy',
+      'reason': 'endpointResponded',
+      'elapsedMs': 12,
+      'mihonSource': <String, dynamic>{
+        'id': 42,
+        'name': 'Example Manga',
+        'lang': 'en',
+        'pkg': 'org.example.mihon',
+        'baseUrl': 'https://example.com',
+        'version': '1.0',
+        'nsfw': false,
+      },
+    });
+    expect(restored.status, SourceHealthStatus.healthy);
+    expect(restored.mihonSource?.id, 42);
+    expect(restored.mediaTransportValidated, isFalse);
+  });
+
   test('unsupported source engines remain not tested without network calls', () async {
     final adapter = _FakeHttpAdapter((request) => _response(200, 'unexpected'));
     final probe = _probeWithAdapter(adapter);

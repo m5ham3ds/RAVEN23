@@ -18,7 +18,7 @@ A source is Healthy only when an actual sample URL returned by QuickJS or Stremi
 All URLs and redirects use SourceHostPolicy. Each response remains streamed and capped at 512 KiB; Range-ignored 200 responses are sampled only to 4 KiB. No provider headers are forwarded. No media is decoded, played, stored or promoted. Provider install state and PRIMARY/BACKUP order are unchanged.
 
 ## Persisted-session migration
-Previous Healthy results without mediaTransportValidated downgrade to Partial (or Reachable when no sample result existed); category evidence migrates similarly.
+Previous video Healthy results without mediaTransportValidated downgrade to Partial (or Reachable when no sample result existed); category evidence migrates similarly. Mihon manga-source health results are explicitly excluded from this video-only migration.
 
 ## Deterministic tests
 Fake-Dio fixtures cover QuickJS HLS/Range, Stremio master→variant→segment, DASH→initialization resource, Range-ignored HTTP 200 and legacy-result migration. No live providers are contacted.

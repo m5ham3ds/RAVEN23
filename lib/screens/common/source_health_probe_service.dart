@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -264,7 +265,8 @@ class SourceHealthCheckResult {
     // Previous phases proved extraction only. New Healthy requires bounded
     // HTTP transport evidence for a real sample media resource.
     final restoredMediaTransportValidated = json['mediaTransportValidated'] == true;
-    if (restoredStatus == SourceHealthStatus.healthy && !restoredMediaTransportValidated) {
+    final isMihonResult = json['mihonSource'] is Map;
+    if (!isMihonResult && restoredStatus == SourceHealthStatus.healthy && !restoredMediaTransportValidated) {
       restoredStatus = restoredStreamCount > 0 || (restoredResultCount ?? 0) > 0
           ? SourceHealthStatus.partial : SourceHealthStatus.reachable;
       restoredReason = restoredStreamCount > 0 || (restoredResultCount ?? 0) > 0
@@ -1970,7 +1972,7 @@ class SourceHealthProbeService {
         final prefix=<int>[];
         final body=streamedResponse.data;
         if (body!=null) {
-          final iterator=StreamIterator<Uint8List>(body.stream);
+          final iterator=StreamIterator<Uint8List>(body.stream.timeout(const Duration(seconds:12)));
           try {
             while(prefix.length<4096 && await iterator.moveNext()) {
               prefix.addAll(iterator.current.take(4096-prefix.length));
