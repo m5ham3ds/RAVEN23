@@ -16,7 +16,6 @@ class PlaybackDiagnosticsRuntime {
     required ChangeNotifier sessionNotifier,
     required bool Function() isAuthenticated,
     required String? Function() accountKey,
-    this.syncTimeout = const Duration(seconds: 4),
   }) : _api = api,
        _preferences = preferences,
        _sessionNotifier = sessionNotifier,
@@ -66,7 +65,6 @@ class PlaybackDiagnosticsRuntime {
   final ChangeNotifier _sessionNotifier;
   final bool Function() _isAuthenticated;
   final String? Function() _accountKey;
-  final Duration syncTimeout;
   late final PlaybackDiagnosticsReporter _reporter;
 
   bool _disposed = false;
@@ -143,7 +141,7 @@ class PlaybackDiagnosticsRuntime {
         cancelToken: cancelToken,
         raven23VersionHeaders: true,
       ).timeout(
-        syncTimeout,
+        const Duration(seconds: 4),
         onTimeout: () {
           cancelToken.cancel('Playback diagnostics consent sync timed out.');
           throw TimeoutException('Playback diagnostics consent sync timed out.');
