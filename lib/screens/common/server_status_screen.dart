@@ -1205,6 +1205,8 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
         _isArabic
             ? 'نوع المحرك غير مدعوم أو ليس من مصادر الفيديو'
             : 'This engine is unsupported or is not a video source',
+      SourceHealthReason.cancelled =>
+        _isArabic ? 'أُلغي الفحص قبل اكتماله' : 'The check was cancelled before completion',
       SourceHealthReason.unknown =>
         _isArabic
             ? 'حدث خطأ غير مصنف؛ لم يتم افتراض أن المصدر متوقف بسبب ذلك وحده'
@@ -1422,6 +1424,8 @@ class _FailedSourcesSheetState extends State<_FailedSourcesSheet> {
         arabic ? 'خطأ في الإضافة' : 'Extension error',
       SourceHealthReason.unsupportedEngine =>
         arabic ? 'محرك غير مدعوم' : 'Unsupported engine',
+      SourceHealthReason.cancelled =>
+        arabic ? 'أُلغي الفحص' : 'Check cancelled',
       SourceHealthReason.unknown => arabic ? 'خطأ غير معروف' : 'Unknown error',
       SourceHealthReason.searchResponded =>
         arabic

@@ -200,6 +200,7 @@ class _CatalogAuditProbe extends SourceHealthProbeService {
     void Function(int completed, int total)? onProgress,
     void Function(SourceManifest source, SourceHealthCheckResult result)?
     onResult,
+    SourceHealthCancellationToken? cancellationToken,
   }) async {
     checked.addAll(sources);
     final results = <SourceHealthCheckResult>[];

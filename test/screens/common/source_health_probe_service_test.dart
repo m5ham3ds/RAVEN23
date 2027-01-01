@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -1173,7 +1172,10 @@ class _OrderedSourceHealthProbeService extends SourceHealthProbeService {
   final List<String> started;
 
   @override
-  Future<SourceHealthCheckResult> checkVideoSource(SourceManifest source) {
+  Future<SourceHealthCheckResult> checkVideoSource(
+    SourceManifest source, {
+    SourceHealthCancellationToken? cancellationToken,
+  }) {
     started.add(source.id);
     return gates[source.id]!.future;
   }
