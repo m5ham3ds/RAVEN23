@@ -292,4 +292,4 @@ Stremio follows declared root/resource types and ID prefixes and does not fabric
 
 Fifteen deterministic tests use a fake Dio adapter and test-only DNS-disabled host policy; tests do not contact live external providers. Existing production HTTP checks continue to enforce public-host validation, redirect revalidation, HTTPS downgrade denial and the 512 KiB response cap.
 
-PHASE78 CI is pending until this implementation commit's own Flutter/Android/Laravel gates finish. Extracted URLs do not prove fetching, decoding or playback.
+PHASE78 CI accepted on commit `edf5d3dfd96fe04736868d2c553761746b146cdc`: Android [#53132195073](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073) passed 35/35 steps with 914 focused Flutter tests and 60 Android ABI/offline cases; ARM64 APK [artifact #18399871127](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073) audited and uploaded (45,235,145-byte archive); Laravel HTTP Integration [#53132194788](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132194788) passed. The APK uses development signing. Extracted URLs do not prove fetching, decoding or playback.

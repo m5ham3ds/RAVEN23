@@ -33,7 +33,7 @@ Artifacts use the CI development-signing configuration. CI does not imply physic
 - VidKing Direct remains seed-endpoint reachability-only without a media ID; Web Embed and Anime Site remain origin checks, with bounded GET fallback only for HEAD 405/501. Unsupported engines remain Not tested.
 - Fifteen deterministic engine-contract tests were added to the existing probe test file using a fake Dio adapter; no live provider endpoints are called by the tests.
 - Existing host-policy, redirect, downgrade and 512 KiB response-cap controls remain active. PHASE76 read-only preference invariance and PHASE77 evidence semantics remain mandatory.
-- PHASE78 CI: pending for its own implementation commit. Bounded media URL validation, shared per-host budgets and retry policy remain later work.
+- PHASE78 CI: **PASS** on implementation commit `edf5d3dfd96fe04736868d2c553761746b146cdc` — Android [#53132195073](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073) 35/35 steps; 914 focused Flutter tests; 60 Android ABI/offline cases; ARM64 APK audited and uploaded as artifact [#18399871127](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073) (45,235,145-byte archive); Laravel Integration [#53132194788](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132194788) passed. Bounded media URL validation, shared per-host budgets and retry policy remain later work.
 - Detailed record: [PHASE78_ENGINE_SPECIFIC_SOURCE_HEALTH_CONTRACTS.md](PHASE78_ENGINE_SPECIFIC_SOURCE_HEALTH_CONTRACTS.md).
 
 ---

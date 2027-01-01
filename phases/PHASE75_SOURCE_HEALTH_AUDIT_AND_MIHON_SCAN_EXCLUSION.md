@@ -96,3 +96,8 @@ The catalogue-scan side effect recorded above was removed in PHASE76. The contro
 ## Follow-up resolution — PHASE78 engine contracts (2027-01-01)
 
 The Phase75 sequence item 4 is implemented in PHASE78. Stremio health now validates a compatible catalog and stream resource instead of stopping at manifest JSON; VidKing Direct is explicitly reachability-only without a real media ID; Web Embed and Anime Site remain homepage-origin checks, not fabricated title searches. Unsupported engines remain Not tested. The work does not change the read-only scan/preferences invariant and does not claim HLS/DASH fetch or real playback.
+
+
+### PHASE78 CI acceptance
+
+The engine-specific contract work passed its own CI on commit `edf5d3dfd96fe04736868d2c553761746b146cdc`: Android [#53132195073](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073) (35/35 steps, 914 focused Flutter tests, 60 Android ABI/offline cases, ARM64 APK audit and artifact [#18399871127](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073)); Laravel Integration [#53132194788](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132194788) passed. This closes Phase75 sequence item 4 at the code/contract level only; bounded media manifest/range validation and device playback remain separate.

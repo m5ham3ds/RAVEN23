@@ -72,6 +72,15 @@ The test file retains its existing QuickJS and worker-order regression cases. Th
 
 PHASE78 does not fetch or decode the extracted media URL. Bounded HTTP Range checks for progressive media, HLS playlist validation, DASH manifest/init-segment validation, shared global/per-host worker budgets, an overall per-source deadline and a single bounded transient retry with Retry-After handling remain later work. No physical-device playback claim is made.
 
-## 8. Validation boundary
+## 8. Validation and CI acceptance
 
-Formatting, Flutter Analyze, the focused Flutter suite, Android ABI/offline contracts, ARM64 APK build/audit, and Laravel HTTP Integration must pass for PHASE78's own commit before this phase is accepted. CI success still does not prove physical-device installation, production signing, URL fetching, decoding or playback.
+PHASE78 is accepted on the final implementation commit `edf5d3dfd96fe04736868d2c553761746b146cdc`:
+
+- Android CI [run #53132195073](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073): **35/35 steps passed**. Scoped Dart formatting, Flutter Analyze, 914 focused Flutter tests, Gradle Wrapper generation, Android ABI/offline-download contracts, ARM64 APK build, ABI/size audit and artifact uploads all succeeded.
+- The focused Flutter log ended with `01:40 +914: All tests passed!`. The 15 new engine-contract tests in `source_health_probe_service_test.dart` all completed successfully.
+- Android ABI/offline contracts: **60/60 cases passed** (3 Mihon ABI cases plus 57 Media3/offline-download cases).
+- APK audit: **47,743,473 bytes (45.53 MiB)**; native ABI payload is `arm64-v8a` only.
+- APK artifact [`RAVEN23-apk`, ID 18399871127](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073): uploaded archive size **45,235,145 bytes**.
+- Laravel HTTP Integration [run #53132194788](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132194788): passed against the same implementation commit.
+
+The CI APK uses the repository's development-signing configuration. Passing CI does not establish production-signing compatibility, physical-device installation, live add-on availability, media fetching, decoding or actual playback.
