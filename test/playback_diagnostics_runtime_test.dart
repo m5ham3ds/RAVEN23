@@ -188,6 +188,39 @@ void main() {
     );
   });
 
+  test('subtitle failure diagnostic contains only coarse allow-listed fields', () {
+    const context = StreamFeedbackContext(
+      mediaType: 'tv',
+      surface: 'mobile',
+      provider: 'quickjs',
+      initialProvider: 'quickjs',
+      sourceSwitches: 1,
+      connectionType: 'wifi',
+      networkChanges: 1,
+      tmdbId: 1399,
+      seasonNumber: 2,
+      episodeNumber: 7,
+    );
+
+    final event = buildSubtitleFailureDiagnosticEvent(
+      context: context,
+      failedCount: 2,
+    );
+    final payload = event.toJson();
+
+    expect(payload['event_type'], 'subtitle_failure');
+    expect(payload['media_type'], 'tv');
+    expect(payload['provider_key'], 'quickjs');
+    expect(payload['failure_category'], 'subtitles');
+    expect(payload['reason_code'], 'subtitle_unavailable');
+    expect(payload['error_count'], 2);
+    expect(payload.containsKey('tmdb_id'), isFalse);
+    expect(payload.containsKey('season_number'), isFalse);
+    expect(payload.containsKey('episode_number'), isFalse);
+    expect(payload.containsKey('subtitle_id'), isFalse);
+    expect(payload.containsKey('subtitle_url'), isFalse);
+  });
+
   test('does not create server consent or send events when preference is absent', () async {
     session.setAuthenticated('user:7');
     await runtime.flushConsentChanges();

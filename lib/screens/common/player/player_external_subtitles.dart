@@ -19,10 +19,14 @@ import '../../../mobile/widgets/page_kit.dart';
 import '../../../functions/subtitle_failure_diagnostic.dart';
 
 class PlayerExternalSubtitles {
-  PlayerExternalSubtitles({SubtitlePlaybackStore? store})
-    : _store = store ?? SubtitlePlaybackStore();
+  PlayerExternalSubtitles({
+    SubtitlePlaybackStore? store,
+    void Function(int failedCount)? onDiagnosticsFailure,
+  }) : _store = store ?? SubtitlePlaybackStore(),
+       _onDiagnosticsFailure = onDiagnosticsFailure;
 
   final SubtitlePlaybackStore _store;
+  final void Function(int failedCount)? _onDiagnosticsFailure;
   String? _mediaCacheKey;
   String _preferredLanguageCode = 'ar';
   bool _automaticPreferredSearchStarted = false;
@@ -679,6 +683,9 @@ class PlayerExternalSubtitles {
     }
 
     _selectedExternalSubtitles.clear();
+    if (failedCount > 0) {
+      _onDiagnosticsFailure?.call(failedCount);
+    }
     if (successCount > 0 && _appliedSubtitles.isNotEmpty) {
       try {
         await betterPlayerController.selectSubtitlesSource(

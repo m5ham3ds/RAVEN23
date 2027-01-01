@@ -160,7 +160,10 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
   late BetterPlayerControlsConfiguration betterPlayerControlsConfiguration;
   late BetterPlayerBufferingConfiguration betterPlayerBufferingConfiguration;
   final PlayerDataManagement _dataManagement = PlayerDataManagement();
-  final PlayerExternalSubtitles _externalSubtitles = PlayerExternalSubtitles();
+  late final PlayerExternalSubtitles _externalSubtitles =
+      PlayerExternalSubtitles(
+        onDiagnosticsFailure: _submitSubtitleFailureDiagnostics,
+      );
   final PlayerLocalSubtitles _localSubtitles = PlayerLocalSubtitles();
   late final PlayerEpisodeSelection _episodeSelection;
   final PlayerMovieRecommendations _movieRecommendations =
@@ -6109,6 +6112,21 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     );
   }
 
+
+  void _submitSubtitleFailureDiagnostics(int failedCount) {
+    if (failedCount <= 0) return;
+    try {
+      final event = buildSubtitleFailureDiagnosticEvent(
+        context: _streamFeedbackContext,
+        failedCount: failedCount,
+      );
+      unawaited(PlaybackDiagnosticsRuntime.instance?.submit(event));
+    } catch (error) {
+      debugPrint(
+        '[PlaybackDiagnostics] subtitle event rejected: ${error.runtimeType}',
+      );
+    }
+  }
 
   void _submitPlaybackDiagnostics(
     StreamFeedbackMeasurement measurement,

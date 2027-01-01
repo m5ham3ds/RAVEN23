@@ -204,9 +204,9 @@ class PlaybackDiagnosticsEvent {
       eventId: eventId,
       occurredAt: occurredAt,
       eventType: eventType,
-      mediaType: _mediaType(context.mediaType),
-      surface: _surface(context.surface),
-      providerKey: _provider(context.provider, context.mediaType),
+      mediaType: mediaType(context.mediaType),
+      surface: surface(context.surface),
+      providerKey: provider(context.provider, context.mediaType),
       failureCategory: failureCategory,
       reasonCode: reasonCode,
       outcome: outcome,
@@ -216,11 +216,11 @@ class PlaybackDiagnosticsEvent {
       bufferCount: measurement.bufferCount,
       errorCount: measurement.errorCount,
       sourceSwitchCount: context.sourceSwitches,
-      networkClass: _networkClass(context.connectionType),
+      networkClass: networkClass(context.connectionType),
     );
   }
 
-  static PlaybackDiagnosticsMediaType _mediaType(String raw) {
+  static PlaybackDiagnosticsMediaType mediaType(String raw) {
     final value = raw.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
     return switch (value) {
       'movie' || 'movies' => PlaybackDiagnosticsMediaType.movie,
@@ -231,7 +231,7 @@ class PlaybackDiagnosticsEvent {
     };
   }
 
-  static PlaybackDiagnosticsSurface _surface(String raw) {
+  static PlaybackDiagnosticsSurface surface(String raw) {
     final value = raw.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
     return switch (value) {
       'tv' || 'android_tv' || 'television' => PlaybackDiagnosticsSurface.tv,
@@ -240,7 +240,7 @@ class PlaybackDiagnosticsEvent {
     };
   }
 
-  static PlaybackDiagnosticsProvider _provider(String raw, String mediaType) {
+  static PlaybackDiagnosticsProvider provider(String raw, String mediaType) {
     if (_mediaType(mediaType) == PlaybackDiagnosticsMediaType.liveTv) {
       return PlaybackDiagnosticsProvider.liveTv;
     }
@@ -260,7 +260,7 @@ class PlaybackDiagnosticsEvent {
     return PlaybackDiagnosticsProvider.other;
   }
 
-  static PlaybackDiagnosticsNetworkClass _networkClass(String raw) {
+  static PlaybackDiagnosticsNetworkClass networkClass(String raw) {
     final value = raw.trim().toLowerCase();
     if (value.isEmpty || value == 'unknown') {
       return PlaybackDiagnosticsNetworkClass.unknown;
@@ -349,6 +349,34 @@ PlaybackDiagnosticsEvent? buildPlaybackDiagnosticsEvent({
     context: context,
     measurement: measurement,
     failureCategory: failureCategory,
+  );
+}
+
+/// Builds a subtitle-specific report without copying the selected
+/// subtitle, media identity, provider URL, or response/error text.
+PlaybackDiagnosticsEvent buildSubtitleFailureDiagnosticEvent({
+  required StreamFeedbackContext context,
+  required int failedCount,
+}) {
+  final count = failedCount.clamp(1, PlaybackDiagnosticsEvent.maxCount);
+  return PlaybackDiagnosticsEvent(
+    eventType: PlaybackDiagnosticsEventType.subtitleFailure,
+    mediaType: PlaybackDiagnosticsEvent.mediaType(context.mediaType),
+    surface: PlaybackDiagnosticsEvent.surface(context.surface),
+    providerKey: PlaybackDiagnosticsEvent.provider(
+      context.provider,
+      context.mediaType,
+    ),
+    failureCategory: PlaybackDiagnosticsFailureCategory.subtitles,
+    reasonCode: PlaybackDiagnosticsReasonCode.subtitleUnavailable,
+    outcome: PlaybackDiagnosticsOutcome.failed,
+    startupMs: null,
+    watchedMs: 0,
+    bufferingMs: 0,
+    bufferCount: 0,
+    errorCount: count,
+    sourceSwitchCount: context.sourceSwitches.clamp(0, PlaybackDiagnosticsEvent.maxCount),
+    networkClass: PlaybackDiagnosticsEvent.networkClass(context.connectionType),
   );
 }
 
