@@ -303,7 +303,7 @@ class PlaybackDiagnosticsEvent {
   }
 
   static PlaybackDiagnosticsProvider parseProvider(String raw, String mediaType) {
-    if (_mediaType(mediaType) == PlaybackDiagnosticsMediaType.liveTv) {
+    if (parseMediaType(mediaType) == PlaybackDiagnosticsMediaType.liveTv) {
       return PlaybackDiagnosticsProvider.liveTv;
     }
     final value = raw.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
