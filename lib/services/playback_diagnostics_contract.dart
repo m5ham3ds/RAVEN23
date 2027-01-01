@@ -358,7 +358,7 @@ PlaybackDiagnosticsEvent buildSubtitleFailureDiagnosticEvent({
   required StreamFeedbackContext context,
   required int failedCount,
 }) {
-  final count = failedCount.clamp(1, PlaybackDiagnosticsEvent.maxCount);
+  final count = failedCount.clamp(1, PlaybackDiagnosticsEvent.maxCount).toInt();
   return PlaybackDiagnosticsEvent(
     eventType: PlaybackDiagnosticsEventType.subtitleFailure,
     mediaType: PlaybackDiagnosticsEvent.mediaType(context.mediaType),
@@ -375,7 +375,7 @@ PlaybackDiagnosticsEvent buildSubtitleFailureDiagnosticEvent({
     bufferingMs: 0,
     bufferCount: 0,
     errorCount: count,
-    sourceSwitchCount: context.sourceSwitches.clamp(0, PlaybackDiagnosticsEvent.maxCount),
+    sourceSwitchCount: context.sourceSwitches.clamp(0, PlaybackDiagnosticsEvent.maxCount).toInt(),
     networkClass: PlaybackDiagnosticsEvent.networkClass(context.connectionType),
   );
 }
