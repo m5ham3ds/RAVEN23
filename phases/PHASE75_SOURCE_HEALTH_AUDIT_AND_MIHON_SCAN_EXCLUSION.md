@@ -86,3 +86,8 @@ The regression test extends an existing Flutter test file already present in the
 ## 8. Historical document reconciliation
 
 `PHASE63.15`, `PHASE63.17` and `PHASE63.29` remain dated historical records and are not rewritten retroactively. This Phase75 report and the current master implementation index supersede their Mihon health-scan descriptions for current Check server status behavior.
+
+
+## Follow-up resolution — PHASE76 (2027-01-01)
+
+The catalogue-scan side effect recorded above was removed in PHASE76. The controller no longer calls source install/uninstall APIs, reads installed-source keys to purge them, or accesses priority managers to remove keys. Source-level Hentai/Hanime filtering now changes only the scan candidate list and its counters. Existing installation preferences (including explicit disabled-default overrides) and every Movies/Series/Anime PRIMARY/BACKUP lane remain untouched. A regression test snapshots these preferences before and after a full catalogue audit, verifies no mutation API is invoked, and confirms that safe providers which are not installed are still included in the test population.

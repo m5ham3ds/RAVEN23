@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../video_providers/unified/source_catalog_safety_policy.dart';
 import '../../video_providers/unified/source_manifest.dart';
-import '../../video_providers/unified/source_priority_manager.dart';
 import '../../video_providers/unified/unified_source_service.dart';
 import 'source_health_probe_service.dart';
 
@@ -15,7 +14,16 @@ import 'source_health_probe_service.dart';
 /// Screens only subscribe to this controller; leaving a route never cancels
 /// the probes, clears their progress, or starts another scan.
 class SourceHealthSessionController extends ChangeNotifier {
-  SourceHealthSessionController._();
+  SourceHealthSessionController._()
+    : _sourceService = UnifiedSourceService(),
+      _probeService = SourceHealthProbeService();
+
+  @visibleForTesting
+  SourceHealthSessionController.forTesting({
+    required UnifiedSourceService sourceService,
+    required SourceHealthProbeService probeService,
+  }) : _sourceService = sourceService,
+       _probeService = probeService;
 
   static final SourceHealthSessionController instance =
       SourceHealthSessionController._();
@@ -25,9 +33,8 @@ class SourceHealthSessionController extends ChangeNotifier {
     'raven23/source_health_service',
   );
 
-  final UnifiedSourceService _sourceService = UnifiedSourceService();
-  final SourceHealthProbeService _probeService = SourceHealthProbeService();
-  final SourcePriorityManager _priorityManager = SourcePriorityManager();
+  final UnifiedSourceService _sourceService;
+  final SourceHealthProbeService _probeService;
 
   List<SourceHealthCheckResult> videoResults =
       const <SourceHealthCheckResult>[];
@@ -49,7 +56,7 @@ class SourceHealthSessionController extends ChangeNotifier {
   int mihonProgress = 0;
   int mihonProgressTotal = 0;
   int excludedHentaiSourceCount = 0;
-  int activatedCatalogSourceCount = 0;
+  int safeCatalogSourceCount = 0;
   DateTime? startedAt;
   DateTime? completedAt;
 
@@ -119,8 +126,10 @@ class SourceHealthSessionController extends ChangeNotifier {
           repositoryWarning = data['repositoryWarning'] as String?;
           excludedHentaiSourceCount =
               (data['excludedHentaiSourceCount'] as num?)?.toInt() ?? 0;
-          activatedCatalogSourceCount =
-              (data['activatedCatalogSourceCount'] as num?)?.toInt() ?? 0;
+          safeCatalogSourceCount =
+              (data['safeCatalogSourceCount'] as num?)?.toInt() ??
+              (data['activatedCatalogSourceCount'] as num?)?.toInt() ??
+              0;
           _resumeRequired = isRunning;
         }
       } catch (error) {
@@ -165,7 +174,7 @@ class SourceHealthSessionController extends ChangeNotifier {
       mihonError = null;
       repositoryWarning = null;
       excludedHentaiSourceCount = 0;
-      activatedCatalogSourceCount = 0;
+      safeCatalogSourceCount = 0;
       videoProgress = 0;
       videoProgressTotal = 0;
       mihonProgress = 0;
@@ -250,64 +259,22 @@ class SourceHealthSessionController extends ChangeNotifier {
           ? snapshot.catalog
           : snapshot.sources;
       final safeCatalog = <SourceManifest>[];
-      final excludedCatalog = <SourceManifest>[];
       excludedHentaiSourceCount = 0;
-      activatedCatalogSourceCount = 0;
 
-      // Remove stale Hentai identities from every priority lane even if a
-      // repository has since removed the corresponding manifest entry.
-      for (final category in SourcePriorityCategory.values) {
-        final primary = await _priorityManager.getPriorityKeys(category);
-        final backup = await _priorityManager.getBackupKeys(category);
-        for (final key in <String>{...primary, ...backup}) {
-          if (SourceCatalogSafetyPolicy.isExcludedStableKey(key)) {
-            await _priorityManager.removeKey(
-              category,
-              SourcePriorityLane.primary,
-              key,
-            );
-            await _priorityManager.removeKey(
-              category,
-              SourcePriorityLane.backup,
-              key,
-            );
-          }
-        }
-      }
-      // Also purge stale blocked installation keys from older catalogues,
-      // where the original manifest may no longer be present to inspect.
-      final staleBlockedKeys = (await _sourceService.installedSourceKeys())
-          .where(SourceCatalogSafetyPolicy.isExcludedStableKey)
-          .toList(growable: false);
-      await _sourceService.uninstallSourceKeys(staleBlockedKeys);
-
+      // Safety filtering changes only this audit's candidate set. It must not
+      // install/uninstall providers or rewrite app-global PRIMARY/BACKUP lanes.
       for (final source in catalog) {
         if (SourceCatalogSafetyPolicy.isExcludedHentai(source)) {
-          excludedCatalog.add(source);
           excludedHentaiSourceCount++;
-          for (final category in SourcePriorityCategory.values) {
-            await _priorityManager.removeKey(
-              category,
-              SourcePriorityLane.primary,
-              source.stableKey,
-            );
-            await _priorityManager.removeKey(
-              category,
-              SourcePriorityLane.backup,
-              source.stableKey,
-            );
-          }
           continue;
         }
         safeCatalog.add(source);
       }
 
-      // Explicit installation overrides upstream enabled:false for every safe
-      // catalogue entry. Batch writes make this reliable for large indexes.
-      await _sourceService.uninstallSources(excludedCatalog);
-      await _sourceService.installSources(safeCatalog);
-      activatedCatalogSourceCount = safeCatalog.length;
-
+      // QuickJS loads a provider from its SourceManifest at probe time. The
+      // catalogue audit therefore does not need to alter install preferences
+      // or upstream enabled/default flags to test non-installed providers.
+      safeCatalogSourceCount = safeCatalog.length;
       pendingSources = List<SourceManifest>.unmodifiable(safeCatalog);
       repositoryWarning = snapshot.errors.isEmpty
           ? null
@@ -462,7 +429,7 @@ class SourceHealthSessionController extends ChangeNotifier {
 
   Future<void> _persist() {
     final snapshot = jsonEncode(<String, Object?>{
-      'version': 2,
+      'version': 3,
       'isRunning': isRunning,
       'hasRun': hasRun,
       'videoPhaseComplete': videoPhaseComplete,
@@ -477,7 +444,7 @@ class SourceHealthSessionController extends ChangeNotifier {
       'mihonError': null,
       'repositoryWarning': repositoryWarning,
       'excludedHentaiSourceCount': excludedHentaiSourceCount,
-      'activatedCatalogSourceCount': activatedCatalogSourceCount,
+      'safeCatalogSourceCount': safeCatalogSourceCount,
       'videoResults': videoResults
           .map((result) => result.toJson())
           .toList(growable: false),

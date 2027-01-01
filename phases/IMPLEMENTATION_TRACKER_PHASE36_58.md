@@ -689,3 +689,17 @@ RAVEN23 — PHASE63.17: persistent source-health session and page-load optimizat
 - **Open follow-up:** the current video catalogue scan still enables all non-excluded catalogue entries and removes excluded/stale blocked entries and their priority keys. This is documented as a side effect, not represented as fixed or read-only by this phase.
 - PHASE63.15 / .17 / .29 remain historical and are superseded for current Check server status behavior by Phase75.
 - Phase75 CI and device acceptance must be recorded against the new source commit; previous CI results validate only the prior baseline.
+
+
+---
+
+## PHASE76 — Read-only SOURCE CATALOG audit (2027-01-01)
+
+- Removed all provider installation/uninstallation and stale-install-key cleanup from the administrator health-scan path. Safe catalogue providers are probed directly from their `SourceManifest`, including sources not installed on this device.
+- Removed priority-manager access from the health session. Movies, Series and Anime PRIMARY/BACKUP lanes are not read or mutated by the scan; excluded Hentai/Hanime identities remain in persisted preferences but are filtered from this scan's candidate set only.
+- Preserved repository catalogue refresh and provider-script/cache loading; these refresh catalogue/runtime evidence, not installation or priority preferences.
+- Renamed the UI's misleading “activated” count to the number of safe sources included in the audit. Existing persisted sessions still read the old counter as a fallback.
+- Added an injectable controller constructor and a focused regression test that seeds install/disabled settings and all PRIMARY/BACKUP lanes, runs an audit with safe uninstalled sources plus an excluded Hentai source, then asserts that scan mutation APIs are untouched and every saved preference remains identical.
+- Strengthened `RAVEN23_SOURCE_PRIORITY_AND_SCAN_ORDER_GUARDRAILS.md` with a mandatory read-only health-scan rule.
+- Phase76 source CI: pending for the new commit; the previous Phase75 run is the accepted baseline only. Later result-semantics/retry/engine-contract work remains out of scope.
+- Detailed report: `PHASE76_READ_ONLY_SOURCE_CATALOG_HEALTH_AUDIT.md`.

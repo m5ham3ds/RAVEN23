@@ -15,6 +15,7 @@ Change authority: Only a direct, explicit user request may authorize changing th
 7. SourcePriorityManager stores these values under app-global preference keys, never under an account owner key. AccountStateLocalStore uses an explicit preference allowlist and discards unknown remote fields before account merge/apply.
 8. Removing a repository does not delete or reorder its global priority identities. If the repository is restored, the source retains its previous category position.
 9. Only a direct owner request may change the canonical application policy. Such a change is an app-wide policy update, never an individual account sync.
+10. A diagnostic Check Server Status scan is read-only with respect to provider configuration: it must not call install/uninstall operations, alter installed-source keys, change disabled-default overrides, or write/remove/reorder PRIMARY/BACKUP entries. Source-level safety exclusions filter only the scan candidate list. The repository catalogue/cache may refresh so the audit can inspect the current manifest snapshot.
 
 ## Scan-order rules
 

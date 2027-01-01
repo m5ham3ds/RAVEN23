@@ -1,12 +1,24 @@
 # Current verified main status — 1 January 2027
 
-**RAVEN23 baseline at Phase75 start:** `3373ad378ceba99a888aace09e2912200f4ce2b4`. The new Phase75 source commit and its CI result are recorded after the change is pushed; do not treat the baseline runs below as Phase75 acceptance.
+**RAVEN23 baseline before Phase76:** `d0c895394c4ac896ebffa37dac996750fd8df7e9`. Phase75 is CI-accepted; Phase76 source changes require their own CI run.
 
 - Android CI [#53075484072](https://github.com/m5ham3ds/RAVEN23/actions/runs/53075484072): PASS on the preceding baseline.
 - Laravel HTTP Integration [#53075483190](https://github.com/m5ham3ds/RAVEN23/actions/runs/53075483190): PASS on the preceding baseline.
 - Phase75 scope: Mihon is excluded from Check server status health scanning; admin deep scan covers video SOURCE CATALOG only. Standard-user Provider Health remains an installed-provider endpoint check. Manga browsing and extension features elsewhere are unchanged.
-- Phase75 also records scan-evidence/fairness limits and the still-open catalogue installation/priority mutation side effect. The scan is not described as read-only or as playback proof.
-- Phase75 validation: pending a fresh CI run on the new source commit and physical-device acceptance.
+- Phase75 report recorded the earlier catalogue-install/priority mutation; Phase76 removes that behavior. Empty-result/partial-category evidence, retries and engine-specific validation remain later work.
+- Phase75 CI: PASS on [Android run #53086642850](https://github.com/m5ham3ds/RAVEN23/actions/runs/53086642850) and [Laravel integration #53086642936](https://github.com/m5ham3ds/RAVEN23/actions/runs/53086642936). These runs validate Phase75 only.
+- Phase76 validation: pending a fresh CI run for its own source commit.
+
+---
+
+## PHASE76 — Read-only SOURCE CATALOG health audit (1 January 2027)
+
+- The administrator deep audit filters excluded Hentai/Hanime providers only from its candidate list and checks the remaining full repository catalogue directly.
+- No source is installed/uninstalled, no stale install key is purged and no PRIMARY/BACKUP lane is read or changed by the scan.
+- Provider-install state and disabled-default overrides remain unchanged. Non-installed safe catalogue providers are still checked through their SourceManifest.
+- The UI reports “safe catalogue sources included in the audit”, not “activated sources”, and its confirmation explains the read-only behavior.
+- Regression coverage verifies no install/uninstall/priority mutation APIs are called and verifies persisted install/disabled/PRIMARY/BACKUP values remain unchanged.
+- Phase76 validation: pending for this commit. Details: [PHASE76_READ_ONLY_SOURCE_CATALOG_HEALTH_AUDIT.md](PHASE76_READ_ONLY_SOURCE_CATALOG_HEALTH_AUDIT.md).
 
 ---
 

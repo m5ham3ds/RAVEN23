@@ -1,3 +1,14 @@
+RAVEN23 — PHASE76: read-only full SOURCE CATALOG health audit (2027-01-01)
+
+- `lib/screens/common/source_health_session_controller.dart` — remove priority-manager dependency and all source install/uninstall/stale-key cleanup operations from health scans. Keep source-level Hentai/Hanime candidate filtering; probe safe catalogue entries directly even when not installed. Add test-only service injection and persist `safeCatalogSourceCount` with legacy counter fallback.
+- `lib/screens/common/server_status_screen.dart` — update the admin confirmation dialog and count text to describe read-only catalogue auditing rather than source activation.
+- `test/provider_health_session_controller_test.dart` — add regression that seeds installation/disabled settings and all PRIMARY/BACKUP lanes, runs a full audit, then verifies safe uninstalled sources are tested, excluded sources are skipped and every saved preference is unchanged.
+- `phases/PHASE76_READ_ONLY_SOURCE_CATALOG_HEALTH_AUDIT.md` and current indexes/guardrails — document the implementation and make read-only scan behavior mandatory.
+
+The prior Phase75 CI baseline passed, including the ARM64 APK gate. Phase76 requires its own CI and device validation; no Phase76 build success is claimed before that run concludes.
+
+---
+
 RAVEN23 — PHASE75: video-only SOURCE CATALOG health scan and Mihon scan exclusion (2027-01-01)
 
 - `lib/screens/common/source_health_session_controller.dart` — remove Mihon runtime enumeration/probing from the deep health session; migrate old Mihon rows/errors/progress and persist empty compatibility fields.

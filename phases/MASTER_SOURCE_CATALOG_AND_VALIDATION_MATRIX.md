@@ -241,3 +241,13 @@ OpenStream's two Beta Movie/Series adapters and five Beta Anime adapters remain 
 - Bounded HTTP redirect/host validation and response-size controls remain mandatory security invariants.
 - **Open defect:** the current full-catalogue health session still enables safe catalogue entries and uninstalls excluded/stale blocked entries while removing Hentai/Hanime keys from priority lanes. Make this read-only in a separately tested follow-up; Mihon exclusion does not fix these side effects.
 - Preserve Movies/Series/Anime PRIMARY and BACKUP order based on existing policy; BACKUP still requires actual playback evidence. See the Phase75 report for full detail.
+
+
+## PHASE76 — Read-only source catalogue audit (2027-01-01)
+
+- The diagnostic full video scan refreshes the current repository catalogue, then filters source-level Hentai/Hanime entries only from candidates passed to the probe service.
+- It no longer changes installed-source keys, disabled-default overrides, or any Movies/Series/Anime PRIMARY/BACKUP priority value. Excluded identities remain saved; this audit does not perform preference cleanup.
+- Safe catalogue providers are tested even when not installed. QuickJS uses the manifest's script endpoint directly, so health probing does not require installation.
+- The regression verifies safe uninstalled candidates are tested, excluded candidates are skipped, no install/uninstall/priority mutation method is called, and persisted provider preference values remain unchanged.
+- Repository catalogue snapshot/provider-script cache may refresh; that is distinct from changing provider installation or priority preferences.
+- Later work remains for evidence-based empty-result/partial-category statuses, per-engine validation depth, bounded retries and shared concurrency controls.

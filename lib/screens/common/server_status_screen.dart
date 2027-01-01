@@ -118,8 +118,8 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
               ),
               content: Text(
                 _isArabic
-                    ? 'سيتم تحديث SOURCE CATALOG بالكامل، وتفعيل كل المصادر غير المصنفة كهنتاي، ثم فحصها واستبدال النتائج الحالية. فحص Mihon مستثنى حاليًا. لن يبدأ فحص جديد تلقائيًا عند مغادرة الصفحة أو العودة إليها.'
-                    : 'The complete SOURCE CATALOG will be refreshed, every non-Hentai source will be enabled and tested, and the current results will be replaced. Mihon checks are excluded for now. Leaving and reopening this page will not start another check automatically.',
+                    ? 'سيتم تحديث SOURCE CATALOG وفحص كل مصدر لا تستبعده سياسة السلامة، دون تثبيت المصادر أو إلغاء تثبيتها ودون تغيير قوائم PRIMARY/BACKUP. فحص Mihon مستثنى حاليًا، ولن يبدأ فحص جديد تلقائيًا عند مغادرة الصفحة أو العودة إليها.'
+                    : 'The SOURCE CATALOG will be refreshed and every source allowed by the safety policy will be checked. This audit will not install or uninstall providers or change PRIMARY/BACKUP priorities. Mihon remains excluded, and leaving/reopening this page will not start a new scan automatically.',
               ),
               actions: <Widget>[
                 AppPressFeedback(
@@ -689,8 +689,8 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
                             const SizedBox(height: AppSpace.sm),
                             Text(
                               _isArabic
-                                  ? 'تم تفعيل ${_session.activatedCatalogSourceCount} مصدر آمن للفحص · تم استبعاد ${_session.excludedHentaiSourceCount} مصدر هنتاي'
-                                  : '${_session.activatedCatalogSourceCount} safe catalog sources enabled for testing · ${_session.excludedHentaiSourceCount} Hentai sources excluded',
+                                  ? 'أُدرج ${_session.safeCatalogSourceCount} مصدرًا آمنًا في الفحص · تم استبعاد ${_session.excludedHentaiSourceCount} مصدر هنتاي'
+                                  : '${_session.safeCatalogSourceCount} safe catalogue sources included in the audit · ${_session.excludedHentaiSourceCount} Hentai sources excluded',
                               style: AppType.metadata.copyWith(
                                 color: palette.mutedText,
                               ),
