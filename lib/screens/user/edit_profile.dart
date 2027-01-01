@@ -348,6 +348,19 @@ class _ProfileEditState extends State<LaravelProfileEdit> {
             MaterialPageRoute(builder: (_) => const EmailChangeScreen()),
           ),
         ),
+        if (AuthRuntime.session.user != null)
+          ListRow(
+            flush: true,
+            icon: PhosphorIcons.chatCircle(),
+            label: 'تذاكر الدعم / Support tickets',
+            subtitle: 'إرسال طلب ومتابعة الردود / Contact the support team',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const SupportTicketsScreen(),
+              ),
+            ),
+          ),
         ListRow(
           flush: true,
           icon: PhosphorIcons.trash(),
