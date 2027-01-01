@@ -6115,53 +6115,15 @@ class _PlayerOneState extends State<PlayerOne> with WidgetsBindingObserver {
     StreamFeedbackContext reportContext, {
     required String endReason,
   }) {
-    if (_playbackDiagnosticsSubmitted || !measurement.eligible) return;
+    if (_playbackDiagnosticsSubmitted) return;
+    final event = buildPlaybackDiagnosticsEvent(
+      measurement: measurement,
+      context: reportContext,
+      endReason: endReason,
+    );
+    if (event == null) return;
     _playbackDiagnosticsSubmitted = true;
-
-    final failed = measurement.errorCount > 0 ||
-        measurement.outcome == 'failed_to_start';
-    final completed = measurement.outcome == 'completed';
-    final outcome = failed
-        ? PlaybackDiagnosticsOutcome.failed
-        : completed
-            ? PlaybackDiagnosticsOutcome.completed
-            : endReason == 'content_switch'
-                ? PlaybackDiagnosticsOutcome.partial
-                : PlaybackDiagnosticsOutcome.exited;
-    final reasonCode = completed
-        ? PlaybackDiagnosticsReasonCode.completed
-        : endReason == 'user_exit'
-            ? PlaybackDiagnosticsReasonCode.userExit
-            : endReason == 'content_switch'
-                ? PlaybackDiagnosticsReasonCode.contentSwitch
-                : endReason == 'route_disposed'
-                    ? PlaybackDiagnosticsReasonCode.routeDisposed
-                    : failed
-                        ? PlaybackDiagnosticsReasonCode.other
-                        : PlaybackDiagnosticsReasonCode.unknown;
-    final failureCategory = failed
-        ? PlaybackDiagnosticsFailureCategory.other
-        : measurement.bufferingMs > 0
-            ? PlaybackDiagnosticsFailureCategory.buffering
-            : (measurement.startupMs ?? 0) >= 10000
-                ? PlaybackDiagnosticsFailureCategory.startup
-                : null;
-
-    try {
-      final event = PlaybackDiagnosticsEvent.fromPlayback(
-        eventType: failed
-            ? PlaybackDiagnosticsEventType.playbackFailure
-            : PlaybackDiagnosticsEventType.playbackEnd,
-        outcome: outcome,
-        reasonCode: reasonCode,
-        context: reportContext,
-        measurement: measurement,
-        failureCategory: failureCategory,
-      );
-      unawaited(PlaybackDiagnosticsRuntime.instance?.submit(event));
-    } catch (error) {
-      debugPrint('[PlaybackDiagnostics] local event rejected: ' + error.runtimeType.toString());
-    }
+    unawaited(PlaybackDiagnosticsRuntime.instance?.submit(event));
   }
 
   void _sendAutomaticStreamReport() {

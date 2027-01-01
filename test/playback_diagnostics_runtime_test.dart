@@ -124,6 +124,70 @@ void main() {
     session.dispose();
   });
 
+  test('builds a redacted Live TV failure event without channel identifiers', () {
+    const liveContext = StreamFeedbackContext(
+      mediaType: 'live_tv',
+      surface: 'tv',
+      provider: 'DLHD',
+      initialProvider: 'DLHD',
+      sourceSwitches: 2,
+      connectionType: 'wifi',
+      networkChanges: 1,
+      channelId: 'private-channel-42',
+      initialChannelId: 'private-channel-7',
+    );
+    const failedToStart = StreamFeedbackMeasurement(
+      sessionMs: 12000,
+      watchedMs: 0,
+      bufferingMs: 0,
+      bufferCount: 0,
+      errorCount: 1,
+      startupMs: null,
+      outcome: 'failed_to_start',
+      transferBaseline: null,
+      transferSampleMs: 0,
+    );
+
+    final event = buildPlaybackDiagnosticsEvent(
+      measurement: failedToStart,
+      context: liveContext,
+      endReason: 'route_disposed',
+    );
+
+    expect(event, isNotNull);
+    final payload = event!.toJson();
+    expect(payload['event_type'], 'playback_failure');
+    expect(payload['media_type'], 'live_tv');
+    expect(payload['provider_key'], 'live_tv');
+    expect(payload['outcome'], 'failed');
+    expect(payload['reason_code'], 'route_disposed');
+    expect(payload['failure_category'], 'other');
+    expect(payload.containsKey('channel_id'), isFalse);
+    expect(payload.containsKey('initial_channel_id'), isFalse);
+  });
+
+  test('does not build a report for an ineligible session without errors', () {
+    const shortSession = StreamFeedbackMeasurement(
+      sessionMs: 12000,
+      watchedMs: 12000,
+      bufferingMs: 0,
+      bufferCount: 0,
+      errorCount: 0,
+      startupMs: 1500,
+      outcome: 'exited',
+      transferBaseline: null,
+      transferSampleMs: 0,
+    );
+    expect(
+      buildPlaybackDiagnosticsEvent(
+        measurement: shortSession,
+        context: _context,
+        endReason: 'user_exit',
+      ),
+      isNull,
+    );
+  });
+
   test('does not create server consent or send events when preference is absent', () async {
     session.setAuthenticated('user:7');
     await runtime.flushConsentChanges();

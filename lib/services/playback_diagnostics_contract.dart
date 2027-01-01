@@ -299,6 +299,57 @@ class PlaybackDiagnosticsEvent {
   };
 }
 
+/// Converts the existing player measurements into the first-party v1
+/// allow-list. It deliberately reads only coarse context fields; identifiers
+/// in StreamFeedbackContext are never copied into the event.
+PlaybackDiagnosticsEvent? buildPlaybackDiagnosticsEvent({
+  required StreamFeedbackMeasurement measurement,
+  required StreamFeedbackContext context,
+  required String endReason,
+}) {
+  if (!measurement.eligible) return null;
+
+  final failed = measurement.errorCount > 0 ||
+      measurement.outcome == 'failed_to_start';
+  final completed = measurement.outcome == 'completed';
+  final outcome = failed
+      ? PlaybackDiagnosticsOutcome.failed
+      : completed
+          ? PlaybackDiagnosticsOutcome.completed
+          : endReason == 'content_switch'
+              ? PlaybackDiagnosticsOutcome.partial
+              : PlaybackDiagnosticsOutcome.exited;
+  final reasonCode = completed
+      ? PlaybackDiagnosticsReasonCode.completed
+      : endReason == 'user_exit'
+          ? PlaybackDiagnosticsReasonCode.userExit
+          : endReason == 'content_switch'
+              ? PlaybackDiagnosticsReasonCode.contentSwitch
+              : endReason == 'route_disposed'
+                  ? PlaybackDiagnosticsReasonCode.routeDisposed
+                  : failed
+                      ? PlaybackDiagnosticsReasonCode.other
+                      : PlaybackDiagnosticsReasonCode.unknown;
+  final failureCategory = failed
+      ? PlaybackDiagnosticsFailureCategory.other
+      : measurement.bufferingMs > 0
+          ? PlaybackDiagnosticsFailureCategory.buffering
+          : (measurement.startupMs ?? 0) >= 10000
+              ? PlaybackDiagnosticsFailureCategory.startup
+              : null;
+
+  return PlaybackDiagnosticsEvent.fromPlayback(
+    eventType: failed
+        ? PlaybackDiagnosticsEventType.playbackFailure
+        : PlaybackDiagnosticsEventType.playbackEnd,
+    outcome: outcome,
+    reasonCode: reasonCode,
+    context: context,
+    measurement: measurement,
+    failureCategory: failureCategory,
+  );
+}
+
 /// Small v1 envelope. No event-level identity or arbitrary metadata is added.
 class PlaybackDiagnosticsBatch {
   PlaybackDiagnosticsBatch(Iterable<PlaybackDiagnosticsEvent> events)

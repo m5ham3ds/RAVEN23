@@ -36,6 +36,8 @@ import 'player/stream_feedback_prompt.dart';
 import '../../services/stream_feedback_session.dart';
 import '../../services/stream_feedback_service.dart';
 import '../../services/automatic_stream_report.dart';
+import '../../services/playback_diagnostics_contract.dart';
+import '../../services/playback_diagnostics_runtime.dart';
 import '../../services/streaming_dnd_service.dart';
 import 'player/player_watch_page.dart';
 import 'player/player_strings.dart';
@@ -126,6 +128,7 @@ class _LivePlayerState extends State<LivePlayer> {
   final _automaticStreamReport = AutomaticStreamReport();
   final _feedbackConnection = StreamFeedbackConnection();
   bool _exitingPlayer = false;
+  bool _playbackDiagnosticsSubmitted = false;
   bool _adBlockStopped = false;
 
   /// Set by an explicit pause (the remote, or the app going to the
@@ -1713,12 +1716,35 @@ class _LivePlayerState extends State<LivePlayer> {
     );
   }
 
+  void _submitPlaybackDiagnostics(
+    StreamFeedbackMeasurement measurement,
+    StreamFeedbackContext reportContext, {
+    required String endReason,
+  }) {
+    if (_playbackDiagnosticsSubmitted) return;
+    final event = buildPlaybackDiagnosticsEvent(
+      measurement: measurement,
+      context: reportContext,
+      endReason: endReason,
+    );
+    if (event == null) return;
+    _playbackDiagnosticsSubmitted = true;
+    unawaited(PlaybackDiagnosticsRuntime.instance?.submit(event));
+  }
+
   void _sendAutomaticStreamReport() {
+    final measurement = _feedbackSession.freeze();
+    final reportContext = _streamFeedbackContext;
+    _submitPlaybackDiagnostics(
+      measurement,
+      reportContext,
+      endReason: 'route_disposed',
+    );
     if (!_automaticStreamReport.shouldReport) return;
     unawaited(
       _automaticStreamReport.send(
-        measurement: _feedbackSession.freeze(),
-        context: _streamFeedbackContext,
+        measurement: measurement,
+        context: reportContext,
         endReason: 'route_disposed',
         fallbackNetworkBytes: _betterPlayerController.networkBytesTransferred,
         flushNetworkUsage: _flushNetworkUsage,
@@ -1732,6 +1758,11 @@ class _LivePlayerState extends State<LivePlayer> {
     _adoptStreamDiscovery(null);
     final measurement = _feedbackSession.freeze();
     final reportContext = _streamFeedbackContext;
+    _submitPlaybackDiagnostics(
+      measurement,
+      reportContext,
+      endReason: 'user_exit',
+    );
     final metadata = reportContext.parameters;
     final networkBytes = _flushNetworkUsage();
     unawaited(
