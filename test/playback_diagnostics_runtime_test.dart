@@ -107,7 +107,7 @@ void main() {
     preferences = SettingsPreferences();
     session = _TestSession();
     adapter = _CapturingAdapter();
-    dio = Dio(BaseOptions(baseUrl: 'https://api.example.test/api/v1'));
+    dio = Dio(BaseOptions(baseUrl: 'https://api.example.test/api/v1/'));
     dio.httpClientAdapter = adapter;
     runtime = PlaybackDiagnosticsRuntime.install(
       api: LaravelApi(dio),
