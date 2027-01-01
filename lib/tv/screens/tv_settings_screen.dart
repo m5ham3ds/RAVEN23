@@ -272,6 +272,22 @@ class TvSettingsScreen extends StatelessWidget {
             onActivate: () => _showSubtitleSettings(context, settings),
           ),
         ];
+        final privacyTiles = <Widget>[
+          _TvSettingTile(
+            key: const ValueKey<String>('share-playback-diagnostics'),
+            label: tr('share_playback_diagnostics'),
+            value: settings.sharePlaybackDiagnostics
+                ? tr('tv_on')
+                : tr('player_off'),
+            icon: PhosphorIcons.shieldCheck(),
+            showsNext: false,
+            onActivate: () {
+              settings.setSharePlaybackDiagnostics(
+                !settings.sharePlaybackDiagnostics,
+              );
+            },
+          ),
+        ];
         final aboutTiles = <Widget>[
           _TvSettingTile(
             key: const ValueKey<String>('app-updates'),
@@ -348,6 +364,12 @@ class TvSettingsScreen extends StatelessWidget {
                               'tv_preferred_language_and_text_appearance',
                             ),
                             children: subtitleTiles,
+                          ),
+                          const SizedBox(height: 22),
+                          _TvSettingsSection(
+                            title: tr('privacy_and_data'),
+                            subtitle: tr('share_playback_diagnostics_description'),
+                            children: privacyTiles,
                           ),
                           const SizedBox(height: 22),
                           _TvSettingsSection(

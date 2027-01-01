@@ -312,6 +312,22 @@ class _SettingsState extends State<Settings> {
             ),
             const SizedBox(height: 24),
             SettingsGroup(
+              title: tr('privacy_and_data'),
+              children: [
+                SwitchRow(
+                  key: const ValueKey<String>('share-playback-diagnostics'),
+                  icon: PhosphorIcons.shieldCheck(),
+                  label: tr('share_playback_diagnostics'),
+                  subtitle: tr('share_playback_diagnostics_description'),
+                  value: settingsValues.sharePlaybackDiagnostics,
+                  onChanged: (value) {
+                    settingsValues.setSharePlaybackDiagnostics(value);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            SettingsGroup(
               title: tr('content_preferences'),
               children: [
                 ChoiceRow<String>(

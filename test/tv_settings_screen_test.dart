@@ -109,6 +109,49 @@ void main() {
     sharedPrefsSingleton = await SharedPreferences.getInstance();
   });
 
+  testWidgets('TV remote can explicitly opt in and revoke playback diagnostics', (
+    tester,
+  ) async {
+    final settings = SettingsProvider();
+    addTearDown(settings.dispose);
+    await _pumpSettings(tester, settings);
+
+    final tile = find.byKey(const ValueKey<String>('share-playback-diagnostics'));
+    expect(tile, findsOneWidget);
+    expect(
+      find.descendant(of: tile, matching: find.text('Off')),
+      findsOneWidget,
+    );
+
+    await _focusLabel(tester, 'Share playback diagnostics with RAVEN23');
+    await _select(tester);
+    expect(settings.sharePlaybackDiagnostics, isTrue);
+    expect(
+      sharedPrefsSingleton.getBool(
+        SettingsPreferences.PLAYBACK_DIAGNOSTICS_CONSENT,
+      ),
+      isTrue,
+    );
+    expect(
+      find.descendant(of: tile, matching: find.text('On')),
+      findsOneWidget,
+    );
+
+    await _select(tester);
+    expect(settings.sharePlaybackDiagnostics, isFalse);
+    expect(
+      sharedPrefsSingleton.getBool(
+        SettingsPreferences.PLAYBACK_DIAGNOSTICS_CONSENT,
+      ),
+      isFalse,
+    );
+    expect(
+      find.descendant(of: tile, matching: find.text('Off')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('TV remote cannot manually enable the TMDB proxy', (
     tester,
   ) async {
@@ -158,6 +201,7 @@ void main() {
         'CONTENT & SOURCES',
         'PLAYBACK',
         'SUBTITLES',
+        'PRIVACY & DATA',
         'STORAGE',
         'ABOUT RAVEN23',
       ];

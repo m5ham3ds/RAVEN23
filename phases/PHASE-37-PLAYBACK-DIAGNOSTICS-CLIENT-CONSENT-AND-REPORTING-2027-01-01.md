@@ -1,6 +1,6 @@
 # Phase37 — Playback diagnostics client consent and reporting contract
 
-- **Status:** IN_PROGRESS — client source audit only.
+- **Status:** IN_PROGRESS — client consent and privacy-safe payload contract implemented; Backend ingestion and ADMIN aggregates remain pending.
 - **Date:** 1 January 2027.
 - **Repository:** `m5ham3ds/RAVEN23`.
 - **Last inspected source head:** `c40a907e590efcbde6e5978e7ec782372ae9d5bd`.
@@ -58,3 +58,20 @@ This phase must not silently copy Mixpanel telemetry into Backend or change Mixp
 ## Explicit non-goals
 
 No raw user event inspection, content-level watch history in ADMIN, device fingerprint upload, support-ticket text, automatic crash upload, stream URL capture or telemetry destination change is included in this initial audit.
+
+## Phase37 client slice — consent and typed allow-list
+
+- Added an installation-local \`share_playback_diagnostics_v1\` preference. Missing/legacy values resolve to OFF. It bypasses account-scoped preference helpers and \`SyncRuntime.accountStateChanged()\`, so account cloud restore cannot enable it.
+- Hydrates consent during app startup. Mobile and Android TV expose a clearly labeled privacy setting; TV can toggle it with remote focus/Select. Revocation updates the in-memory gate immediately and persists locally.
+- Added a typed v1 event contract with finite event/media/surface/provider/failure/reason/outcome/network enumerations; a v1 batch is limited to 10 unique UUID events and 16 KiB.
+- Only allow-listed fields serialize: schema/event UUID/time/type, coarse media/surface/provider/network classes, finite failure/outcome codes, and bounded integer startup/watch/buffering/count metrics.
+- Golden tests prove the existing player context's TMDB ID, season/episode/channel identifiers, arbitrary provider values and other forbidden fields are not serialized. Negative tests cover malformed UUIDs, negative/out-of-range metrics and batch limits.
+- A best-effort reporter gate rechecks consent immediately before a send, requires authentication, passes a Dio CancelToken and has a two-second timeout. It swallows writer failures and has no default writer, so it performs no network request until the first-party Backend endpoint is implemented.
+- Legacy Mixpanel sampling, payloads, identity, survey prompts and automatic reports are unchanged. No data is copied from \`StreamFeedbackContext.parameters\`.
+- Focused Flutter CI includes the consent/DTO contract test and mobile/TV settings regressions.
+
+### Remaining Phase37 dependencies
+
+- Backend must implement the matching authenticated ingest/validation/idempotency/rate-limit/retention contract before a writer is configured.
+- ADMIN must expose a separate aggregate-only permission/endpoint and suppressed-cohort data view after Backend acceptance.
+- End-to-end cross-repository contract tests remain a later gate. No raw event browser, user/device lookup or support ticket queue is introduced.

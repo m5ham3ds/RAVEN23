@@ -2482,5 +2482,8 @@
   "resend_email_verification": "Reenviar correo de verificación",
   "email_verification_required": "Tu dirección de correo aún no está verificada.",
   "email_verification_sent": "Se aceptó la solicitud de envío del correo de verificación.",
-  "email_verification_unavailable": "La verificación por correo no está disponible temporalmente. Inténtalo más tarde."
+  "email_verification_unavailable": "La verificación por correo no está disponible temporalmente. Inténtalo más tarde.",
+  "privacy_and_data": "Privacidad y datos",
+  "share_playback_diagnostics": "Compartir diagnósticos de reproducción con RAVEN23",
+  "share_playback_diagnostics_description": "Al activarlo, se podrán compartir con RAVEN23 métricas limitadas de reproducción y categorías de errores para mejorar la fiabilidad. Los informes no incluyen títulos, identificadores de contenido, URL de reproducción, secretos ni identificadores de cuenta o dispositivo. Está desactivado de forma predeterminada y es independiente de Mixpanel."
 }

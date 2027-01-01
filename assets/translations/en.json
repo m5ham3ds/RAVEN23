@@ -2551,5 +2551,8 @@
   "points_history_title": "Points History",
   "points_history_server_note": "Every verified reward, challenge prize and Plus redemption will be recorded here.",
   "points_history_empty_title": "No points activity yet",
-  "points_history_empty_body": "Daily rewards, challenge prizes and Plus redemptions will appear here in date order."
+  "points_history_empty_body": "Daily rewards, challenge prizes and Plus redemptions will appear here in date order.",
+  "privacy_and_data": "Privacy & data",
+  "share_playback_diagnostics": "Share playback diagnostics with RAVEN23",
+  "share_playback_diagnostics_description": "When enabled, limited playback performance metrics and failure categories may be shared with RAVEN23 to improve reliability. Reports exclude titles, content IDs, stream URLs, secrets, and account or device identifiers. This is off by default and separate from Mixpanel analytics."
 }

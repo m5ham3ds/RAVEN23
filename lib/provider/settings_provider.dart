@@ -100,6 +100,31 @@ class SettingsProvider with ChangeNotifier {
   AnalyticsService? _analytics;
   bool _isHydrating = true;
 
+  bool _sharePlaybackDiagnostics = false;
+  bool get sharePlaybackDiagnostics => _sharePlaybackDiagnostics;
+
+  Future<void> getSharePlaybackDiagnostics() async {
+    _sharePlaybackDiagnostics =
+        await _settingsPreferences.getSharePlaybackDiagnostics();
+    notifyListeners();
+  }
+
+  /// Consent is local-only, explicit and independent from Mixpanel tracking.
+  Future<void> setSharePlaybackDiagnostics(bool value) async {
+    if (_sharePlaybackDiagnostics == value) return;
+    _sharePlaybackDiagnostics = value;
+    notifyListeners();
+    try {
+      await _settingsPreferences.setSharePlaybackDiagnostics(value);
+    } catch (_) {
+      // Fail closed if persisting an opt-in fails.
+      if (value) {
+        _sharePlaybackDiagnostics = false;
+        notifyListeners();
+      }
+    }
+  }
+
   AnalyticsService get analytics => _analytics ?? AnalyticsService.instance;
 
   /// Backward-compatible accessor used during migration.

@@ -548,6 +548,18 @@ class SettingsPreferences {
     return sharedPrefsSingleton.getBool(AUTO_PIP_ON_LEAVE) ?? true;
   }
 
+  /// First-party playback diagnostics consent is installation-local and never
+  /// participates in account-state cloud synchronization.
+  static const PLAYBACK_DIAGNOSTICS_CONSENT =
+      'share_playback_diagnostics_v1';
+
+  Future<void> setSharePlaybackDiagnostics(bool value) async {
+    await sharedPrefsSingleton.setBool(PLAYBACK_DIAGNOSTICS_CONSENT, value);
+  }
+
+  Future<bool> getSharePlaybackDiagnostics() async =>
+      sharedPrefsSingleton.getBool(PLAYBACK_DIAGNOSTICS_CONSENT) ?? false;
+
   static const AUTO_LOAD_SOURCES = 'auto_load_sources_v1';
 
   setAutoLoadSources(bool value) {

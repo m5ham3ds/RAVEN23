@@ -129,6 +129,7 @@ Future<DevicePresentation> appInitialize({
   await StreamHostPriorityManager.instance.initialize();
   await MangaNotificationService.instance.initialize();
   await settingsProvider.getCurrentAppMode();
+  await settingsProvider.getSharePlaybackDiagnostics();
   DevicePresentationService.instance.isTelevision =
       settingsProvider.appMode.resolve(devicePresentation) ==
       DevicePresentation.television;

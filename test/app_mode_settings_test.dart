@@ -92,6 +92,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('playback diagnostics consent is visible, defaults off and revokes', (
+    tester,
+  ) async {
+    final settings = SettingsProvider();
+    addTearDown(settings.dispose);
+    await _pumpSettings(tester, settings);
+
+    Finder consentRow() => find.byWidgetPredicate(
+      (widget) =>
+          widget is SwitchRow &&
+          widget.label == 'Share playback diagnostics with RAVEN23',
+    );
+
+    var row = tester.widget<SwitchRow>(consentRow());
+    expect(row.value, isFalse);
+    expect(row.onChanged, isNotNull);
+
+    await tester.ensureVisible(consentRow());
+    await tester.tap(
+      find.descendant(of: consentRow(), matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+
+    row = tester.widget<SwitchRow>(consentRow());
+    expect(row.value, isTrue);
+    expect(settings.sharePlaybackDiagnostics, isTrue);
+    expect(
+      sharedPrefsSingleton.getBool(
+        SettingsPreferences.PLAYBACK_DIAGNOSTICS_CONSENT,
+      ),
+      isTrue,
+    );
+
+    await tester.tap(
+      find.descendant(of: consentRow(), matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+    expect(settings.sharePlaybackDiagnostics, isFalse);
+    expect(
+      sharedPrefsSingleton.getBool(
+        SettingsPreferences.PLAYBACK_DIAGNOSTICS_CONSENT,
+      ),
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'mobile proxy control only turns an automatically detected proxy off',
       (tester) async {
