@@ -1,12 +1,14 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../design/app_palette.dart';
 import '../../design/app_tokens.dart';
 import '../../mobile/widgets/page_kit.dart';
 import '../../mobile/widgets/settings_kit.dart';
 import '../../models/app_languages.dart';
+import '../../models/translation.dart';
 import '/provider/settings_provider.dart';
 
 /// The languages the app itself is translated into, named in the current
@@ -59,6 +61,20 @@ class AppLanguageChoose extends StatelessWidget {
               SettingsGroup(
                 title: tr('app_language'),
                 children: <Widget>[
+                  SelectableRow(
+                    label: tr('system'),
+                    leading: Icon(PhosphorIcons.deviceMobile()),
+                    selected: settings.appLanguage == 'system',
+                    onTap: () {
+                      settings.appLanguage = 'system';
+                      EasyLocalization.of(context)!.setLocale(
+                        Translation.resolveAppLocale(
+                          'system',
+                          WidgetsBinding.instance.platformDispatcher.locales,
+                        ),
+                      );
+                    },
+                  ),
                   for (final language in appLanguageChoices())
                     SelectableRow(
                       label: language.languageName,

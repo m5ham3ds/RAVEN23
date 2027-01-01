@@ -214,7 +214,7 @@ class SettingsProvider with ChangeNotifier {
   double _subtitleStrokeSize = defaultSubtitleStrokeSize;
   double get subtitleStrokeSize => _subtitleStrokeSize;
 
-  String _appLanguage = 'en';
+  String _appLanguage = 'system';
   String get appLanguage => _appLanguage;
 
   bool _fetchSpecificLangSubs = false;

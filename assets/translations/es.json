@@ -507,6 +507,7 @@
   "episode_air": "Fecha de emisión del primer episodio:",
   "open_season": "Temporada abierta",
   "image_index": "Imagen {index}",
+  "system": "Sistema",
   "app_language": "Idioma de la aplicación",
   "choose_language": "Elige lengua",
   "restart_language": "Los cambios de idioma entran en vigor después de reiniciar la aplicación.",

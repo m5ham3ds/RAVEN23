@@ -375,7 +375,7 @@ class SettingsPreferences {
 
   Future<String> getAppLang() async {
     final key = await _accountKey(APP_LANGUAGE_CODE);
-    return sharedPrefsSingleton.getString(key) ?? 'en';
+    return sharedPrefsSingleton.getString(key) ?? 'system';
   }
 
   static const APP_COLOR_INDEX = 'appColorIndex';

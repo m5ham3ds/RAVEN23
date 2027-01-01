@@ -439,8 +439,15 @@ void main() async {
           supportedLocales: Translation.all,
           path: 'assets/translations',
           fallbackLocale: Translation.all[0],
-          startLocale: Locale(settingsProvider.appLanguage),
-          child: Raven23App(
+          // SettingsProvider is the single source of truth for language
+          // preference. System mode is resolved again on each app launch.
+          saveLocale: false,
+          startLocale: Translation.resolveAppLocale(
+            settingsProvider.appLanguage,
+            WidgetsBinding.instance.platformDispatcher.locales,
+          ),
+          child: _SystemLocaleObserver(
+            child: Raven23App(
             settingsProvider: settingsProvider,
             recentProvider: recentProvider,
             bookmarkProvider: bookmarkProvider,
@@ -451,9 +458,52 @@ void main() async {
             adsController: adsController,
             notifications: notifications,
             firebaseSession: firebaseSession,
+            ),
           ),
         ),
       ),
     ),
   );
+}
+
+
+/// Keeps System language mode in sync when the device locale changes while
+/// RAVEN23 remains open.
+class _SystemLocaleObserver extends StatefulWidget {
+  const _SystemLocaleObserver({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SystemLocaleObserver> createState() => _SystemLocaleObserverState();
+}
+
+class _SystemLocaleObserverState extends State<_SystemLocaleObserver>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    super.didChangeLocales(locales);
+    if (!mounted || settingsProvider.appLanguage != 'system') return;
+
+    final resolved = Translation.resolveAppLocale(
+      'system',
+      locales ?? WidgetsBinding.instance.platformDispatcher.locales,
+    );
+    EasyLocalization.of(context)?.setLocale(resolved);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

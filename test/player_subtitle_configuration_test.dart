@@ -16,7 +16,9 @@ void main() {
     );
 
     expect(defaultSubtitleFontSize, 15);
-    expect(configuration.outlineEnabled, isFalse);
+    expect(defaultSubtitleStrokeEnabled, isTrue);
+    expect(defaultSubtitleStrokeSize, 1.0);
+    expect(configuration.outlineEnabled, isTrue);
     expect(configuration.outlineColor, defaultSubtitleStrokeColor);
     expect(configuration.outlineSize, defaultSubtitleStrokeSize);
     expect(configuration.backgroundColor, Colors.transparent);
