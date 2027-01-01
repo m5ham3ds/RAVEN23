@@ -268,6 +268,9 @@ class _LivePlayerState extends State<LivePlayer> {
         foregroundColor: _settings.subtitleForegroundColor,
         fontSize: _settings.subtitleFontSize,
         textStyle: _settings.subtitleTextStyle,
+        strokeEnabled: _settings.subtitleStrokeEnabled,
+        strokeColor: _settings.subtitleStrokeColor,
+        strokeSize: _settings.subtitleStrokeSize,
       ),
     );
 

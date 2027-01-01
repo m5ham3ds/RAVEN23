@@ -84,12 +84,18 @@ void main() {
       foregroundColor: '0xffffffff',
       fontSize: -1,
       textStyle: 'regular',
+      strokeEnabled: false,
+      strokeColor: serializeSubtitleColor(defaultSubtitleStrokeColor),
+      strokeSize: defaultSubtitleStrokeSize,
     );
     final tooLarge = buildPlayerSubtitleConfiguration(
       backgroundColor: '0x73000000',
       foregroundColor: '0xffffffff',
       fontSize: 100,
       textStyle: 'regular',
+      strokeEnabled: false,
+      strokeColor: serializeSubtitleColor(defaultSubtitleStrokeColor),
+      strokeSize: defaultSubtitleStrokeSize,
     );
 
     expect(tooSmall.fontSize, minimumSubtitleFontSize);
