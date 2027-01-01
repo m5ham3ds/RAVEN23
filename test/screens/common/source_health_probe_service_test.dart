@@ -11,7 +11,11 @@ import 'package:raven23/video_providers/unified/source_manifest.dart';
 
 class _FakeQuickJsProviderRuntime extends QuickJsProviderRuntime {
   final searchedCategories = <String>[];
+  final searchedTerms = <String>[];
   final requestedStreamUrls = <String>[];
+  final searchResultsByQuery = <String, List<Map<String, Object?>>>{};
+  final videoSourcesByListingUrl =
+      <String, List<Map<String, Object?>>>{};
 
   @override
   Future<dynamic> call(
@@ -25,8 +29,12 @@ class _FakeQuickJsProviderRuntime extends QuickJsProviderRuntime {
       case 'getInfo':
         return <String, Object?>{'name': source.name};
       case 'search':
+        final query = arguments[0] as String;
         final options = arguments[2] as Map<String, dynamic>;
+        searchedTerms.add(query);
         searchedCategories.add(options['category'] as String);
+        final configured = searchResultsByQuery[query];
+        if (configured != null) return configured;
         return <Map<String, Object?>>[
           <String, Object?>{
             'id': 'sample-${options['category']}',
@@ -41,7 +49,10 @@ class _FakeQuickJsProviderRuntime extends QuickJsProviderRuntime {
           ],
         };
       case 'getVideoSources':
-        requestedStreamUrls.add(arguments[0] as String);
+        final listingUrl = arguments[0] as String;
+        requestedStreamUrls.add(listingUrl);
+        final configured = videoSourcesByListingUrl[listingUrl];
+        if (configured != null) return configured;
         return <Map<String, Object?>>[
           <String, Object?>{
             'url': 'https://media.example.com/sample-720.m3u8',
@@ -172,6 +183,121 @@ void main() {
   );
 
   test(
+    'QuickJS retries an empty generic search with one bounded fallback query',
+    () async {
+      final runtime = _FakeQuickJsProviderRuntime()
+        ..searchResultsByQuery['M'] = <Map<String, Object?>>[]
+        ..searchResultsByQuery['A'] = <Map<String, Object?>>[
+          <String, Object?>{
+            'id': 'fallback-sample',
+            'url': 'https://listing.example.com/fallback',
+            'title': 'Fallback sample',
+          },
+        ];
+      final adapter = _FakeHttpAdapter((request) {
+        if (request.uri.path.endsWith('.m3u8')) {
+          return _response(
+            200,
+            '#EXTM3U\n#EXTINF:4.0,\nsample.ts\n#EXT-X-ENDLIST',
+          );
+        }
+        if (request.uri.path.endsWith('.ts') ||
+            request.uri.path.endsWith('.mp4')) {
+          return _rangeResponse();
+        }
+        return _response(404, 'not found');
+      });
+      final probe = _probeWithAdapter(adapter, runtime: runtime);
+      const source = SourceManifest(
+        id: 'fallback-provider',
+        name: 'Fallback Provider',
+        tags: <String>['movies'],
+        engine: SourceEngineDescriptor(
+          rawType: 'javascript',
+          kind: SourceEngineKind.javascript,
+          endpoint: 'https://example.com/provider.js',
+        ),
+      );
+
+      try {
+        final result = await probe.checkVideoSource(source);
+
+        expect(runtime.searchedTerms, <String>['M', 'A']);
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(result.categoryEvidence['movies']?.resultCount, 1);
+        expect(result.categoryEvidence['movies']?.mediaTransportValidated, isTrue);
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'QuickJS checks a second real search result when the first sample media fails',
+    () async {
+      final runtime = _FakeQuickJsProviderRuntime()
+        ..searchResultsByQuery['M'] = <Map<String, Object?>>[
+          <String, Object?>{
+            'id': 'first-title',
+            'url': 'https://listing.example.com/first',
+          },
+          <String, Object?>{
+            'id': 'second-title',
+            'url': 'https://listing.example.com/second',
+          },
+        ]
+        ..videoSourcesByListingUrl['https://listing.example.com/first'] =
+            <Map<String, Object?>>[
+              <String, Object?>{
+                'url': 'https://media.example.com/broken.mp4',
+                'quality': '720p',
+                'container': 'mp4',
+              },
+            ]
+        ..videoSourcesByListingUrl['https://listing.example.com/second'] =
+            <Map<String, Object?>>[
+              <String, Object?>{
+                'url': 'https://media.example.com/working.mp4',
+                'quality': '1080p',
+                'container': 'mp4',
+              },
+            ];
+      final adapter = _FakeHttpAdapter((request) {
+        if (request.uri.path == '/broken.mp4') {
+          return _response(404, 'sample item unavailable');
+        }
+        if (request.uri.path == '/working.mp4') return _rangeResponse();
+        return _response(404, 'not found');
+      });
+      final probe = _probeWithAdapter(adapter, runtime: runtime);
+      const source = SourceManifest(
+        id: 'candidate-fallback-provider',
+        name: 'Candidate Fallback Provider',
+        tags: <String>['movies'],
+        engine: SourceEngineDescriptor(
+          rawType: 'javascript',
+          kind: SourceEngineKind.javascript,
+          endpoint: 'https://example.com/provider.js',
+        ),
+      );
+
+      try {
+        final result = await probe.checkVideoSource(source);
+
+        expect(runtime.requestedStreamUrls, <String>[
+          'https://listing.example.com/first',
+          'https://listing.example.com/second',
+        ]);
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(result.mediaTransportValidated, isTrue);
+        expect(result.extractedStreamCount, 1);
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
     'marks search-only matches for review when stream extraction fails',
     () async {
       const source = SourceManifest(
@@ -269,6 +395,63 @@ void main() {
           ],
         );
         expect(adapter.requests.every((request) => request.method == 'GET'), isTrue);
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'Stremio tries a second catalogue item when the first sample URL fails',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        switch (request.uri.path) {
+          case '/addon/manifest.json':
+            return _jsonResponse(200, _stremioManifest());
+          case '/addon/catalog/movie/popular.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'metas': <Object?>[
+                <String, Object?>{'id': 'tt11111', 'type': 'movie'},
+                <String, Object?>{'id': 'tt22222', 'type': 'movie'},
+              ],
+            });
+          case '/addon/stream/movie/tt11111.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{'url': 'https://media.example.com/broken.mp4'},
+              ],
+            });
+          case '/addon/stream/movie/tt22222.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{'url': 'https://media.example.com/working.mp4'},
+              ],
+            });
+          case '/broken.mp4':
+            return _response(404, 'sample item unavailable');
+          case '/working.mp4':
+            return _rangeResponse();
+          default:
+            return _response(404, 'not found');
+        }
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(result.mediaTransportValidated, isTrue);
+        expect(result.extractedStreamCount, 1);
+        expect(
+          adapter.requests.map((request) => request.uri.path).where(
+            (path) => path.startsWith('/addon/stream/'),
+          ),
+          <String>[
+            '/addon/stream/movie/tt11111.json',
+            '/addon/stream/movie/tt22222.json',
+          ],
+        );
       } finally {
         probe.dispose();
       }
