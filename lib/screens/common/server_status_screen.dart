@@ -1123,12 +1123,12 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
             : 'Search responded with zero results; this is not stream validation',
       SourceHealthReason.streamsExtracted =>
         _isArabic
-            ? 'استخراج ${result.extractedStreamCount} رابط تشغيل صالح؛ الجودات: ${result.qualityLabels.isEmpty ? 'غير معلومة' : result.qualityLabels.join('، ')}'
-            : 'Extracted ${result.extractedStreamCount} valid stream URLs; qualities: ${result.qualityLabels.isEmpty ? 'unknown' : result.qualityLabels.join(', ')}',
+            ? 'استُخرج وفُحص وصول ${result.extractedStreamCount} رابط تشغيل عبر HTTP؛ الجودات: ${result.qualityLabels.isEmpty ? 'غير معلومة' : result.qualityLabels.join('، ')}'
+            : 'Extracted and transport-checked ${result.extractedStreamCount} stream URLs; qualities: ${result.qualityLabels.isEmpty ? 'unknown' : result.qualityLabels.join(', ')} (not playback-tested)',
       SourceHealthReason.streamExtractionFailed =>
         _isArabic
-            ? 'وُجدت نتائج لكن تعذر استخراج رابط تشغيل صالح من العينة'
-            : 'Search returned results, but no valid sample stream URL was extracted',
+            ? 'وُجدت نتائج لكن تعذر استخراج رابط تشغيل وفحص وصوله من العينة'
+            : 'Search returned results, but no sample stream URL could be extracted and transport-checked',
       SourceHealthReason.partialCategoryFailure =>
         _isArabic
             ? 'اختلفت نتائج الفئات؛ نجحت فئة وتعذرت فئة أخرى أو لم تُثبت روابطها'

@@ -293,3 +293,12 @@ Stremio follows declared root/resource types and ID prefixes and does not fabric
 Fifteen deterministic tests use a fake Dio adapter and test-only DNS-disabled host policy; tests do not contact live external providers. Existing production HTTP checks continue to enforce public-host validation, redirect revalidation, HTTPS downgrade denial and the 512 KiB response cap.
 
 PHASE78 CI accepted on commit `edf5d3dfd96fe04736868d2c553761746b146cdc`: Android [#53132195073](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073) passed 35/35 steps with 914 focused Flutter tests and 60 Android ABI/offline cases; ARM64 APK [artifact #18399871127](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073) audited and uploaded (45,235,145-byte archive); Laravel HTTP Integration [#53132194788](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132194788) passed. The APK uses development signing. Extracted URLs do not prove fetching, decoding or playback.
+
+
+## PHASE79 — Bounded media transport validation (2027-01-01)
+- Healthy requires QuickJS/Stremio extracted URLs to pass protocol-specific bounded transport checks.
+- Progressive media requires HTTP 206 + matching Content-Range for bytes 0-0. HLS checks one playlist, up to one variant and one segment/part. DASH checks one chosen representation initialization resource/range.
+- At most two direct candidates per category. Child URLs and redirects are revalidated by SourceHostPolicy; response bodies remain capped at 512 KiB.
+- No media decode/play/storage, no provider installation changes, no PRIMARY/BACKUP mutations.
+- Old persisted Healthy entries without mediaTransportValidated downgrade to Partial.
+- Report: PHASE79_BOUNDED_MEDIA_TRANSPORT_VALIDATION.md.

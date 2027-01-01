@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
+import 'package:xml/xml.dart';
 
 import '../../manga/mihon/mihon_runtime.dart';
 import '../../video_providers/unified/quickjs/quickjs_provider_runtime.dart';
@@ -67,6 +68,7 @@ class SourceHealthCategoryEvidence {
     this.status = SourceHealthStatus.reachable,
     this.reason = SourceHealthReason.searchResponded,
     this.httpStatusCode,
+    this.mediaTransportValidated = false,
     this.qualityLabels = const <String>[],
     this.containerLabels = const <String>[],
     this.audioKinds = const <String>[],
@@ -80,6 +82,7 @@ class SourceHealthCategoryEvidence {
   final SourceHealthStatus status;
   final SourceHealthReason reason;
   final int? httpStatusCode;
+  final bool mediaTransportValidated;
   final List<String> qualityLabels;
   final List<String> containerLabels;
   final List<String> audioKinds;
@@ -93,6 +96,7 @@ class SourceHealthCategoryEvidence {
     'status': status.name,
     'reason': reason.name,
     'httpStatusCode': httpStatusCode,
+    'mediaTransportValidated': mediaTransportValidated,
     'qualityLabels': qualityLabels,
     'containerLabels': containerLabels,
     'audioKinds': audioKinds,
@@ -102,7 +106,7 @@ class SourceHealthCategoryEvidence {
   factory SourceHealthCategoryEvidence.fromJson(Map<String, dynamic> json) {
     final resultCount = (json['resultCount'] as num?)?.toInt() ?? 0;
     final streamCount = (json['streamCount'] as num?)?.toInt() ?? 0;
-    final status = SourceHealthStatus.values.firstWhere(
+    var status = SourceHealthStatus.values.firstWhere(
       (value) => value.name == json['status'],
       orElse: () => streamCount > 0
           ? SourceHealthStatus.healthy
@@ -110,7 +114,7 @@ class SourceHealthCategoryEvidence {
           ? SourceHealthStatus.partial
           : SourceHealthStatus.reachable,
     );
-    final reason = SourceHealthReason.values.firstWhere(
+    var reason = SourceHealthReason.values.firstWhere(
       (value) => value.name == json['reason'],
       orElse: () => streamCount > 0
           ? SourceHealthReason.streamsExtracted
@@ -118,6 +122,11 @@ class SourceHealthCategoryEvidence {
           ? SourceHealthReason.streamExtractionFailed
           : SourceHealthReason.emptySearchResults,
     );
+    final mediaTransportValidated = json['mediaTransportValidated'] == true;
+    if (status == SourceHealthStatus.healthy && !mediaTransportValidated) {
+      status = streamCount > 0 ? SourceHealthStatus.partial : SourceHealthStatus.reachable;
+      reason = streamCount > 0 ? SourceHealthReason.streamExtractionFailed : SourceHealthReason.emptySearchResults;
+    }
     return SourceHealthCategoryEvidence(
       category: '${json['category'] ?? ''}',
       resultCount: resultCount,
@@ -126,6 +135,7 @@ class SourceHealthCategoryEvidence {
       status: status,
       reason: reason,
       httpStatusCode: (json['httpStatusCode'] as num?)?.toInt(),
+      mediaTransportValidated: mediaTransportValidated,
       qualityLabels: _stringList(json['qualityLabels']),
       containerLabels: _stringList(json['containerLabels']),
       audioKinds: _stringList(json['audioKinds']),
@@ -144,6 +154,7 @@ class SourceHealthCheckResult {
     required this.elapsed,
     this.resultCount,
     this.httpStatusCode,
+    this.mediaTransportValidated = false,
     this.extractedStreamCount = 0,
     this.qualityLabels = const <String>[],
     this.containerLabels = const <String>[],
@@ -162,6 +173,7 @@ class SourceHealthCheckResult {
   final Duration elapsed;
   final int? resultCount;
   final int? httpStatusCode;
+  final bool mediaTransportValidated;
   final int extractedStreamCount;
   final List<String> qualityLabels;
   final List<String> containerLabels;
@@ -201,6 +213,7 @@ class SourceHealthCheckResult {
     'elapsedMs': elapsed.inMilliseconds,
     'resultCount': resultCount,
     'httpStatusCode': httpStatusCode,
+    'mediaTransportValidated': mediaTransportValidated,
     'extractedStreamCount': extractedStreamCount,
     'qualityLabels': qualityLabels,
     'containerLabels': containerLabels,
@@ -248,16 +261,14 @@ class SourceHealthCheckResult {
       SourceHealthReason.unknown,
     );
 
-    // Older builds incorrectly called a search-only QuickJS result healthy.
-    // Reclassify those persisted rows to prevent a stale false positive.
-    if (restoredStatus == SourceHealthStatus.healthy &&
-        restoredStreamCount == 0) {
-      restoredStatus = (restoredResultCount ?? 0) > 0
-          ? SourceHealthStatus.partial
-          : SourceHealthStatus.reachable;
-      restoredReason = (restoredResultCount ?? 0) > 0
-          ? SourceHealthReason.streamExtractionFailed
-          : SourceHealthReason.emptySearchResults;
+    // Previous phases proved extraction only. New Healthy requires bounded
+    // HTTP transport evidence for a real sample media resource.
+    final restoredMediaTransportValidated = json['mediaTransportValidated'] == true;
+    if (restoredStatus == SourceHealthStatus.healthy && !restoredMediaTransportValidated) {
+      restoredStatus = restoredStreamCount > 0 || (restoredResultCount ?? 0) > 0
+          ? SourceHealthStatus.partial : SourceHealthStatus.reachable;
+      restoredReason = restoredStreamCount > 0 || (restoredResultCount ?? 0) > 0
+          ? SourceHealthReason.streamExtractionFailed : SourceHealthReason.emptySearchResults;
     }
 
     final rawMihon = json['mihonSource'];
@@ -288,6 +299,7 @@ class SourceHealthCheckResult {
       ),
       resultCount: restoredResultCount,
       httpStatusCode: (json['httpStatusCode'] as num?)?.toInt(),
+      mediaTransportValidated: restoredMediaTransportValidated,
       extractedStreamCount: restoredStreamCount,
       qualityLabels: _stringList(json['qualityLabels']),
       containerLabels: _stringList(json['containerLabels']),
@@ -694,6 +706,7 @@ class SourceHealthProbeService {
           status: status,
           reason: reason,
           httpStatusCode: httpStatusCode,
+          mediaTransportValidated: status == SourceHealthStatus.healthy && streamCount > 0,
           qualityLabels: qualities,
           containerLabels: containers,
           audioKinds: audioKinds,
@@ -744,13 +757,15 @@ class SourceHealthProbeService {
 
         hasSearchResponse = true;
         totalResults += response.length;
-        final streams = response.isEmpty
+        final extractedStreams = response.isEmpty
             ? const <UnifiedStreamOption>[]
             : await _extractQuickJsSample(
                 source,
                 response,
                 providerCategory: providerCategory,
               );
+        final mediaValidation = await _validateMediaStreams(extractedStreams);
+        final streams = mediaValidation.validatedStreams;
         final qualities = streams
             .map((stream) => stream.quality?.trim() ?? '')
             .where((value) => value.isNotEmpty)
@@ -782,12 +797,12 @@ class SourceHealthProbeService {
             ? SourceHealthStatus.reachable
             : streams.isNotEmpty
             ? SourceHealthStatus.healthy
-            : SourceHealthStatus.partial;
+            : mediaValidation.failure?.status ?? SourceHealthStatus.partial;
         final categoryReason = response.isEmpty
             ? SourceHealthReason.emptySearchResults
             : streams.isNotEmpty
             ? SourceHealthReason.streamsExtracted
-            : SourceHealthReason.streamExtractionFailed;
+            : mediaValidation.failure?.reason ?? SourceHealthReason.streamExtractionFailed;
         recordCategory(
           providerCategory: providerCategory,
           status: categoryStatus,
@@ -795,6 +810,7 @@ class SourceHealthProbeService {
           resultCount: response.length,
           streamCount: streams.length,
           elapsedMs: categoryWatch.elapsed.inMilliseconds,
+          httpStatusCode: mediaValidation.failure?.httpStatusCode,
           qualities: qualities,
           containers: containers,
           audioKinds: audioKinds,
@@ -876,6 +892,7 @@ class SourceHealthProbeService {
       audioKinds: allAudioKinds.toList()..sort(),
       subtitleTrackCount: totalSubtitles,
       categoryEvidence: evidence,
+      mediaTransportValidated: totalStreams > 0,
       watch: watch,
     );
   }
@@ -1035,6 +1052,198 @@ class SourceHealthProbeService {
     return const <String>['movie', 'sub'];
   }
 
+
+
+  Future<_MediaValidationSummary> _validateMediaStreams(List<UnifiedStreamOption> streams) async {
+    final valid = <UnifiedStreamOption>[];
+    _MediaProbeOutcome? strongestFailure;
+    var attempts = 0;
+    for (final stream in streams) {
+      if (!stream.isPlayable || stream.container == StreamContainer.torrent ||
+          (stream.drmType?.trim().isNotEmpty ?? false)) continue;
+      if (attempts >= 2) break;
+      attempts++;
+      final result = await _validateMediaStream(stream.url, container: stream.container);
+      if (result.validated) {
+        valid.add(stream);
+      } else if (strongestFailure == null ||
+          _mediaFailurePriority(result) > _mediaFailurePriority(strongestFailure)) {
+        strongestFailure = result;
+      }
+    }
+    if (attempts == 0 && streams.isNotEmpty) strongestFailure = const _MediaProbeOutcome();
+    return _MediaValidationSummary(validatedStreams: List<UnifiedStreamOption>.unmodifiable(valid), failure: strongestFailure);
+  }
+
+  int _mediaFailurePriority(_MediaProbeOutcome value) => switch (value.status) {
+    SourceHealthStatus.needsConfiguration => 5,
+    SourceHealthStatus.temporarilyBlocked => 4,
+    SourceHealthStatus.failed => 3,
+    SourceHealthStatus.partial || SourceHealthStatus.attention => 2,
+    _ => 0,
+  };
+
+  Future<_MediaProbeOutcome> _validateMediaStream(String rawUrl, {StreamContainer container = StreamContainer.unknown}) async {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+      return const _MediaProbeOutcome(status: SourceHealthStatus.failed, reason: SourceHealthReason.invalidEndpoint);
+    }
+    var kind = container;
+    if (kind == StreamContainer.unknown) {
+      kind = uri.path.toLowerCase().endsWith('.m3u8') ? StreamContainer.hls :
+          uri.path.toLowerCase().endsWith('.mpd') ? StreamContainer.dash : StreamContainer.mp4;
+    }
+    try {
+      return switch (kind) {
+        StreamContainer.hls => await _validateHls(uri),
+        StreamContainer.dash => await _validateDash(uri),
+        StreamContainer.mp4 || StreamContainer.webm => await _validateRange(uri),
+        StreamContainer.torrent || StreamContainer.unknown => const _MediaProbeOutcome(),
+      };
+    } catch (error) {
+      final failure = _classifyError(error);
+      return _MediaProbeOutcome(status: failure.status, reason: failure.reason, httpStatusCode: failure.httpStatusCode);
+    }
+  }
+
+  _MediaProbeOutcome? _mediaHttpFailure(Response<String> response) {
+    final code = response.statusCode ?? 0;
+    if (_looksLikeCloudflare(response.data, response.headers, statusCode: code)) {
+      return _MediaProbeOutcome(status: SourceHealthStatus.temporarilyBlocked, reason: SourceHealthReason.cloudflare, httpStatusCode: code > 0 ? code : null);
+    }
+    if (code >= 200 && code < 300) return null;
+    final failure = _classifyResponse(response);
+    return _MediaProbeOutcome(status: failure.status, reason: failure.reason, httpStatusCode: code > 0 ? code : failure.httpStatusCode);
+  }
+
+  Future<_MediaProbeOutcome> _validateRange(Uri uri, {String range = 'bytes=0-0'}) async {
+    final match = RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(range);
+    final start = int.tryParse(match?.group(1) ?? '');
+    final end = int.tryParse(match?.group(2) ?? '');
+    if (start == null || end == null || end < start || end-start > 4095) return const _MediaProbeOutcome();
+    final response = await _safeGet(uri, headers: <String,String>{'Range':range});
+    final failure = _mediaHttpFailure(response);
+    if (failure != null) return failure;
+    if (response.statusCode != 206) return const _MediaProbeOutcome();
+    final content = RegExp(r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$',caseSensitive:false)
+      .firstMatch(response.headers.value('content-range')?.trim() ?? '');
+    final receivedStart = int.tryParse(content?.group(1) ?? '');
+    final receivedEnd = int.tryParse(content?.group(2) ?? '');
+    if (receivedStart != start || receivedEnd == null || receivedEnd < start ||
+        receivedEnd > end || (response.data ?? '').isEmpty) return const _MediaProbeOutcome();
+    return const _MediaProbeOutcome.validated();
+  }
+
+  Future<_MediaProbeOutcome> _validateHls(Uri uri) async {
+    var response = await _safeGet(uri);
+    var failure = _mediaHttpFailure(response);
+    if (failure != null) return failure;
+    var lines = (response.data ?? '').replaceAll('\r','').split('\n').map((v)=>v.trim()).toList();
+    if (!lines.contains('#EXTM3U')) return const _MediaProbeOutcome();
+    var playlistUri = response.realUri;
+    final variant = _firstHlsVariant(lines);
+    if (variant != null) {
+      response = await _safeGet(playlistUri.resolve(variant));
+      failure = _mediaHttpFailure(response);
+      if (failure != null) return failure;
+      lines = (response.data ?? '').replaceAll('\r','').split('\n').map((v)=>v.trim()).toList();
+      if (!lines.contains('#EXTM3U') || _firstHlsVariant(lines) != null) return const _MediaProbeOutcome();
+      playlistUri = response.realUri;
+    }
+    final segment = _firstHlsSegment(lines);
+    if (segment == null) return const _MediaProbeOutcome();
+    return _validateRange(playlistUri.resolve(segment));
+  }
+
+  String? _firstHlsVariant(List<String> lines) {
+    for (var i=0;i<lines.length;i++) {
+      if (!lines[i].toUpperCase().startsWith('#EXT-X-STREAM-INF:')) continue;
+      for (var j=i+1;j<lines.length;j++) {
+        final value=lines[j].trim();
+        if (value.isNotEmpty && !value.startsWith('#')) return value;
+      }
+      return null;
+    }
+    return null;
+  }
+
+  String? _firstHlsSegment(List<String> lines) {
+    for (var i=0;i<lines.length;i++) {
+      if (!lines[i].toUpperCase().startsWith('#EXTINF:')) continue;
+      for (var j=i+1;j<lines.length;j++) {
+        final value=lines[j].trim();
+        if (value.isNotEmpty && !value.startsWith('#')) return value;
+      }
+    }
+    for (final line in lines) {
+      if (line.toUpperCase().startsWith('#EXT-X-PART:')) {
+        final match=RegExp(r'(?:^|,)URI="([^"]+)"').firstMatch(line);
+        if (match!=null) return match.group(1);
+      }
+    }
+    return null;
+  }
+
+  Future<_MediaProbeOutcome> _validateDash(Uri uri) async {
+    final response = await _safeGet(uri);
+    final failure = _mediaHttpFailure(response);
+    if (failure != null) return failure;
+    late final XmlDocument xml;
+    try { xml=XmlDocument.parse(response.data ?? ''); } catch (_) { return const _MediaProbeOutcome(); }
+    final root=xml.rootElement;
+    if (root.name.local!='MPD') return const _MediaProbeOutcome();
+    final period=_xmlChild(root,'Period');
+    final adaptation=_xmlChild(period,'AdaptationSet');
+    final representation=_xmlChild(adaptation,'Representation');
+    if (period==null) return const _MediaProbeOutcome();
+    var base=response.realUri;
+    for (final node in <XmlElement?>[root,period,adaptation,representation]) {
+      final text=_xmlChild(node,'BaseURL')?.innerText.trim();
+      if (text!=null && text.isNotEmpty) base=base.resolve(text);
+    }
+    String? initialization;
+    String? byteRange;
+    final template=_xmlChild(representation,'SegmentTemplate') ??
+      _xmlChild(adaptation,'SegmentTemplate') ?? _xmlChild(period,'SegmentTemplate');
+    if (template!=null) {
+      initialization=template.getAttribute('initialization');
+      if (initialization!=null) {
+        final id=representation?.getAttribute('id');
+        final bandwidth=representation?.getAttribute('bandwidth');
+        if (id!=null) initialization=initialization.replaceAll(r'$RepresentationID$',id);
+        if (bandwidth!=null) initialization=initialization.replaceAll(r'$Bandwidth$',bandwidth);
+      }
+    }
+    final list=_xmlChild(representation,'SegmentList') ?? _xmlChild(adaptation,'SegmentList') ?? _xmlChild(period,'SegmentList');
+    if (initialization==null && list!=null) {
+      final init=_xmlChild(list,'Initialization');
+      initialization=init?.getAttribute('sourceURL');
+      byteRange=init?.getAttribute('range');
+      initialization ??= _xmlChild(list,'SegmentURL')?.getAttribute('media');
+    }
+    final segmentBase=_xmlChild(representation,'SegmentBase') ?? _xmlChild(adaptation,'SegmentBase') ?? _xmlChild(period,'SegmentBase');
+    if (initialization==null && segmentBase!=null) {
+      final init=_xmlChild(segmentBase,'Initialization');
+      initialization=init?.getAttribute('sourceURL');
+      byteRange ??=init?.getAttribute('range');
+    }
+    if (initialization!=null && initialization.contains(r'$')) return const _MediaProbeOutcome();
+    if (initialization==null) {
+      if (byteRange==null || !RegExp(r'^\d+-\d+$').hasMatch(byteRange)) return const _MediaProbeOutcome();
+      return _validateRange(base,range:'bytes=$byteRange');
+    }
+    if (byteRange!=null && !RegExp(r'^\d+-\d+$').hasMatch(byteRange)) return const _MediaProbeOutcome();
+    return _validateRange(base.resolve(initialization),range:byteRange==null?'bytes=0-0':'bytes=$byteRange');
+  }
+
+  XmlElement? _xmlChild(XmlElement? parent,String name) {
+    if (parent==null) return null;
+    for (final child in parent.children.whereType<XmlElement>()) {
+      if (child.name.local==name) return child;
+    }
+    return null;
+  }
 
   Future<SourceHealthCheckResult> _checkStremio(
     SourceManifest source,
@@ -1376,28 +1585,27 @@ class SourceHealthProbeService {
       );
     }
 
-    final directStreamCount = rawStreams.whereType<Map>().where((stream) {
-      final url = _nonEmptyString(stream['url']);
-      final uri = url == null ? null : Uri.tryParse(url);
-      return uri != null &&
-          (uri.scheme == 'https' || uri.scheme == 'http') &&
-          uri.host.isNotEmpty &&
-          uri.userInfo.isEmpty;
-    }).length;
-    final resultStatus = directStreamCount > 0
-        ? SourceHealthStatus.healthy
-        : SourceHealthStatus.partial;
+    final candidates=<String>[];
+    for (final raw in rawStreams.whereType<Map>()) {
+      final url=_nonEmptyString(raw['url']);
+      final parsed=url==null?null:Uri.tryParse(url);
+      if (parsed==null || (parsed.scheme!='https' && parsed.scheme!='http') || parsed.host.isEmpty || parsed.userInfo.isNotEmpty) continue;
+      candidates.add(url!);
+      if (candidates.length>=2) break;
+    }
+    var verified=0;
+    _MediaProbeOutcome? bestFailure;
+    for (final url in candidates) {
+      final outcome=await _validateMediaStream(url);
+      if (outcome.validated) verified++;
+      else if (bestFailure==null || _mediaFailurePriority(outcome)>_mediaFailurePriority(bestFailure)) bestFailure=outcome;
+    }
+    final resultStatus=verified>0?SourceHealthStatus.healthy:bestFailure?.status??SourceHealthStatus.partial;
+    final resultReason=verified>0?SourceHealthReason.streamsExtracted:bestFailure?.reason??SourceHealthReason.streamExtractionFailed;
     return _stremioCategoryResult(
-      source,
-      watch: watch,
-      category: _stremioCategoryName(metaType),
-      resultCount: rawMetas.length,
-      streamCount: directStreamCount,
-      status: resultStatus,
-      reason: directStreamCount > 0
-          ? SourceHealthReason.streamsExtracted
-          : SourceHealthReason.streamExtractionFailed,
-      httpStatusCode: streamStatus,
+      source,watch:watch,category:_stremioCategoryName(metaType),resultCount:rawMetas.length,
+      streamCount:verified,status:resultStatus,reason:resultReason,
+      httpStatusCode:bestFailure?.httpStatusCode??streamStatus,
     );
   }
 
@@ -1522,6 +1730,7 @@ class SourceHealthProbeService {
       status: status,
       reason: reason,
       httpStatusCode: httpStatusCode,
+      mediaTransportValidated: status == SourceHealthStatus.healthy && streamCount > 0,
     );
     return _result(
       source,
@@ -1531,6 +1740,7 @@ class SourceHealthProbeService {
       resultCount: resultCount,
       extractedStreamCount: streamCount,
       httpStatusCode: httpStatusCode,
+      mediaTransportValidated: status == SourceHealthStatus.healthy && streamCount > 0,
       categoryEvidence: <String, SourceHealthCategoryEvidence>{
         category: evidence,
       },
@@ -1755,6 +1965,24 @@ class SourceHealthProbeService {
         continue;
       }
 
+      final isRangeRequest=headers.keys.any((key)=>key.toLowerCase()=='range');
+      if (isRangeRequest && statusCode==200) {
+        final prefix=<int>[];
+        final body=streamedResponse.data;
+        if (body!=null) {
+          final iterator=StreamIterator<Uint8List>(body.stream);
+          try {
+            while(prefix.length<4096 && await iterator.moveNext()) {
+              prefix.addAll(iterator.current.take(4096-prefix.length));
+            }
+          } finally { await iterator.cancel(); }
+        }
+        return Response<String>(
+          data:utf8.decode(prefix,allowMalformed:true),headers:streamedResponse.headers,
+          requestOptions:streamedResponse.requestOptions,statusCode:streamedResponse.statusCode,
+          statusMessage:streamedResponse.statusMessage,
+        );
+      }
       final declaredLength = int.tryParse(
         streamedResponse.headers.value('content-length') ?? '',
       );
@@ -1894,6 +2122,7 @@ class SourceHealthProbeService {
     required Stopwatch watch,
     int? resultCount,
     int? httpStatusCode,
+    bool mediaTransportValidated = false,
     int extractedStreamCount = 0,
     List<String> qualityLabels = const <String>[],
     List<String> containerLabels = const <String>[],
@@ -1912,6 +2141,7 @@ class SourceHealthProbeService {
       elapsed: watch.elapsed,
       resultCount: resultCount,
       httpStatusCode: httpStatusCode,
+      mediaTransportValidated: mediaTransportValidated,
       extractedStreamCount: extractedStreamCount,
       qualityLabels: qualityLabels,
       containerLabels: containerLabels,
@@ -2251,6 +2481,23 @@ class SourceHealthProbeService {
 class _HealthFailure {
   const _HealthFailure(this.status, this.reason, {this.httpStatusCode});
 
+  final SourceHealthStatus status;
+  final SourceHealthReason reason;
+  final int? httpStatusCode;
+}
+
+
+class _MediaValidationSummary {
+  const _MediaValidationSummary({this.validatedStreams=const <UnifiedStreamOption>[],this.failure});
+  final List<UnifiedStreamOption> validatedStreams;
+  final _MediaProbeOutcome? failure;
+}
+class _MediaProbeOutcome {
+  const _MediaProbeOutcome({this.validated=false,this.status=SourceHealthStatus.partial,
+    this.reason=SourceHealthReason.streamExtractionFailed,this.httpStatusCode});
+  const _MediaProbeOutcome.validated() : validated=true,status=SourceHealthStatus.healthy,
+    reason=SourceHealthReason.streamsExtracted,httpStatusCode=null;
+  final bool validated;
   final SourceHealthStatus status;
   final SourceHealthReason reason;
   final int? httpStatusCode;

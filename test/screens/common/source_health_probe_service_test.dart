@@ -30,33 +30,33 @@ class _FakeQuickJsProviderRuntime extends QuickJsProviderRuntime {
         return <Map<String, Object?>>[
           <String, Object?>{
             'id': 'sample-${options['category']}',
-            'url': 'https://listing.example.test/${options['category']}',
+            'url': 'https://listing.example.com/${options['category']}',
             'title': 'Sample title',
           },
         ];
       case 'getDetail':
         return <String, Object?>{
           'episodes': <Map<String, Object?>>[
-            <String, Object?>{'url': 'https://listing.example.test/episode-1'},
+            <String, Object?>{'url': 'https://listing.example.com/episode-1'},
           ],
         };
       case 'getVideoSources':
         requestedStreamUrls.add(arguments[0] as String);
         return <Map<String, Object?>>[
           <String, Object?>{
-            'url': 'https://media.example.test/sample-720.m3u8',
+            'url': 'https://media.example.com/sample-720.m3u8',
             'quality': '720p',
             'container': 'm3u8',
             'kind': 'sub',
             'subtitles': <Map<String, Object?>>[
               <String, Object?>{
-                'url': 'https://media.example.test/sample-en.vtt',
+                'url': 'https://media.example.com/sample-en.vtt',
                 'language': 'en',
               },
             ],
           },
           <String, Object?>{
-            'url': 'https://media.example.test/sample-1080.mp4',
+            'url': 'https://media.example.com/sample-1080.mp4',
             'quality': '1080p',
             'container': 'mp4',
             'kind': 'dub',
@@ -121,7 +121,12 @@ void main() {
     'probes both movie and sub categories and captures stream diversity',
     () async {
       final runtime = _FakeQuickJsProviderRuntime();
-      final service = SourceHealthProbeService(quickJsRuntime: runtime);
+      final adapter = _FakeHttpAdapter((request) {
+        if (request.uri.path.endsWith('.m3u8')) return _response(200, '#EXTM3U\n#EXTINF:4.0,\nsample.ts\n#EXT-X-ENDLIST');
+        if (request.uri.path.endsWith('.ts') || request.uri.path.endsWith('.mp4')) return _rangeResponse();
+        return _response(404, 'not found');
+      });
+      final service = _probeWithAdapter(adapter, runtime: runtime);
       const source = SourceManifest(
         id: 'mixed-provider',
         name: 'Mixed Provider',
@@ -140,6 +145,7 @@ void main() {
         expect(runtime.searchedCategories, <String>['movie', 'sub']);
         expect(result.status, SourceHealthStatus.healthy);
         expect(result.reason, SourceHealthReason.streamsExtracted);
+        expect(result.mediaTransportValidated, isTrue);
         expect(result.extractedStreamCount, 4);
         expect(result.qualityLabels, <String>['1080p', '720p']);
         expect(result.containerLabels, <String>['hls', 'mp4']);
@@ -150,7 +156,7 @@ void main() {
         expect(result.categoryEvidence['series']?.streamCount, 2);
         expect(
           runtime.requestedStreamUrls,
-          contains('https://listing.example.test/episode-1'),
+          contains('https://listing.example.com/episode-1'),
         );
 
         final restored = SourceHealthCheckResult.fromJson(result.toJson());
@@ -230,12 +236,15 @@ void main() {
           case '/addon/stream/movie/tt12345.json':
             return _jsonResponse(200, <String, dynamic>{
               'streams': <Object?>[
-                <String, Object?>{
-                  'url': 'https://media.example.com/feature.m3u8',
-                  'name': '1080p',
-                },
+                <String, Object?>{'url':'https://media.example.com/feature.m3u8','name':'1080p'},
               ],
             });
+          case '/feature.m3u8':
+            return _response(200,'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nvariant/index.m3u8');
+          case '/variant/index.m3u8':
+            return _response(200,'#EXTM3U\n#EXTINF:4.0,\nsegment.ts\n#EXT-X-ENDLIST');
+          case '/variant/segment.ts':
+            return _rangeResponse();
           default:
             return _response(404, 'not found');
         }
@@ -250,12 +259,13 @@ void main() {
         expect(result.resultCount, 1);
         expect(result.extractedStreamCount, 1);
         expect(result.categoryEvidence['movies']?.status, SourceHealthStatus.healthy);
+        expect(result.mediaTransportValidated, isTrue);
         expect(
           adapter.requests.map((request) => request.uri.path),
           <String>[
-            '/addon/manifest.json',
-            '/addon/catalog/movie/popular.json',
-            '/addon/stream/movie/tt12345.json',
+            '/addon/manifest.json','/addon/catalog/movie/popular.json',
+            '/addon/stream/movie/tt12345.json','/feature.m3u8',
+            '/variant/index.m3u8','/variant/segment.ts',
           ],
         );
         expect(adapter.requests.every((request) => request.method == 'GET'), isTrue);
@@ -578,6 +588,53 @@ void main() {
     }
   });
 
+
+  test('DASH manifest validates one representation initialization resource', () async {
+    final adapter=_FakeHttpAdapter((request) {
+      if(request.uri.path=='/manifest.mpd') return _response(200,
+        r'<MPD><Period><AdaptationSet><Representation id="v1" bandwidth="200"><BaseURL>video/</BaseURL><SegmentTemplate initialization="init-$RepresentationID$.mp4"/></Representation></AdaptationSet></Period></MPD>');
+      if(request.uri.path=='/video/init-v1.mp4') return _rangeResponse();
+      return _response(404,'not found');
+    });
+    final runtime=_SingleStreamQuickJsProviderRuntime(streamUrl:'https://media.example.com/manifest.mpd',container:'mpd');
+    final probe=_probeWithAdapter(adapter,runtime:runtime);
+    const source=SourceManifest(id:'dash',name:'DASH',tags:<String>['movies'],
+      engine:SourceEngineDescriptor(rawType:'javascript',kind:SourceEngineKind.javascript,endpoint:'https://example.com/provider.js'));
+    try {
+      final result=await probe.checkVideoSource(source);
+      expect(result.status,SourceHealthStatus.healthy);
+      expect(result.mediaTransportValidated,isTrue);
+      expect(adapter.requests.map((r)=>r.uri.path),<String>['/manifest.mpd','/video/init-v1.mp4']);
+    } finally { probe.dispose(); }
+  });
+
+  test('progressive media that ignores Range remains Partial',() async {
+    final adapter=_FakeHttpAdapter((request)=>_response(200,'Range ignored'));
+    final runtime=_SingleStreamQuickJsProviderRuntime(streamUrl:'https://media.example.com/movie.mp4',container:'mp4');
+    final probe=_probeWithAdapter(adapter,runtime:runtime);
+    const source=SourceManifest(id:'range',name:'Range',tags:<String>['movies'],
+      engine:SourceEngineDescriptor(rawType:'javascript',kind:SourceEngineKind.javascript,endpoint:'https://example.com/provider.js'));
+    try {
+      final result=await probe.checkVideoSource(source);
+      expect(result.status,SourceHealthStatus.partial);
+      expect(result.extractedStreamCount,0);
+      expect(adapter.requests.single.headers.entries.any((h)=>h.key.toLowerCase()=='range'),isTrue);
+    } finally { probe.dispose(); }
+  });
+
+  test('old extraction-only Healthy sessions downgrade to Partial',() {
+    const source=SourceManifest(id:'old',name:'Old',tags:<String>['movies'],
+      engine:SourceEngineDescriptor(rawType:'javascript',kind:SourceEngineKind.javascript,endpoint:'https://example.com/provider.js'));
+    final restored=SourceHealthCheckResult.fromJson(_healthyResult(source).toJson());
+    final category=SourceHealthCategoryEvidence.fromJson(<String,dynamic>{
+      'category':'movies','resultCount':1,'streamCount':1,'elapsedMs':3,
+      'status':'healthy','reason':'streamsExtracted',
+    });
+    expect(restored.status,SourceHealthStatus.partial);
+    expect(restored.mediaTransportValidated,isFalse);
+    expect(category.status,SourceHealthStatus.partial);
+  });
+
   test('unsupported source engines remain not tested without network calls', () async {
     final adapter = _FakeHttpAdapter((request) => _response(200, 'unexpected'));
     final probe = _probeWithAdapter(adapter);
@@ -677,6 +734,10 @@ ResponseBody _response(
   Map<String, List<String>> headers = const <String, List<String>>{},
 }) => ResponseBody.fromString(text, status, headers: headers);
 
+ResponseBody _rangeResponse() => _response(206,'x',headers:<String,List<String>>{
+  'content-range':<String>['bytes 0-0/1024'],'content-length':<String>['1'],
+});
+
 ResponseBody _jsonResponse(int status, Map<String, dynamic> value) =>
     ResponseBody.fromString(
       jsonEncode(value),
@@ -686,12 +747,12 @@ ResponseBody _jsonResponse(int status, Map<String, dynamic> value) =>
       },
     );
 
-SourceHealthProbeService _probeWithAdapter(_FakeHttpAdapter adapter) {
+SourceHealthProbeService _probeWithAdapter(_FakeHttpAdapter adapter,{QuickJsProviderRuntime? runtime}) {
   final dio = Dio();
   dio.httpClientAdapter = adapter;
   return SourceHealthProbeService(
     dio: dio,
-    quickJsRuntime: _FakeQuickJsProviderRuntime(),
+    quickJsRuntime: runtime ?? _FakeQuickJsProviderRuntime(),
     hostPolicy: const SourceHostPolicy(resolveDns: false),
   );
 }
@@ -777,6 +838,25 @@ SourceHealthCheckResult _healthyResult(SourceManifest source) =>
       videoSource: source,
     );
 
+
+class _SingleStreamQuickJsProviderRuntime extends QuickJsProviderRuntime {
+  _SingleStreamQuickJsProviderRuntime({required this.streamUrl,required this.container});
+  final String streamUrl;
+  final String container;
+  @override
+  Future<dynamic> call(SourceManifest source,String method,List<Object?> arguments,
+      {Duration timeout=const Duration(seconds:65),CancelToken? cancelToken}) async {
+    switch(method) {
+      case 'getInfo': return <String,Object?>{'name':source.name};
+      case 'search': return <Map<String,Object?>>[<String,Object?>{'id':'sample','url':'https://listing.example.com/movie'}];
+      case 'getVideoSources': return <Map<String,Object?>>[<String,Object?>{'url':streamUrl,'container':container}];
+      default: throw UnsupportedError('Unexpected fake method: $method');
+    }
+  }
+  @override
+  void dispose() {}
+}
+
 class _SearchOnlyQuickJsProviderRuntime extends QuickJsProviderRuntime {
   @override
   Future<dynamic> call(
@@ -793,7 +873,7 @@ class _SearchOnlyQuickJsProviderRuntime extends QuickJsProviderRuntime {
         return <Map<String, Object?>>[
           <String, Object?>{
             'id': 'sample-series',
-            'url': 'https://listing.example.test/series',
+            'url': 'https://listing.example.com/series',
           },
         ];
       case 'getDetail':
