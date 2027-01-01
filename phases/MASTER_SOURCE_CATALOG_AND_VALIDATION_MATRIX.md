@@ -318,3 +318,5 @@ PHASE78 CI accepted on commit `edf5d3dfd96fe04736868d2c553761746b146cdc`: Androi
 - Diagnostic GET/HEAD requests retry at most once for 429/502/503/504. Retry-After is honored up to 2 seconds; longer requested delays are not retried early. Cloudflare challenge responses are not retried.
 - Existing SourceHostPolicy, response-size/receive-time limits, read-only source-state rules and Mihon exclusion remain unchanged.
 - Report: `PHASE80_BOUNDED_SOURCE_PROBE_CONCURRENCY_DEADLINES_AND_CANCELLATION.md`.
+
+- Concurrency tests distinguish the per-host maximum (2 requests to one host) from the global maximum (3 requests spread over different hosts).

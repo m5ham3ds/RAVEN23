@@ -743,13 +743,14 @@ void main() {
     Future<int> runBatch({
       required int perHostLimit,
       required int globalLimit,
+      required int expectedMaximum,
       required List<SourceManifest> sources,
     }) async {
       var active = 0;
       var maximumActive = 0;
       final release = Completer<void>();
       final reachedLimit = Completer<void>();
-      final expectedLimit = math.min(perHostLimit, globalLimit);
+      final expectedLimit = expectedMaximum;
       final adapter = _FakeHttpAdapter((request) async {
         active++;
         if (active > maximumActive) maximumActive = active;
@@ -794,7 +795,12 @@ void main() {
       ),
     );
     expect(
-      await runBatch(perHostLimit: 2, globalLimit: 4, sources: sharedHost),
+      await runBatch(
+        perHostLimit: 2,
+        globalLimit: 4,
+        expectedMaximum: 2,
+        sources: sharedHost,
+      ),
       2,
     );
 
@@ -811,7 +817,12 @@ void main() {
       ),
     );
     expect(
-      await runBatch(perHostLimit: 2, globalLimit: 3, sources: distinctHosts),
+      await runBatch(
+        perHostLimit: 2,
+        globalLimit: 3,
+        expectedMaximum: 3,
+        sources: distinctHosts,
+      ),
       3,
     );
   });

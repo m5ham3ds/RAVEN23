@@ -30,6 +30,6 @@ Only idempotent diagnostic GET/HEAD requests can be retried, once, for 429/502/5
 
 ## Deterministic coverage
 
-Fake-adapter tests validate global/per-host concurrency caps, one Retry-After=0 retry, no early retry when Retry-After exceeds the cap, per-source deadline cancellation, and batch cancellation. Controller regression verifies cancellation reaches its probe batch and leaves a partial session snapshot intact.
+Fake-adapter tests validate global/per-host concurrency caps independently, one Retry-After=0 retry, no early retry when Retry-After exceeds the cap, per-source deadline cancellation, and batch cancellation. Controller regression verifies cancellation reaches its probe batch and leaves a partial session snapshot intact.
 
 CI acceptance: pending Android Analyze/test/ABI/offline/ARM64 build and Laravel HTTP Integration for the implementation commit.
