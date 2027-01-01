@@ -659,6 +659,84 @@ void main() {
     expect(restored.mediaTransportValidated, isFalse);
   });
 
+
+  test('HTTPS HLS playlists cannot downgrade child requests to HTTP', () async {
+    final adapter = _FakeHttpAdapter((request) {
+      if (request.uri.path == '/master.m3u8') {
+        return _response(
+          200,
+          '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000\nhttp://media.example.com/variant.m3u8',
+        );
+      }
+      return _response(200, '#EXTM3U\n#EXTINF:4.0,\nsegment.ts');
+    });
+    final runtime = _SingleStreamQuickJsProviderRuntime(
+      streamUrl: 'https://media.example.com/master.m3u8',
+      container: 'hls',
+    );
+    final probe = _probeWithAdapter(adapter, runtime: runtime);
+    const source = SourceManifest(
+      id: 'https-downgrade',
+      name: 'HTTPS downgrade',
+      tags: <String>['movies'],
+      engine: SourceEngineDescriptor(
+        rawType: 'javascript',
+        kind: SourceEngineKind.javascript,
+        endpoint: 'https://example.com/provider.js',
+      ),
+    );
+    try {
+      final result = await probe.checkVideoSource(source);
+      expect(result.status, SourceHealthStatus.failed);
+      expect(
+        adapter.requests.map((request) => request.uri.toString()),
+        <String>['https://media.example.com/master.m3u8'],
+      );
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('DASH HTTPS MPD rejects an HTTP BaseURL without requesting it', () async {
+    final adapter = _FakeHttpAdapter((request) {
+      if (request.uri.path == '/manifest.mpd') {
+        return _response(
+          200,
+          '<MPD><BaseURL>http://media.example.com/video/</BaseURL>'
+          '<Period><AdaptationSet><Representation>'
+          '<SegmentTemplate initialization="init.mp4"/>'
+          '</Representation></AdaptationSet></Period></MPD>',
+        );
+      }
+      return _rangeResponse();
+    });
+    final runtime = _SingleStreamQuickJsProviderRuntime(
+      streamUrl: 'https://media.example.com/manifest.mpd',
+      container: 'mpd',
+    );
+    final probe = _probeWithAdapter(adapter, runtime: runtime);
+    const source = SourceManifest(
+      id: 'dash-https-downgrade',
+      name: 'DASH HTTPS downgrade',
+      tags: <String>['movies'],
+      engine: SourceEngineDescriptor(
+        rawType: 'javascript',
+        kind: SourceEngineKind.javascript,
+        endpoint: 'https://example.com/provider.js',
+      ),
+    );
+    try {
+      final result = await probe.checkVideoSource(source);
+      expect(result.status, SourceHealthStatus.failed);
+      expect(
+        adapter.requests.map((request) => request.uri.toString()),
+        <String>['https://media.example.com/manifest.mpd'],
+      );
+    } finally {
+      probe.dispose();
+    }
+  });
+
   test('unsupported source engines remain not tested without network calls', () async {
     final adapter = _FakeHttpAdapter((request) => _response(200, 'unexpected'));
     final probe = _probeWithAdapter(adapter);

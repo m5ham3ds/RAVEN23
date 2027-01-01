@@ -304,3 +304,6 @@ PHASE78 CI accepted on commit `edf5d3dfd96fe04736868d2c553761746b146cdc`: Androi
 - Report: PHASE79_BOUNDED_MEDIA_TRANSPORT_VALIDATION.md.
 
 - The legacy Healthy migration is scoped to video-source results; Mihon manga-source health records remain unaffected.
+
+- HLS variants/segments and DASH BaseURL/initialization references are rejected when they downgrade an HTTPS playlist/manifest to HTTP; deterministic tests assert the child request is never sent.
+- Removed the unused optional transport-validation constructor parameter that caused the first Phase79 strict-analysis warning.

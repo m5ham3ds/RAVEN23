@@ -15,7 +15,7 @@ A source is Healthy only when an actual sample URL returned by QuickJS or Stremi
 - At most two direct stream candidates are checked per category.
 
 ## Security and read-only invariants
-All URLs and redirects use SourceHostPolicy. Each response remains streamed and capped at 512 KiB; Range-ignored 200 responses are sampled only to 4 KiB. No provider headers are forwarded. No media is decoded, played, stored or promoted. Provider install state and PRIMARY/BACKUP order are unchanged.
+All URLs and redirects use SourceHostPolicy. HLS variants/segments and DASH BaseURL/initialization references cannot downgrade an HTTPS parent to HTTP. Each response remains streamed and capped at 512 KiB; Range-ignored 200 responses are sampled only to 4 KiB. No provider headers are forwarded. No media is decoded, played, stored or promoted. Provider install state and PRIMARY/BACKUP order are unchanged.
 
 ## Persisted-session migration
 Previous video Healthy results without mediaTransportValidated downgrade to Partial (or Reachable when no sample result existed); category evidence migrates similarly. Mihon manga-source health results are explicitly excluded from this video-only migration.
@@ -24,4 +24,4 @@ Previous video Healthy results without mediaTransportValidated downgrade to Part
 Fake-Dio fixtures cover QuickJS HLS/Range, Stremio master→variant→segment, DASH→initialization resource, Range-ignored HTTP 200 and legacy-result migration. No live providers are contacted.
 
 ## Deferred
-Next phase: shared global/per-host worker budgets, per-source deadlines, cancellation propagation and one bounded transient retry honoring Retry-After. CI acceptance is pending and does not imply device playback.
+Next phase: shared global/per-host worker budgets, per-source deadlines, cancellation propagation and one bounded transient retry honoring Retry-After. CI acceptance is pending and does not imply device playback. The transport-outcome helper now has an explicit non-validated default constructor so strict analysis has no unused optional parameter.

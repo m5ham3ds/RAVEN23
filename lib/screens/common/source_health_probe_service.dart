@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -1146,7 +1145,14 @@ class SourceHealthProbeService {
     var playlistUri = response.realUri;
     final variant = _firstHlsVariant(lines);
     if (variant != null) {
-      response = await _safeGet(playlistUri.resolve(variant));
+      final variantUri = playlistUri.resolve(variant);
+      if (playlistUri.scheme == 'https' && variantUri.scheme != 'https') {
+        return const _MediaProbeOutcome(
+          status: SourceHealthStatus.failed,
+          reason: SourceHealthReason.invalidEndpoint,
+        );
+      }
+      response = await _safeGet(variantUri);
       failure = _mediaHttpFailure(response);
       if (failure != null) return failure;
       lines = (response.data ?? '').replaceAll('\r','').split('\n').map((v)=>v.trim()).toList();
@@ -1155,7 +1161,14 @@ class SourceHealthProbeService {
     }
     final segment = _firstHlsSegment(lines);
     if (segment == null) return const _MediaProbeOutcome();
-    return _validateRange(playlistUri.resolve(segment));
+    final segmentUri = playlistUri.resolve(segment);
+    if (playlistUri.scheme == 'https' && segmentUri.scheme != 'https') {
+      return const _MediaProbeOutcome(
+        status: SourceHealthStatus.failed,
+        reason: SourceHealthReason.invalidEndpoint,
+      );
+    }
+    return _validateRange(segmentUri);
   }
 
   String? _firstHlsVariant(List<String> lines) {
@@ -1204,6 +1217,12 @@ class SourceHealthProbeService {
       final text=_xmlChild(node,'BaseURL')?.innerText.trim();
       if (text!=null && text.isNotEmpty) base=base.resolve(text);
     }
+    if (response.realUri.scheme == 'https' && base.scheme != 'https') {
+      return const _MediaProbeOutcome(
+        status: SourceHealthStatus.failed,
+        reason: SourceHealthReason.invalidEndpoint,
+      );
+    }
     String? initialization;
     String? byteRange;
     final template=_xmlChild(representation,'SegmentTemplate') ??
@@ -1236,7 +1255,14 @@ class SourceHealthProbeService {
       return _validateRange(base,range:'bytes=$byteRange');
     }
     if (byteRange!=null && !RegExp(r'^\d+-\d+$').hasMatch(byteRange)) return const _MediaProbeOutcome();
-    return _validateRange(base.resolve(initialization),range:byteRange==null?'bytes=0-0':'bytes=$byteRange');
+    final initializationUri=base.resolve(initialization);
+    if (response.realUri.scheme == 'https' && initializationUri.scheme != 'https') {
+      return const _MediaProbeOutcome(
+        status: SourceHealthStatus.failed,
+        reason: SourceHealthReason.invalidEndpoint,
+      );
+    }
+    return _validateRange(initializationUri,range:byteRange==null?'bytes=0-0':'bytes=$byteRange');
   }
 
   XmlElement? _xmlChild(XmlElement? parent,String name) {
@@ -2495,10 +2521,17 @@ class _MediaValidationSummary {
   final _MediaProbeOutcome? failure;
 }
 class _MediaProbeOutcome {
-  const _MediaProbeOutcome({this.validated=false,this.status=SourceHealthStatus.partial,
-    this.reason=SourceHealthReason.streamExtractionFailed,this.httpStatusCode});
-  const _MediaProbeOutcome.validated() : validated=true,status=SourceHealthStatus.healthy,
-    reason=SourceHealthReason.streamsExtracted,httpStatusCode=null;
+  const _MediaProbeOutcome({
+    this.status = SourceHealthStatus.partial,
+    this.reason = SourceHealthReason.streamExtractionFailed,
+    this.httpStatusCode,
+  }) : validated = false;
+
+  const _MediaProbeOutcome.validated()
+      : validated = true,
+        status = SourceHealthStatus.healthy,
+        reason = SourceHealthReason.streamsExtracted,
+        httpStatusCode = null;
   final bool validated;
   final SourceHealthStatus status;
   final SourceHealthReason reason;
