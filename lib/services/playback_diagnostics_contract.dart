@@ -238,7 +238,7 @@ class PlaybackDiagnosticsEvent {
       eventType: PlaybackDiagnosticsEventType.providerHealthResult,
       mediaType: PlaybackDiagnosticsMediaType.other,
       surface: PlaybackDiagnosticsSurface.other,
-      providerKey: PlaybackDiagnosticsEvent.provider(engineLabel, 'other'),
+      providerKey: PlaybackDiagnosticsEvent.parseProvider(engineLabel, 'other'),
       failureCategory: failureCategory,
       reasonCode: reasonCode,
       outcome: outcome,
@@ -266,9 +266,9 @@ class PlaybackDiagnosticsEvent {
       eventId: eventId,
       occurredAt: occurredAt,
       eventType: eventType,
-      mediaType: mediaType(context.mediaType),
-      surface: surface(context.surface),
-      providerKey: provider(context.provider, context.mediaType),
+      mediaType: parseMediaType(context.mediaType),
+      surface: parseSurface(context.surface),
+      providerKey: parseProvider(context.provider, context.mediaType),
       failureCategory: failureCategory,
       reasonCode: reasonCode,
       outcome: outcome,
@@ -278,11 +278,11 @@ class PlaybackDiagnosticsEvent {
       bufferCount: measurement.bufferCount,
       errorCount: measurement.errorCount,
       sourceSwitchCount: context.sourceSwitches,
-      networkClass: networkClass(context.connectionType),
+      networkClass: parseNetworkClass(context.connectionType),
     );
   }
 
-  static PlaybackDiagnosticsMediaType mediaType(String raw) {
+  static PlaybackDiagnosticsMediaType parseMediaType(String raw) {
     final value = raw.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
     return switch (value) {
       'movie' || 'movies' => PlaybackDiagnosticsMediaType.movie,
@@ -293,7 +293,7 @@ class PlaybackDiagnosticsEvent {
     };
   }
 
-  static PlaybackDiagnosticsSurface surface(String raw) {
+  static PlaybackDiagnosticsSurface parseSurface(String raw) {
     final value = raw.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
     return switch (value) {
       'tv' || 'android_tv' || 'television' => PlaybackDiagnosticsSurface.tv,
@@ -302,7 +302,7 @@ class PlaybackDiagnosticsEvent {
     };
   }
 
-  static PlaybackDiagnosticsProvider provider(String raw, String mediaType) {
+  static PlaybackDiagnosticsProvider parseProvider(String raw, String mediaType) {
     if (_mediaType(mediaType) == PlaybackDiagnosticsMediaType.liveTv) {
       return PlaybackDiagnosticsProvider.liveTv;
     }
@@ -322,7 +322,7 @@ class PlaybackDiagnosticsEvent {
     return PlaybackDiagnosticsProvider.other;
   }
 
-  static PlaybackDiagnosticsNetworkClass networkClass(String raw) {
+  static PlaybackDiagnosticsNetworkClass parseNetworkClass(String raw) {
     final value = raw.trim().toLowerCase();
     if (value.isEmpty || value == 'unknown') {
       return PlaybackDiagnosticsNetworkClass.unknown;
@@ -423,9 +423,9 @@ PlaybackDiagnosticsEvent buildSubtitleFailureDiagnosticEvent({
   final count = failedCount.clamp(1, PlaybackDiagnosticsEvent.maxCount).toInt();
   return PlaybackDiagnosticsEvent(
     eventType: PlaybackDiagnosticsEventType.subtitleFailure,
-    mediaType: PlaybackDiagnosticsEvent.mediaType(context.mediaType),
-    surface: PlaybackDiagnosticsEvent.surface(context.surface),
-    providerKey: PlaybackDiagnosticsEvent.provider(
+    mediaType: PlaybackDiagnosticsEvent.parseMediaType(context.mediaType),
+    surface: PlaybackDiagnosticsEvent.parseSurface(context.surface),
+    providerKey: PlaybackDiagnosticsEvent.parseProvider(
       context.provider,
       context.mediaType,
     ),
@@ -438,7 +438,7 @@ PlaybackDiagnosticsEvent buildSubtitleFailureDiagnosticEvent({
     bufferCount: 0,
     errorCount: count,
     sourceSwitchCount: context.sourceSwitches.clamp(0, PlaybackDiagnosticsEvent.maxCount).toInt(),
-    networkClass: PlaybackDiagnosticsEvent.networkClass(context.connectionType),
+    networkClass: PlaybackDiagnosticsEvent.parseNetworkClass(context.connectionType),
   );
 }
 
