@@ -5,7 +5,7 @@ RAVEN23 — PHASE77: evidence-based source health and per-category outcomes (202
 - test/provider_health_session_controller_test.dart — add fake QuickJS contract regressions for successful stream extraction, zero results, mixed Movie/Series results, HTTP 429 and legacy result migration.
 - phases/PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md, current master status, implementation tracker, source validation matrix and mandatory scan guardrails updated.
 
-PHASE77 source CI is pending for its own commit. No stream playback claim is made; bounded media validation and engine-specific test depth remain later work.
+PHASE77 CI accepted on main head 46e246c8632fb0a6f70bb8584db2fc51219f5c1f: Android #53093533865 passed 35/35 steps with 899 focused Flutter tests and ARM64 APK artifact #18383059051 (45,228,370-byte archive); Laravel HTTP Integration #53092937582 passed against the final implementation code commit. CI uses development signing and does not prove physical-device playback. No stream playback claim is made; bounded media validation and engine-specific test depth remain later work.
 
 ---
 

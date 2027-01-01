@@ -265,3 +265,12 @@ OpenStream's two Beta Movie/Series adapters and five Beta Anime adapters remain 
 - Every QuickJS category evidence record stores result count, extracted stream count, elapsed time, status, reason and HTTP status when supplied. Empty results must never be treated as stream success.
 - Existing Phase76 read-only scan invariant remains mandatory: this audit changes no provider installation, disabled-default override or PRIMARY/BACKUP preference.
 - The Phase77 UI is explicit that reachability/extraction are not playback proof. Stremio and website adapters still report only the evidence their current probes actually gather.
+
+
+## PHASE77 CI acceptance (2027-01-01)
+
+- Final main head: `46e246c8632fb0a6f70bb8584db2fc51219f5c1f`.
+- Android run [#53093533865](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865): all 35 steps passed, including 899 focused Flutter tests, Flutter Analyze, Android ABI/offline contracts, ARM64 APK build and ABI/size audit.
+- ARM64 APK artifact [#18383059051](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865): archive size 45,228,370 bytes.
+- Laravel HTTP Integration [#53092937582](https://github.com/m5ham3ds/RAVEN23/actions/runs/53092937582): passed against implementation head before the final test-only adjustment.
+- This is CI acceptance only. Extracted URLs are not claimed to be fetched, decoded, or played on a physical device.

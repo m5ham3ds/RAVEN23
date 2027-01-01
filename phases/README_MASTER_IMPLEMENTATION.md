@@ -1,13 +1,13 @@
 # Current verified main status — 1 January 2027
 
-PHASE76 is accepted on main at afdbc105b9294f1cd134257bd440b0d90d05f626. Its read-only catalogue audit passed its own full CI gate:
-- Android [#53088737730](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730): formatting, Flutter Analyze, focused Flutter tests, Android ABI/offline tests, ARM64 Release APK build, ABI/size audit and artifact upload all passed.
-- Laravel HTTP Integration [#53088737761](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737761): PASS.
-- APK artifact [RAVEN23-apk / #18382310625](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730): archive size 45,222,458 bytes.
+**PHASE76 accepted** at `afdbc105b9294f1cd134257bd440b0d90d05f626`. Its read-only catalogue audit passed Android CI [#53088737730](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730), Laravel HTTP Integration [#53088737761](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737761), ARM64 APK build, ABI/size audit and artifact upload. Artifact `RAVEN23-apk` [#18382310625](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730), archive size 45,222,458 bytes.
 
-The CI artifact uses the development-signing configuration. This is not physical-device acceptance or a production-signed distribution build.
+**PHASE77 accepted on the current main head** `46e246c8632fb0a6f70bb8584db2fc51219f5c1f`.
+- Final Android CI [#53093533865](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865): **35/35 steps passed**, including formatting, Flutter Analyze, 899 focused Flutter tests, Android ABI/offline contracts, ARM64 APK build, ABI/size audit and artifact upload.
+- APK artifact `RAVEN23-apk` [#18383059051](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865): archive size 45,228,370 bytes.
+- Laravel HTTP Integration [#53092937582](https://github.com/m5ham3ds/RAVEN23/actions/runs/53092937582): passed against the final implementation code commit `179231e9ba37ad808ea3d0afb1c0b6a0f33fbc23`; the later `46e246c` commit only updates a Flutter regression expectation and category assertions.
 
-PHASE77 adds evidence-based source statuses and category-level outcomes. Its implementation and regression tests are recorded below; its new commit requires its own CI gate before acceptance.
+Artifacts use the CI development-signing configuration. CI does not imply physical-device installation/playback or production-signing acceptance.
 
 ---
 
@@ -18,9 +18,10 @@ PHASE77 adds evidence-based source statuses and category-level outcomes. Its imp
 - Search results without an extracted stream, or mixed category outcomes, are Partial. Each tested category retains its own result count, stream count, elapsed time, status, reason and HTTP code when available.
 - Authentication/configuration outcomes, temporary Cloudflare/rate-limit blocks, hard failures and unsupported/not-tested engines are represented separately.
 - The UI shows category evidence rather than collapsing a successful Movie query over a failed Series query. Existing saved false-positive healthy search-only rows are migrated when restored.
-- Added focused tests for zero-result searches, mixed category outcomes, HTTP 429 classification and legacy-session migration.
+- Added five QuickJS regression tests for zero-result searches, successful sample extraction, mixed category outcomes, HTTP 429 classification and legacy-session migration; updated the existing extraction-failure expectation and category evidence assertions.
+- The endpoint-only user view has a separate Reachable/Issues summary; it no longer presents endpoint checks as failed stream extraction.
 - This phase does not claim that an extracted URL played. Stremio/VidKing/Web Embed/Anime Site probe depth, actual bounded media validation, shared per-host budgets and retry policy remain later work.
-- Phase77 CI: pending for its own commit. Details: [PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md](PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md).
+- Phase77 CI: **PASS** — Android [#53093533865](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865), 899 tests passed and ARM64 APK artifact [#18383059051](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865); Laravel HTTP Integration [#53092937582](https://github.com/m5ham3ds/RAVEN23/actions/runs/53092937582). Details: [PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md](PHASE77_EVIDENCE_BASED_SOURCE_HEALTH.md).
 
 ---
 
@@ -33,7 +34,7 @@ PHASE77 adds evidence-based source statuses and category-level outcomes. Its imp
 - Provider-install state and disabled-default overrides remain unchanged. Non-installed safe catalogue providers are still checked through their SourceManifest.
 - The UI reports “safe catalogue sources included in the audit”, not “activated sources”, and its confirmation explains the read-only behavior.
 - Regression coverage verifies no install/uninstall/priority mutation APIs are called and verifies persisted install/disabled/PRIMARY/BACKUP values remain unchanged.
-- Phase76 validation: pending for this commit. Details: [PHASE76_READ_ONLY_SOURCE_CATALOG_HEALTH_AUDIT.md](PHASE76_READ_ONLY_SOURCE_CATALOG_HEALTH_AUDIT.md).
+- Phase76 validation: **PASS** — Android [#53088737730](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730), Laravel HTTP Integration [#53088737761](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737761), ARM64 APK artifact [#18382310625](https://github.com/m5ham3ds/RAVEN23/actions/runs/53088737730). Details: [PHASE76_READ_ONLY_SOURCE_CATALOG_HEALTH_AUDIT.md](PHASE76_READ_ONLY_SOURCE_CATALOG_HEALTH_AUDIT.md).
 
 ---
 

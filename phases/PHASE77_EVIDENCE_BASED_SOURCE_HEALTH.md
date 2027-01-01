@@ -70,6 +70,20 @@ Added five tests to the existing focused CI test file test/provider_health_sessi
 
 The tests use a fake QuickJS runtime; they verify classification and persistence contracts, not live provider behavior.
 
-## 7. Validation boundary
+## 7. Validation and CI acceptance
 
-PHASE77's own formatting, Flutter Analyze, focused test, Android ABI/offline contracts, ARM64 APK build/audit and Laravel HTTP integration must pass before this phase is accepted. No CI success or APK artifact is claimed by this report until the new commit's actions finish. A successful CI run will still not substitute for physical-device installation or actual stream playback verification.
+PHASE77 is accepted by its source CI gate on the final main head:
+
+- Final implementation/test head: `46e246c8632fb0a6f70bb8584db2fc51219f5c1f`.
+- Android CI [run #53093533865](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865): **35/35 steps passed**. Scoped Dart formatting, Flutter Analyze, focused Flutter tests, Gradle Wrapper generation, Android ABI/offline contract tests, ARM64 Release APK build, ABI/size audit and artifact uploads all passed.
+- The focused Flutter log ended with **899 tests passed**. It includes the five new QuickJS tests plus the updated legacy extraction-failure test.
+- APK artifact [`RAVEN23-apk`, ID 18383059051](https://github.com/m5ham3ds/RAVEN23/actions/runs/53093533865): uploaded archive size **45,228,370 bytes**.
+- Laravel HTTP Integration [run #53092937582](https://github.com/m5ham3ds/RAVEN23/actions/runs/53092937582): passed against the final implementation commit `179231e9ba37ad808ea3d0afb1c0b6a0f33fbc23`. The only later commit changed a Flutter test expectation and added category assertions.
+
+### CI failures found and repaired
+
+1. Android run `53092503008` failed Flutter Analyze because the source-removal sheet had a second exhaustive reason switch that did not include the two new reasons. Both localized cases were added in `179231e9ba37ad808ea3d0afb1c0b6a0f33fbc23`.
+2. Android run `53092937566` then exposed one stale legacy assertion expecting `attention` for search results without extracted streams. The intended Phase77 state is `partial`; the assertion was updated and per-category evidence added in `46e246c8632fb0a6f70bb8584db2fc51219f5c1f`.
+3. Final Android run `53093533865` passed all configured gates.
+
+The successful CI artifact uses the repository's CI development-signing configuration. CI does not establish physical-device installation, production-signing compatibility, stream URL reachability, decoding or playback. Those remain separate verification boundaries.
