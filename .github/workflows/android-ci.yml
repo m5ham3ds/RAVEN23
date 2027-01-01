@@ -360,6 +360,7 @@ jobs:
             test/subtitle_failure_diagnostic_test.dart
             test/subtitle_selection_engine_test.dart
             test/language_names_test.dart
+            test/app_locale_test.dart
             test/subtitle_file_normalizer_test.dart
             test/subtitle_options_test.dart
             test/subtitle_playback_store_test.dart

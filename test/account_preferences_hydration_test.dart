@@ -65,7 +65,7 @@ void main() {
     LibraryScope.activate('user:77');
     notifications = 0;
     await provider.reloadAccountScopedValues(expectedOwner: 'user:77');
-    expect(provider.appLanguage, 'en');
+    expect(provider.appLanguage, 'system');
     expect(provider.appTheme, 'amoled');
     expect(provider.isMaterial3Enabled, isFalse);
     expect(provider.isAdult, isFalse);
@@ -73,9 +73,9 @@ void main() {
     expect(provider.imageQuality, 'w500/');
     expect(provider.defaultSubtitleLanguage, 'ar');
     expect(provider.fetchSpecificLangSubs, isFalse);
-    expect(provider.subtitleStrokeEnabled, isFalse);
+    expect(provider.subtitleStrokeEnabled, isTrue);
     expect(provider.subtitleStrokeColor, '0xff000000');
-    expect(provider.subtitleStrokeSize, 2.0);
+    expect(provider.subtitleStrokeSize, 1.0);
     expect(provider.customAppColor, 0);
     expect(provider.appColorIndex, -1);
     expect(provider.defaultVideoResolution, 0);

@@ -1,7 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:provider/provider.dart';
 
 import '../../design/app_palette.dart';
 import '../../design/app_tokens.dart';
@@ -65,14 +65,16 @@ class AppLanguageChoose extends StatelessWidget {
                     label: tr('system'),
                     leading: Icon(PhosphorIcons.deviceMobile()),
                     selected: settings.appLanguage == 'system',
-                    onTap: () {
+                    onTap: () async {
                       settings.appLanguage = 'system';
-                      EasyLocalization.of(context)!.setLocale(
+                      final localization = EasyLocalization.of(context)!;
+                      await localization.setLocale(
                         Translation.resolveAppLocale(
                           'system',
                           WidgetsBinding.instance.platformDispatcher.locales,
                         ),
                       );
+                      await localization.deleteSaveLocale();
                     },
                   ),
                   for (final language in appLanguageChoices())

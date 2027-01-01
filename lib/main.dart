@@ -440,24 +440,23 @@ void main() async {
           path: 'assets/translations',
           fallbackLocale: Translation.all[0],
           // SettingsProvider is the single source of truth for language
-          // preference. System mode is resolved again on each app launch.
-          saveLocale: false,
+          // preference. A saved locale is cleared whenever System mode is active.
           startLocale: Translation.resolveAppLocale(
             settingsProvider.appLanguage,
             WidgetsBinding.instance.platformDispatcher.locales,
           ),
           child: _SystemLocaleObserver(
             child: Raven23App(
-            settingsProvider: settingsProvider,
-            recentProvider: recentProvider,
-            bookmarkProvider: bookmarkProvider,
-            appDependencyProvider: appDependencyProvider,
-            devicePresentation: devicePresentation,
-            configController: configController,
-            backendConfigController: backendConfig,
-            adsController: adsController,
-            notifications: notifications,
-            firebaseSession: firebaseSession,
+              settingsProvider: settingsProvider,
+              recentProvider: recentProvider,
+              bookmarkProvider: bookmarkProvider,
+              appDependencyProvider: appDependencyProvider,
+              devicePresentation: devicePresentation,
+              configController: configController,
+              backendConfigController: backendConfig,
+              adsController: adsController,
+              notifications: notifications,
+              firebaseSession: firebaseSession,
             ),
           ),
         ),
@@ -465,7 +464,6 @@ void main() async {
     ),
   );
 }
-
 
 /// Keeps System language mode in sync when the device locale changes while
 /// RAVEN23 remains open.
@@ -490,12 +488,42 @@ class _SystemLocaleObserverState extends State<_SystemLocaleObserver>
   void didChangeLocales(List<Locale>? locales) {
     super.didChangeLocales(locales);
     if (!mounted || settingsProvider.appLanguage != 'system') return;
+    unawaited(_applySystemLocale(locales));
+  }
+
+  bool _didCheckLegacyDefault = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_didCheckLegacyDefault) return;
+    _didCheckLegacyDefault = true;
+
+    // Older builds persisted English as the inherited default even when the
+    // user never selected it. A missing EasyLocalization savedLocale tells us
+    // this was not an explicit English choice, so migrate it to System.
+    final localization = EasyLocalization.of(context);
+    if (settingsProvider.appLanguage == 'en' &&
+        localization?.savedLocale == null) {
+      settingsProvider.appLanguage = 'system';
+      unawaited(_applySystemLocale(null));
+    }
+  }
+
+  Future<void> _applySystemLocale(List<Locale>? locales) async {
+    if (!mounted || settingsProvider.appLanguage != 'system') return;
+    final localization = EasyLocalization.of(context);
+    if (localization == null) return;
 
     final resolved = Translation.resolveAppLocale(
       'system',
       locales ?? WidgetsBinding.instance.platformDispatcher.locales,
     );
-    EasyLocalization.of(context)?.setLocale(resolved);
+    await localization.setLocale(resolved);
+    if (!mounted || settingsProvider.appLanguage != 'system') return;
+    // Do not persist a single resolved language; System mode must be resolved
+    // again when the app or device locale changes.
+    await localization.deleteSaveLocale();
   }
 
   @override
