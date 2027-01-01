@@ -111,8 +111,15 @@ class UnifiedSourceService {
   /// Returns installed sources with a registered runtime. Unsupported
   /// manifest types stay visible in repository management, but are not
   /// advertised as playable providers.
-  Future<List<SourceManifest>> installedPlayableSources() async {
-    final snapshot = await _repositories.sync();
+  Future<List<SourceManifest>> installedPlayableSources({
+    bool cacheFirst = false,
+  }) async {
+    // Ordinary Provider health uses a verified local snapshot only. It must
+    // not refresh every configured repository or discover the full catalogue.
+    final snapshot = await _repositories.sync(
+      cacheFirst: cacheFirst,
+      refreshIfStale: !cacheFirst,
+    );
     final sources =
         snapshot.sources.where((source) => _engines.supports(source)).toList()
           ..sort(_compareRankedSources);

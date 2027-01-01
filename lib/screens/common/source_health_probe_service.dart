@@ -471,6 +471,106 @@ class SourceHealthProbeService {
     }
   }
 
+  /// A lightweight, content-independent availability probe for the
+  /// providers already installed on this device. It checks the endpoint only:
+  /// it never runs scraper code, performs title searches, extracts streams,
+  /// refreshes repositories, or inspects Mihon add-ons.
+  Future<SourceHealthCheckResult> checkProviderEndpoint(
+    SourceManifest source,
+  ) async {
+    final watch = Stopwatch()..start();
+    try {
+      if (source.requiresLiveTvAdapter) {
+        return _result(
+          source,
+          status: SourceHealthStatus.unsupported,
+          reason: SourceHealthReason.unsupportedEngine,
+          watch: watch,
+        );
+      }
+
+      switch (source.engine.kind) {
+        case SourceEngineKind.javascript:
+          final endpoint = source.engine.endpoint.trim().isNotEmpty
+              ? source.engine.endpoint.trim()
+              : (source.homepage ?? '');
+          return await _checkWebsite(source, endpoint, watch);
+        case SourceEngineKind.stremio:
+          return await _checkWebsite(
+            source,
+            _stremioManifestUri(source.engine.endpoint).toString(),
+            watch,
+          );
+        case SourceEngineKind.vidkingDirect:
+          return await _checkVidkingDirect(source, watch);
+        case SourceEngineKind.vidkingWebView:
+          return await _checkWebsite(
+            source,
+            'https://www.vidking.net/',
+            watch,
+          );
+        case SourceEngineKind.webEmbed:
+          return await _checkWebEmbed(source, watch);
+        case SourceEngineKind.animeSite:
+          return await _checkWebsite(
+            source,
+            _originUrl(source.homepage ?? source.engine.endpoint),
+            watch,
+          );
+        case SourceEngineKind.httpJson:
+        case SourceEngineKind.legacyScraperApi:
+        case SourceEngineKind.native:
+        case SourceEngineKind.unsupported:
+          return _result(
+            source,
+            status: SourceHealthStatus.unsupported,
+            reason: SourceHealthReason.unsupportedEngine,
+            watch: watch,
+          );
+      }
+    } catch (error) {
+      final failure = _classifyError(error);
+      return _result(
+        source,
+        status: failure.status,
+        reason: failure.reason,
+        httpStatusCode: failure.httpStatusCode,
+        watch: watch,
+      );
+    }
+  }
+
+  Future<List<SourceHealthCheckResult>> checkProviderEndpoints(
+    List<SourceManifest> sources, {
+    void Function(int completed, int total)? onProgress,
+    void Function(SourceManifest source, SourceHealthCheckResult result)?
+    onResult,
+  }) async {
+    if (sources.isEmpty) return const <SourceHealthCheckResult>[];
+    final results = List<SourceHealthCheckResult?>.filled(sources.length, null);
+    var next = 0;
+    var completed = 0;
+    final workerCount = math.min(3, sources.length).toInt();
+
+    Future<void> worker() async {
+      while (true) {
+        final index = next++;
+        if (index >= sources.length) return;
+        final source = sources[index];
+        final result = await checkProviderEndpoint(source);
+        results[index] = result;
+        onResult?.call(source, result);
+        completed++;
+        onProgress?.call(completed, sources.length);
+      }
+    }
+
+    await Future.wait(
+      List<Future<void>>.generate(workerCount, (_) => worker()),
+    );
+    return results.whereType<SourceHealthCheckResult>().toList(growable: false);
+  }
+
   Future<SourceHealthCheckResult> _checkQuickJs(
     SourceManifest source,
     Stopwatch watch,

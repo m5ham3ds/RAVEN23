@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:raven23/design/app_press_feedback.dart';
@@ -14,9 +15,11 @@ import '../../manga/mihon/mihon_runtime.dart';
 import '../../manga/mihon/mihon_source_browser_screen.dart';
 import '../../mobile/widgets/details_parts.dart';
 import '../../mobile/widgets/page_kit.dart';
+import '../../presentation/session/session_view_model.dart';
 import '../../video_providers/unified/source_manifest.dart';
 import '../../video_providers/unified/source_priority_manager.dart';
 import '../../video_providers/unified/unified_source_service.dart';
+import 'provider_health_session_controller.dart';
 import 'quickjs_source_settings_dialog.dart';
 import 'source_health_probe_service.dart';
 import 'source_health_session_controller.dart';
@@ -32,13 +35,17 @@ class ServerStatusScreen extends StatefulWidget {
 class _ServerStatusScreenState extends State<ServerStatusScreen> {
   final SourceHealthSessionController _session =
       SourceHealthSessionController.instance;
+  final ProviderHealthSessionController _providerSession =
+      ProviderHealthSessionController.instance;
+  bool? _isAdmin;
   final UnifiedSourceService _sourceService = UnifiedSourceService();
   final MihonRuntimeService _mihonRuntime = MihonRuntimeService.instance;
   bool _removing = false;
 
   bool get _checkingVideo => _session.isRunning && !_session.videoPhaseComplete;
   bool get _checkingMihon => _session.isRunning && !_session.mihonPhaseComplete;
-  bool get _checking => _session.isRunning;
+  bool get _checking =>
+      _isAdmin == true ? _session.isRunning : _providerSession.isRunning;
   String? get _videoError => _session.videoError;
   String? get _repositoryWarning => _session.repositoryWarning;
   String? get _mihonError => _session.mihonError;
@@ -53,7 +60,44 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
   void initState() {
     super.initState();
     _session.addListener(_onSessionChanged);
-    unawaited(_session.initialize().then((_) => _session.ensureStarted()));
+    _providerSession.addListener(_onSessionChanged);
+    unawaited(_resolveAccessAndStartHealthCheck());
+  }
+
+  /// Laravel is the authority for this decision. A normal RAVEN23 bearer
+  /// token can only read a boolean capability; it never becomes an ADMIN
+  /// session and cannot be used to call the ADMIN application endpoints.
+  Future<void> _resolveAccessAndStartHealthCheck() async {
+    final session = context.read<SessionViewModel>();
+    final userId = session.user?.id;
+    final token = session.token;
+    var allowed = false;
+    if (userId != null && token != null && token.isNotEmpty) {
+      final result = await session.repository.adminAccess();
+      allowed = result.when(ok: (value) => value, err: (_) => false);
+    }
+    if (!mounted ||
+        session.user?.id != userId ||
+        session.token != token) {
+      return;
+    }
+    setState(() => _isAdmin = allowed);
+
+    if (allowed) {
+      // Only an account Laravel confirms as eligible for the ADMIN app may
+      // start the full SOURCE CATALOG + Mihon deep scan.
+      await _session.initialize();
+      if (mounted && _isAdmin == true) {
+        await _session.ensureStarted();
+      }
+    } else {
+      // Ordinary users get a separate, cache-only endpoint check for the
+      // providers already installed on this device. No add-on scan runs.
+      await _providerSession.initialize();
+      if (mounted && _isAdmin == false) {
+        await _providerSession.ensureStarted();
+      }
+    }
   }
 
   @override
@@ -61,6 +105,7 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
     // The app-wide session owns its probe runtime. Popping this route must not
     // cancel an in-progress check or dispose the JavaScript engine.
     _session.removeListener(_onSessionChanged);
+    _providerSession.removeListener(_onSessionChanged);
     super.dispose();
   }
 
@@ -69,7 +114,7 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
   }
 
   Future<void> _confirmAndRunCheck() async {
-    if (_session.isRunning || _removing) return;
+    if (_isAdmin != true || _session.isRunning || _removing) return;
     var confirmed = true;
     if (_session.hasResults || _session.hasRun) {
       confirmed =
@@ -102,7 +147,48 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
           ) ??
           false;
     }
-    if (confirmed) await _session.start(force: true);
+    if (confirmed && _isAdmin == true) await _session.start(force: true);
+  }
+
+  Future<void> _confirmAndRunProviderCheck() async {
+    if (_isAdmin != false || _providerSession.isRunning || _removing) return;
+    var confirmed = true;
+    if (_providerSession.hasResults || _providerSession.hasRun) {
+      confirmed =
+          await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: Text(
+                _isArabic
+                    ? 'إعادة فحص حالة السيرفرات؟'
+                    : 'Check provider status again?',
+              ),
+              content: Text(
+                _isArabic
+                    ? 'سيتم اختبار عناوين السيرفرات المثبتة على هذا الجهاز فقط. هذا فحص اتصال خفيف؛ لن يتم تحديث المستودعات أو فحص إضافات Mihon أو تشغيل الفحص الشامل.'
+                    : 'Only the endpoints of providers already installed on this device will be checked. This is a lightweight availability check; repositories will not be refreshed, Mihon add-ons will not be scanned, and the full deep check will not run.',
+              ),
+              actions: <Widget>[
+                AppPressFeedback(
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: Text(tr('cancel')),
+                  ),
+                ),
+                AppPressFeedback(
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: Text(_isArabic ? 'ابدأ الفحص' : 'Start check'),
+                  ),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+    }
+    if (confirmed && _isAdmin == false) {
+      await _providerSession.start(force: true);
+    }
   }
 
   bool get _isArabic => Localizations.localeOf(context).languageCode == 'ar';
@@ -110,6 +196,7 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
   List<SourceHealthCheckResult> get _problemResults => _session.problemResults;
 
   Future<void> _openFailedSources() async {
+    if (_isAdmin != true) return;
     final failed = _problemResults;
     if (failed.isEmpty || _removing) return;
     await showModalBottomSheet<void>(
@@ -126,6 +213,7 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
   }
 
   Future<void> _openFailedSource(SourceHealthCheckResult result) async {
+    if (_isAdmin != true) return;
     final mihonSource = result.mihonSource;
     if (mihonSource != null) {
       await Navigator.of(context).push<void>(
@@ -285,7 +373,9 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
   Future<bool> _removeSelectedSources(
     List<SourceHealthCheckResult> selected,
   ) async {
-    if (selected.isEmpty || _removing || !mounted) return false;
+    if (_isAdmin != true || selected.isEmpty || _removing || !mounted) {
+      return false;
+    }
     final videoSources = selected
         .map((result) => result.videoSource)
         .whereType<SourceManifest>()
@@ -388,41 +478,62 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final checking = _checking;
+    if (_isAdmin == null) {
+      return Scaffold(
+        backgroundColor: palette.page,
+        appBar: PageAppBar(title: tr('check_server'), contentWidth: 900),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final isAdmin = _isAdmin == true;
     return DefaultTabController(
-      length: 2,
+      length: isAdmin ? 2 : 1,
       child: Scaffold(
         backgroundColor: palette.page,
         appBar: PageAppBar(
           title: tr('check_server'),
           contentWidth: 900,
-          bottom: TabBar(
-            indicatorColor: palette.foreground,
-            labelColor: palette.foreground,
-            unselectedLabelColor: palette.mutedText,
-            tabs: <Widget>[
-              Tab(text: tr('provider_health_overview')),
-              Tab(text: tr('source_manager')),
-            ],
-          ),
+          bottom: isAdmin
+              ? TabBar(
+                  indicatorColor: palette.foreground,
+                  labelColor: palette.foreground,
+                  unselectedLabelColor: palette.mutedText,
+                  tabs: <Widget>[
+                    Tab(text: tr('provider_health_overview')),
+                    Tab(text: tr('source_manager')),
+                  ],
+                )
+              : null,
           actions: <Widget>[
             AppPressFeedback(
               child: IconButton(
-                onPressed: checking || _removing ? null : _confirmAndRunCheck,
-                tooltip: _isArabic
-                    ? 'فحص كامل SOURCE CATALOG'
-                    : 'Check the full SOURCE CATALOG',
+                onPressed: checking || _removing
+                    ? null
+                    : isAdmin
+                        ? _confirmAndRunCheck
+                        : _confirmAndRunProviderCheck,
+                tooltip: isAdmin
+                    ? (_isArabic
+                          ? 'فحص كامل SOURCE CATALOG'
+                          : 'Check the full SOURCE CATALOG')
+                    : (_isArabic
+                          ? 'فحص حالة السيرفرات المثبتة'
+                          : 'Check installed provider status'),
                 icon: Icon(PhosphorIcons.arrowsClockwise()),
               ),
             ),
           ],
         ),
-        body: TabBarView(
-          children: <Widget>[
-            _buildHealthTab(),
-            const SourceRepositoriesScreen(embedded: true),
-          ],
-        ),
-        floatingActionButton: _session.canReviewFailures
+        body: isAdmin
+            ? TabBarView(
+                children: <Widget>[
+                  _buildHealthTab(),
+                  const SourceRepositoriesScreen(embedded: true),
+                ],
+              )
+            : _buildProviderHealthTab(),
+        floatingActionButton: isAdmin && _session.canReviewFailures
             ? FloatingActionButton.extended(
                 onPressed: _removing ? null : _openFailedSources,
                 icon: Icon(PhosphorIcons.warningCircle()),
@@ -434,6 +545,108 @@ class _ServerStatusScreenState extends State<ServerStatusScreen> {
               )
             : null,
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      ),
+    );
+  }
+
+  /// The ordinary-user page is intentionally restricted to installed video
+  /// providers. It does not render Mihon/add-on health or repository tooling.
+  Widget _buildProviderHealthTab() {
+    final palette = AppPalette.of(context);
+    final gutter = AppSpace.gutter(context);
+    final results = _providerSession.results;
+    return RefreshIndicator(
+      color: palette.foreground,
+      backgroundColor: palette.raisedSurface,
+      onRefresh: _confirmAndRunProviderCheck,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: <Widget>[
+          SliverReadableWidth(
+            slivers: <Widget>[
+              SliverPadding(
+                padding: const EdgeInsets.only(top: AppSpace.xs),
+                sliver: SliverList.list(
+                  children: <Widget>[
+                    KickerHeading(
+                      tr('provider_health_overview'),
+                      padding: EdgeInsetsDirectional.fromSTEB(
+                        gutter,
+                        AppSpace.md,
+                        gutter,
+                        AppSpace.xs,
+                      ),
+                      trailing: Text(
+                        '${results.length}',
+                        style: AppType.metadata.copyWith(
+                          color: palette.mutedText,
+                        ),
+                      ),
+                    ),
+                    if (_providerSession.error != null)
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: gutter),
+                        child: DetailsMessage(message: _providerSession.error!),
+                      )
+                    else if (_providerSession.isLoadingProviders &&
+                        results.isEmpty)
+                      _buildProgressPanel(
+                        label: _isArabic
+                            ? 'يتم تحميل قائمة السيرفرات المثبتة…'
+                            : 'Loading installed providers…',
+                        completed: _providerSession.progress,
+                        total: _providerSession.progressTotal,
+                      )
+                    else if (_providerSession.isRunning && results.isEmpty)
+                      _buildProgressPanel(
+                        label: _isArabic
+                            ? 'يتم فحص حالة السيرفرات…'
+                            : 'Checking provider availability…',
+                        completed: _providerSession.progress,
+                        total: _providerSession.progressTotal,
+                      )
+                    else if (results.isEmpty)
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: gutter),
+                        child: DetailsMessage(
+                          message: _isArabic
+                              ? 'لا توجد سيرفرات فيديو مثبتة لعرض حالتها.'
+                              : 'There are no installed video providers to check.',
+                        ),
+                      )
+                    else
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: gutter),
+                        child: _buildSummary(results),
+                      ),
+                  ],
+                ),
+              ),
+              if (results.isNotEmpty)
+                SliverList.builder(
+                  itemCount: results.length,
+                  itemBuilder: (context, index) =>
+                      _buildSourceRow(results[index]),
+                ),
+              if (_providerSession.isRunning && results.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: _buildProgressPanel(
+                    label: _isArabic
+                        ? 'يتم فحص بقية السيرفرات…'
+                        : 'Checking remaining providers…',
+                    completed: _providerSession.progress,
+                    total: _providerSession.progressTotal,
+                  ),
+                ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height:
+                      AppSpace.xxxl + 76 + MediaQuery.paddingOf(context).bottom,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -118,6 +118,18 @@ class AuthRepository {
           method: 'POST',
           authenticated: false,
           data: {...await _device(), 'id_token': idToken})));
+  /// Returns only whether the current RAVEN23 account has an active,
+  /// verified administrator membership. Laravel never issues an admin token
+  /// through this check; ADMIN retains its own independent login/MFA flow.
+  Future<Result<bool>> adminAccess() => _result(() async {
+        final body = await api.request('admin/access');
+        final allowed = body['can_access_admin'];
+        if (allowed is! bool) {
+          throw const FormatException('Invalid admin access response');
+        }
+        return allowed;
+      });
+
   Future<Result<AppUser>> profile() => _result(() async => AppUser.fromJson(
       (await api.request('user/profile'))['user'] as Map<String, dynamic>));
   Future<Result<AppUser>> updateProfile(UpdateProfileRequest request) =>

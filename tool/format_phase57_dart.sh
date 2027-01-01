@@ -29,6 +29,8 @@ files=(
   lib/screens/common/server_status_screen.dart
   lib/screens/common/source_health_probe_service.dart
   lib/screens/common/source_health_session_controller.dart
+  lib/screens/common/provider_health_session_controller.dart
+  lib/data/repositories/auth_repository.dart
   lib/screens/common/source_health_priority_ranker.dart
   lib/screens/common/sync_screen.dart
   lib/screens/common/settings.dart
@@ -113,6 +115,8 @@ files=(
   test/quality_catalog_unique_display_test.dart
   test/screens/common/source_health_probe_service_test.dart
   test/screens/common/source_health_priority_ranker_test.dart
+  test/provider_health_session_controller_test.dart
+  test/data/auth_repository_test.dart
   test/video_providers/stream_host_priority_manager_test.dart
   test/video_providers/offline_stream_identity_test.dart
   lib/design/app_press_feedback.dart
