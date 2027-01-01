@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -737,6 +738,236 @@ void main() {
     }
   });
 
+
+  test('shares global and per-host request budgets across source probes', () async {
+    Future<int> runBatch({
+      required int perHostLimit,
+      required int globalLimit,
+      required List<SourceManifest> sources,
+    }) async {
+      var active = 0;
+      var maximumActive = 0;
+      final release = Completer<void>();
+      final reachedLimit = Completer<void>();
+      final expectedLimit = math.min(perHostLimit, globalLimit);
+      final adapter = _FakeHttpAdapter((request) async {
+        active++;
+        if (active > maximumActive) maximumActive = active;
+        if (!reachedLimit.isCompleted && active >= expectedLimit) {
+          reachedLimit.complete();
+        }
+        await release.future;
+        active--;
+        return _response(200, '');
+      });
+      final probe = _probeWithAdapter(
+        adapter,
+        limits: SourceHealthProbeLimits(
+          maxConcurrentSources: sources.length,
+          maxConcurrentRequests: globalLimit,
+          maxConcurrentRequestsPerHost: perHostLimit,
+        ),
+      );
+      try {
+        final pending = probe.checkVideoSources(sources);
+        await reachedLimit.future.timeout(const Duration(seconds: 1));
+        expect(maximumActive, lessThanOrEqualTo(expectedLimit));
+        release.complete();
+        await pending;
+        return maximumActive;
+      } finally {
+        if (!release.isCompleted) release.complete();
+        probe.dispose();
+      }
+    }
+
+    final sharedHost = List<SourceManifest>.generate(
+      6,
+      (index) => SourceManifest(
+        id: 'shared-$index',
+        name: 'Shared $index',
+        homepage: 'https://shared.example.com/',
+        engine: const SourceEngineDescriptor(
+          rawType: 'web-embed',
+          kind: SourceEngineKind.webEmbed,
+        ),
+      ),
+    );
+    expect(
+      await runBatch(perHostLimit: 2, globalLimit: 4, sources: sharedHost),
+      2,
+    );
+
+    final distinctHosts = List<SourceManifest>.generate(
+      6,
+      (index) => SourceManifest(
+        id: 'distinct-$index',
+        name: 'Distinct $index',
+        homepage: 'https://host-$index.example.com/',
+        engine: const SourceEngineDescriptor(
+          rawType: 'web-embed',
+          kind: SourceEngineKind.webEmbed,
+        ),
+      ),
+    );
+    expect(
+      await runBatch(perHostLimit: 2, globalLimit: 3, sources: distinctHosts),
+      3,
+    );
+  });
+
+  test('retries one transient HTTP response and honors Retry-After zero', () async {
+    var requests = 0;
+    final adapter = _FakeHttpAdapter((request) {
+      requests++;
+      if (requests == 1) {
+        return _response(
+          503,
+          'temporarily unavailable',
+          headers: <String, List<String>>{
+            'retry-after': <String>['0'],
+          },
+        );
+      }
+      return _response(200, '');
+    });
+    final probe = _probeWithAdapter(adapter);
+    const source = SourceManifest(
+      id: 'retry-after-zero',
+      name: 'Retry after zero',
+      homepage: 'https://retry.example.com/',
+      engine: SourceEngineDescriptor(
+        rawType: 'web-embed',
+        kind: SourceEngineKind.webEmbed,
+      ),
+    );
+    try {
+      final result = await probe.checkVideoSource(source);
+      expect(result.status, SourceHealthStatus.reachable);
+      expect(requests, 2);
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('does not retry early when Retry-After exceeds the configured cap', () async {
+    var requests = 0;
+    final adapter = _FakeHttpAdapter((request) {
+      requests++;
+      return _response(
+        503,
+        'temporarily unavailable',
+        headers: <String, List<String>>{
+          'retry-after': <String>['10'],
+        },
+      );
+    });
+    final probe = _probeWithAdapter(
+      adapter,
+      limits: const SourceHealthProbeLimits(
+        maxRetryAfterDelay: Duration(seconds: 1),
+      ),
+    );
+    const source = SourceManifest(
+      id: 'retry-after-cap',
+      name: 'Retry after cap',
+      homepage: 'https://retry-cap.example.com/',
+      engine: SourceEngineDescriptor(
+        rawType: 'web-embed',
+        kind: SourceEngineKind.webEmbed,
+      ),
+    );
+    try {
+      final result = await probe.checkVideoSource(source);
+      expect(result.status, SourceHealthStatus.failed);
+      expect(requests, 1);
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('per-source deadline cancels the active HTTP request', () async {
+    final entered = Completer<void>();
+    final adapter = _FakeHttpAdapter((request) async {
+      if (!entered.isCompleted) entered.complete();
+      await Completer<void>().future;
+      return _response(200, '');
+    });
+    final probe = _probeWithAdapter(
+      adapter,
+      limits: const SourceHealthProbeLimits(
+        perSourceDeadline: Duration(milliseconds: 30),
+      ),
+    );
+    const source = SourceManifest(
+      id: 'deadline-source',
+      name: 'Deadline source',
+      homepage: 'https://deadline.example.com/',
+      engine: SourceEngineDescriptor(
+        rawType: 'web-embed',
+        kind: SourceEngineKind.webEmbed,
+      ),
+    );
+    try {
+      final pending = probe.checkVideoSource(source);
+      await entered.future.timeout(const Duration(seconds: 1));
+      final result = await pending;
+      expect(result.status, SourceHealthStatus.failed);
+      expect(result.reason, SourceHealthReason.timeout);
+      expect(adapter.requests, hasLength(1));
+    } finally {
+      probe.dispose();
+    }
+  });
+
+  test('batch cancellation reaches active requests and marks queued sources Not tested', () async {
+    final entered = Completer<void>();
+    final adapter = _FakeHttpAdapter((request) async {
+      if (!entered.isCompleted) entered.complete();
+      await Completer<void>().future;
+      return _response(200, '');
+    });
+    final probe = _probeWithAdapter(
+      adapter,
+      limits: const SourceHealthProbeLimits(maxConcurrentSources: 2),
+    );
+    final cancellation = SourceHealthCancellationToken();
+    final sources = List<SourceManifest>.generate(
+      4,
+      (index) => SourceManifest(
+        id: 'cancel-$index',
+        name: 'Cancel $index',
+        homepage: 'https://cancel-$index.example.com/',
+        engine: const SourceEngineDescriptor(
+          rawType: 'web-embed',
+          kind: SourceEngineKind.webEmbed,
+        ),
+      ),
+    );
+    try {
+      final pending = probe.checkVideoSources(
+        sources,
+        cancellationToken: cancellation,
+      );
+      await entered.future.timeout(const Duration(seconds: 1));
+      cancellation.cancel();
+      final results = await pending;
+      expect(results, hasLength(sources.length));
+      expect(
+        results,
+        everyElement(
+          predicate<SourceHealthCheckResult>(
+            (result) =>
+                result.status == SourceHealthStatus.notTested &&
+                result.reason == SourceHealthReason.cancelled,
+          ),
+        ),
+      );
+    } finally {
+      probe.dispose();
+    }
+  });
+
   test('unsupported source engines remain not tested without network calls', () async {
     final adapter = _FakeHttpAdapter((request) => _response(200, 'unexpected'));
     final probe = _probeWithAdapter(adapter);
@@ -813,7 +1044,7 @@ void main() {
 class _FakeHttpAdapter implements HttpClientAdapter {
   _FakeHttpAdapter(this.respond);
 
-  final ResponseBody Function(RequestOptions request) respond;
+  final FutureOr<ResponseBody> Function(RequestOptions request) respond;
   final requests = <RequestOptions>[];
 
   @override
@@ -823,7 +1054,14 @@ class _FakeHttpAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
-    return respond(options);
+    final response = Future<ResponseBody>.sync(() => respond(options));
+    if (cancelFuture == null) return response;
+    return Future.any<ResponseBody>(<Future<ResponseBody>>[
+      response,
+      cancelFuture.then<ResponseBody>(
+        (_) => throw StateError('HTTP request cancelled by test adapter.'),
+      ),
+    ]);
   }
 
   @override
@@ -849,13 +1087,18 @@ ResponseBody _jsonResponse(int status, Map<String, dynamic> value) =>
       },
     );
 
-SourceHealthProbeService _probeWithAdapter(_FakeHttpAdapter adapter,{QuickJsProviderRuntime? runtime}) {
+SourceHealthProbeService _probeWithAdapter(
+  _FakeHttpAdapter adapter, {
+  QuickJsProviderRuntime? runtime,
+  SourceHealthProbeLimits limits = const SourceHealthProbeLimits(),
+}) {
   final dio = Dio();
   dio.httpClientAdapter = adapter;
   return SourceHealthProbeService(
     dio: dio,
     quickJsRuntime: runtime ?? _FakeQuickJsProviderRuntime(),
     hostPolicy: const SourceHostPolicy(resolveDns: false),
+    limits: limits,
   );
 }
 

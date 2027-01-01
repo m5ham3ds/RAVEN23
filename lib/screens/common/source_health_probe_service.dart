@@ -56,6 +56,7 @@ enum SourceHealthReason {
   sourceMissing,
   extensionFailure,
   unsupportedEngine,
+  cancelled,
   unknown,
 }
 
@@ -317,6 +318,66 @@ class SourceHealthCheckResult {
   }
 }
 
+
+/// One batch-level cancellation signal. Each source receives its own Dio token,
+/// so a per-source deadline cannot cancel unrelated sources in the same batch.
+class SourceHealthCancellationToken {
+  bool _isCancelled = false;
+  String? _reason;
+  final Set<void Function()> _listeners = <void Function()>{};
+
+  bool get isCancelled => _isCancelled;
+  String? get reason => _reason;
+
+  void addListener(void Function() listener) {
+    if (_isCancelled) {
+      listener();
+      return;
+    }
+    _listeners.add(listener);
+  }
+
+  void removeListener(void Function() listener) {
+    _listeners.remove(listener);
+  }
+
+  void cancel([String reason = 'Source health scan cancelled.']) {
+    if (_isCancelled) return;
+    _isCancelled = true;
+    _reason = reason;
+    final listeners = List<void Function()>.of(_listeners);
+    _listeners.clear();
+    for (final listener in listeners) {
+      try {
+        listener();
+      } catch (_) {
+        // One broken listener must not stop the remaining probes from cancelling.
+      }
+    }
+  }
+}
+
+/// Resource limits for diagnostic-only source health checks.
+class SourceHealthProbeLimits {
+  const SourceHealthProbeLimits({
+    this.maxConcurrentSources = 3,
+    this.maxConcurrentRequests = 4,
+    this.maxConcurrentRequestsPerHost = 2,
+    this.perSourceDeadline = const Duration(seconds: 75),
+    this.maxTransientRetries = 1,
+    this.maxRetryAfterDelay = const Duration(seconds: 2),
+    this.fallbackRetryDelay = const Duration(milliseconds: 250),
+  });
+
+  final int maxConcurrentSources;
+  final int maxConcurrentRequests;
+  final int maxConcurrentRequestsPerHost;
+  final Duration perSourceDeadline;
+  final int maxTransientRetries;
+  final Duration maxRetryAfterDelay;
+  final Duration fallbackRetryDelay;
+}
+
 String _readString(Map<String, dynamic> map, List<String> keys) {
   for (final key in keys) {
     final value = map[key]?.toString().trim();
@@ -420,24 +481,48 @@ SourceManifest _sourceManifestFromJson(Map<String, dynamic> json) {
 /// No external scraper-health service is required.
 class SourceHealthProbeService {
   static const int _maxProbeResponseBytes = 512 * 1024;
+  static const Object _probeCancelTokenZoneKey = #raven23SourceHealthCancelToken;
 
   SourceHealthProbeService({
     Dio? dio,
     QuickJsProviderRuntime? quickJsRuntime,
     MihonRuntimeService? mihonRuntime,
     SourceHostPolicy? hostPolicy,
+    SourceHealthProbeLimits limits = const SourceHealthProbeLimits(),
   }) : _dio = dio ?? _createDio(),
        _quickJsRuntime = quickJsRuntime ?? QuickJsProviderRuntime(),
        _mihonRuntime = mihonRuntime ?? MihonRuntimeService.instance,
-       _hostPolicy = hostPolicy ?? const SourceHostPolicy();
+       _hostPolicy = hostPolicy ?? const SourceHostPolicy(),
+       _limits = limits,
+       _requestBudget = _SourceHealthRequestBudget(
+         globalLimit: limits.maxConcurrentRequests,
+         perHostLimit: limits.maxConcurrentRequestsPerHost,
+       );
 
   final Dio _dio;
   final QuickJsProviderRuntime _quickJsRuntime;
   final MihonRuntimeService _mihonRuntime;
   final SourceHostPolicy _hostPolicy;
+  final SourceHealthProbeLimits _limits;
+  final _SourceHealthRequestBudget _requestBudget;
+  final Set<CancelToken> _activeProbeTokens = <CancelToken>{};
+
+  CancelToken? get _activeCancelToken =>
+      Zone.current[_probeCancelTokenZoneKey] as CancelToken?;
+
+  void _throwIfProbeCancelled() {
+    if (_activeCancelToken?.isCancelled ?? false) {
+      throw const _SourceHealthProbeCancelled();
+    }
+  }
 
   /// Releases the dedicated QuickJS engine and HTTP client owned by this probe.
   void dispose() {
+    for (final token in List<CancelToken>.of(_activeProbeTokens)) {
+      if (!token.isCancelled) {
+        token.cancel('Source health probe service disposed.');
+      }
+    }
     _quickJsRuntime.dispose();
     _dio.close(force: true);
   }
@@ -462,19 +547,23 @@ class SourceHealthProbeService {
     void Function(int completed, int total)? onProgress,
     void Function(SourceManifest source, SourceHealthCheckResult result)?
     onResult,
+    SourceHealthCancellationToken? cancellationToken,
   }) async {
     if (sources.isEmpty) return const <SourceHealthCheckResult>[];
     final results = List<SourceHealthCheckResult?>.filled(sources.length, null);
     var next = 0;
     var completed = 0;
-    final workerCount = math.min(3, sources.length).toInt();
+    final workerCount = math.min(
+      _limits.maxConcurrentSources < 1 ? 1 : _limits.maxConcurrentSources,
+      sources.length,
+    ).toInt();
 
     Future<void> worker() async {
       while (true) {
         final index = next++;
         if (index >= sources.length) return;
         final source = sources[index];
-        final result = await checkVideoSource(source);
+        final result = await checkVideoSource(source, cancellationToken: cancellationToken);
         results[index] = result;
         onResult?.call(source, result);
         completed++;
@@ -488,68 +577,123 @@ class SourceHealthProbeService {
     return results.whereType<SourceHealthCheckResult>().toList(growable: false);
   }
 
-  Future<SourceHealthCheckResult> checkVideoSource(
-    SourceManifest source,
-  ) async {
-    final watch = Stopwatch()..start();
-    try {
-      if (source.requiresLiveTvAdapter) {
-        return _result(
-          source,
-          status: SourceHealthStatus.notTested,
-          reason: SourceHealthReason.unsupportedEngine,
-          watch: watch,
-        );
-      }
-      if (source.engine.kind == SourceEngineKind.unsupported ||
-          source.engine.kind == SourceEngineKind.httpJson ||
-          source.engine.kind == SourceEngineKind.legacyScraperApi ||
-          source.engine.kind == SourceEngineKind.native) {
-        return _result(
-          source,
-          status: SourceHealthStatus.notTested,
-          reason: SourceHealthReason.unsupportedEngine,
-          watch: watch,
-        );
-      }
 
-      switch (source.engine.kind) {
-        case SourceEngineKind.javascript:
-          return await _checkQuickJs(source, watch);
-        case SourceEngineKind.stremio:
-          return await _checkStremio(source, watch);
-        case SourceEngineKind.vidkingDirect:
-          return await _checkVidkingDirect(source, watch);
-        case SourceEngineKind.vidkingWebView:
-          return await _checkWebsite(source, 'https://www.vidking.net/', watch);
-        case SourceEngineKind.webEmbed:
-          return await _checkWebEmbed(source, watch);
-        case SourceEngineKind.animeSite:
-          return await _checkWebsite(
-            source,
-            _originUrl(source.homepage ?? source.engine.endpoint),
-            watch,
-          );
-        case SourceEngineKind.httpJson:
-        case SourceEngineKind.legacyScraperApi:
-        case SourceEngineKind.native:
-        case SourceEngineKind.unsupported:
+  Future<SourceHealthCheckResult> checkVideoSource(
+    SourceManifest source, {
+    SourceHealthCancellationToken? cancellationToken,
+  }) async {
+    final watch = Stopwatch()..start();
+    final requestToken = CancelToken();
+    void relayCancellation() {
+      if (!requestToken.isCancelled) {
+        requestToken.cancel(
+          cancellationToken?.reason ?? 'Source health scan cancelled.',
+        );
+      }
+    }
+
+    cancellationToken?.addListener(relayCancellation);
+    _activeProbeTokens.add(requestToken);
+
+    Future<SourceHealthCheckResult> probe() async {
+      try {
+        _throwIfProbeCancelled();
+        if (source.requiresLiveTvAdapter ||
+            source.engine.kind == SourceEngineKind.unsupported ||
+            source.engine.kind == SourceEngineKind.httpJson ||
+            source.engine.kind == SourceEngineKind.legacyScraperApi ||
+            source.engine.kind == SourceEngineKind.native) {
           return _result(
             source,
             status: SourceHealthStatus.notTested,
             reason: SourceHealthReason.unsupportedEngine,
             watch: watch,
           );
+        }
+
+        switch (source.engine.kind) {
+          case SourceEngineKind.javascript:
+            return await _checkQuickJs(source, watch);
+          case SourceEngineKind.stremio:
+            return await _checkStremio(source, watch);
+          case SourceEngineKind.vidkingDirect:
+            return await _checkVidkingDirect(source, watch);
+          case SourceEngineKind.vidkingWebView:
+            return await _checkWebsite(
+              source,
+              'https://www.vidking.net/',
+              watch,
+            );
+          case SourceEngineKind.webEmbed:
+            return await _checkWebEmbed(source, watch);
+          case SourceEngineKind.animeSite:
+            return await _checkWebsite(
+              source,
+              _originUrl(source.homepage ?? source.engine.endpoint),
+              watch,
+            );
+          case SourceEngineKind.httpJson:
+          case SourceEngineKind.legacyScraperApi:
+          case SourceEngineKind.native:
+          case SourceEngineKind.unsupported:
+            return _result(
+              source,
+              status: SourceHealthStatus.notTested,
+              reason: SourceHealthReason.unsupportedEngine,
+              watch: watch,
+            );
+        }
+      } catch (error) {
+        if (requestToken.isCancelled || error is _SourceHealthProbeCancelled) {
+          return _result(
+            source,
+            status: SourceHealthStatus.notTested,
+            reason: SourceHealthReason.cancelled,
+            watch: watch,
+          );
+        }
+        final failure = _classifyError(error);
+        return _result(
+          source,
+          status: failure.status,
+          reason: failure.reason,
+          httpStatusCode: failure.httpStatusCode,
+          watch: watch,
+        );
       }
-    } catch (error) {
-      final failure = _classifyError(error);
-      return _result(
-        source,
-        status: failure.status,
-        reason: failure.reason,
-        httpStatusCode: failure.httpStatusCode,
-        watch: watch,
+    }
+
+    try {
+      if (requestToken.isCancelled) {
+        return _result(
+          source,
+          status: SourceHealthStatus.notTested,
+          reason: SourceHealthReason.cancelled,
+          watch: watch,
+        );
+      }
+      return await runZoned<Future<SourceHealthCheckResult>>(
+        probe,
+        zoneValues: <Object, Object?>{
+          _probeCancelTokenZoneKey: requestToken,
+        },
+      ).timeout(
+        _limits.perSourceDeadline,
+        onTimeout: () {
+          if (!requestToken.isCancelled) {
+            requestToken.cancel('Source health probe deadline exceeded.');
+          }
+          return _result(
+            source,
+            status: SourceHealthStatus.failed,
+            reason: SourceHealthReason.timeout,
+            watch: watch,
+          );
+        },
       );
+    } finally {
+      cancellationToken?.removeListener(relayCancellation);
+      _activeProbeTokens.remove(requestToken);
     }
   }
 
@@ -662,6 +806,7 @@ class SourceHealthProbeService {
       'getInfo',
       const <Object?>[],
       timeout: const Duration(seconds: 15),
+      cancelToken: _activeCancelToken,
     );
     if (info is! Map) {
       return _result(
@@ -738,7 +883,7 @@ class SourceHealthProbeService {
           'M',
           1,
           <String, dynamic>{'category': providerCategory},
-        ], timeout: const Duration(seconds: 20));
+        ], timeout: const Duration(seconds: 20), cancelToken: _activeCancelToken);
         if (response is! List) {
           const error = FormatException(
             'Provider search() did not return a list.',
@@ -818,6 +963,7 @@ class SourceHealthProbeService {
           subtitleCount: subtitleCount,
         );
       } catch (error) {
+        _throwIfProbeCancelled();
         final failure = _classifyError(error);
         recordCategory(
           providerCategory: providerCategory,
@@ -938,10 +1084,12 @@ class SourceHealthProbeService {
           'getVideoSources',
           <Object?>[targetUrl, false],
           timeout: const Duration(seconds: 25),
+          cancelToken: _activeCancelToken,
         );
         final streams = mapQuickJsVideoSources(source, rawStreams);
         if (streams.isNotEmpty) return streams;
       } catch (_) {
+        _throwIfProbeCancelled();
         // A failed sample extraction is recorded as search-only evidence; the
         // provider remains visible for diagnosis but is not priority-ranked.
       }
@@ -957,11 +1105,12 @@ class SourceHealthProbeService {
     try {
       final detail = await _quickJsRuntime.call(source, 'getDetail', <Object?>[
         seriesUrl,
-      ], timeout: const Duration(seconds: 12));
+      ], timeout: const Duration(seconds: 12), cancelToken: _activeCancelToken);
       if (detail is Map && detail['episodes'] is List) {
         episodes = detail['episodes'] as List<dynamic>;
       }
     } catch (_) {
+      _throwIfProbeCancelled();
       // getDetail is optional in the source contract.
     }
 
@@ -975,6 +1124,7 @@ class SourceHealthProbeService {
             <String, dynamic>{'category': 'sub'},
           ],
           timeout: const Duration(seconds: 15),
+          cancelToken: _activeCancelToken,
         );
         if (rawEpisodes is List) {
           episodes = rawEpisodes;
@@ -982,6 +1132,7 @@ class SourceHealthProbeService {
           episodes = rawEpisodes['episodes'] as List<dynamic>;
         }
       } catch (_) {
+        _throwIfProbeCancelled();
         // Some providers expose streams directly on the series URL.
       }
     }
@@ -1944,6 +2095,97 @@ class SourceHealthProbeService {
     );
   }
 
+
+  Future<Response<ResponseBody>> _requestWithRetry(
+    Uri uri, {
+    required String method,
+    required Map<String, String> headers,
+  }) async {
+    final cancelToken = _activeCancelToken;
+    final maxRetries = _limits.maxTransientRetries.clamp(0, 1).toInt();
+    for (var attempt = 0; ; attempt++) {
+      _throwIfProbeCancelled();
+      final response = await _requestBudget.withPermit(
+        uri.host,
+        cancelToken,
+        () => _dio.request<ResponseBody>(
+          uri.toString(),
+          options: Options(
+            method: method,
+            headers: headers,
+            responseType: ResponseType.stream,
+            validateStatus: (_) => true,
+            followRedirects: false,
+            maxRedirects: 0,
+            receiveTimeout: const Duration(seconds: 12),
+          ),
+          cancelToken: cancelToken,
+        ),
+      );
+      final statusCode = response.statusCode ?? 0;
+      final shouldRetry =
+          const <int>{429, 502, 503, 504}.contains(statusCode) &&
+          attempt < maxRetries &&
+          !_looksLikeCloudflare(
+            null,
+            response.headers,
+            statusCode: statusCode,
+          );
+      if (!shouldRetry) return response;
+
+      final delay = _transientRetryDelay(
+        response.headers.value('retry-after'),
+      );
+      if (delay == null) return response;
+      await _cancelResponseBody(response.data);
+      await _waitForRetry(delay, cancelToken);
+    }
+  }
+
+  Duration? _transientRetryDelay(String? rawRetryAfter) {
+    final raw = rawRetryAfter?.trim();
+    Duration delay;
+    if (raw == null || raw.isEmpty) {
+      delay = _limits.fallbackRetryDelay;
+    } else {
+      final seconds = int.tryParse(raw);
+      if (seconds != null) {
+        if (seconds < 0) return _limits.fallbackRetryDelay;
+        delay = Duration(seconds: seconds);
+      } else {
+        try {
+          delay = HttpDate.parse(raw).difference(DateTime.now());
+        } on FormatException {
+          delay = _limits.fallbackRetryDelay;
+        }
+      }
+    }
+    if (delay.isNegative) delay = Duration.zero;
+    if (delay > _limits.maxRetryAfterDelay) return null;
+    return delay;
+  }
+
+  Future<void> _waitForRetry(
+    Duration delay,
+    CancelToken? cancelToken,
+  ) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw const _SourceHealthProbeCancelled();
+    }
+    final timer = Future<void>.delayed(delay);
+    if (cancelToken == null) {
+      await timer;
+      return;
+    }
+    await Future.any<void>(<Future<void>>[
+      timer,
+      cancelToken.whenCancel.then<void>(
+        (_) => throw const _SourceHealthProbeCancelled(),
+      ),
+    ]);
+    _throwIfProbeCancelled();
+  }
+
   Future<Response<String>> _safeGet(
     Uri initialUri, {
     Map<String, String> headers = const <String, String>{},
@@ -1962,17 +2204,10 @@ class SourceHealthProbeService {
       // Stream every response and enforce the limit while reading it. Dio 5.x
       // does not expose BaseOptions.maxContentLength; a streamed cap prevents
       // a misconfigured provider from allocating an unbounded response body.
-      final streamedResponse = await _dio.request<ResponseBody>(
-        currentUri.toString(),
-        options: Options(
-          method: method,
-          headers: headers,
-          responseType: ResponseType.stream,
-          validateStatus: (_) => true,
-          followRedirects: false,
-          maxRedirects: 0,
-          receiveTimeout: const Duration(seconds: 12),
-        ),
+      final streamedResponse = await _requestWithRetry(
+        currentUri,
+        method: method,
+        headers: headers,
       );
       final statusCode = streamedResponse.statusCode ?? 0;
       final location = streamedResponse.headers.value('location');
@@ -2537,3 +2772,118 @@ class _MediaProbeOutcome {
   final SourceHealthReason reason;
   final int? httpStatusCode;
 }
+
+class _SourceHealthProbeCancelled implements Exception {
+  const _SourceHealthProbeCancelled();
+}
+
+class _ProbePermitWaiter {
+  final Completer<void> completer = Completer<void>();
+  bool granted = false;
+}
+
+class _ProbeSemaphore {
+  _ProbeSemaphore(int limit) : _limit = limit < 1 ? 1 : limit;
+
+  final int _limit;
+  int _active = 0;
+  final List<_ProbePermitWaiter> _waiters = <_ProbePermitWaiter>[];
+
+  bool get isIdle => _active == 0 && _waiters.isEmpty;
+
+  Future<void> acquire(CancelToken? cancelToken) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw const _SourceHealthProbeCancelled();
+    }
+    if (_active < _limit) {
+      _active++;
+      return;
+    }
+
+    final waiter = _ProbePermitWaiter();
+    _waiters.add(waiter);
+    try {
+      if (cancelToken == null) {
+        await waiter.completer.future;
+      } else {
+        await Future.any<void>(<Future<void>>[
+          waiter.completer.future,
+          cancelToken.whenCancel.then<void>(
+            (_) => throw const _SourceHealthProbeCancelled(),
+          ),
+        ]);
+      }
+      if (cancelToken?.isCancelled ?? false) {
+        throw const _SourceHealthProbeCancelled();
+      }
+    } catch (_) {
+      if (waiter.granted) {
+        release();
+      } else {
+        _waiters.remove(waiter);
+      }
+      rethrow;
+    }
+  }
+
+  void release() {
+    while (_waiters.isNotEmpty) {
+      final waiter = _waiters.removeAt(0);
+      if (waiter.completer.isCompleted) continue;
+      waiter.granted = true;
+      waiter.completer.complete();
+      return;
+    }
+    _active = (_active - 1).clamp(0, _limit).toInt();
+  }
+}
+
+class _HostProbeBudgetEntry {
+  _HostProbeBudgetEntry(int limit) : semaphore = _ProbeSemaphore(limit);
+
+  final _ProbeSemaphore semaphore;
+  int users = 0;
+}
+
+class _SourceHealthRequestBudget {
+  _SourceHealthRequestBudget({
+    required int globalLimit,
+    required int perHostLimit,
+  }) : _global = _ProbeSemaphore(globalLimit),
+       _perHostLimit = perHostLimit;
+
+  final _ProbeSemaphore _global;
+  final int _perHostLimit;
+  final Map<String, _HostProbeBudgetEntry> _hosts =
+      <String, _HostProbeBudgetEntry>{};
+
+  Future<T> withPermit<T>(
+    String host,
+    CancelToken? cancelToken,
+    Future<T> Function() operation,
+  ) async {
+    final key = host.toLowerCase();
+    final entry = _hosts.putIfAbsent(
+      key,
+      () => _HostProbeBudgetEntry(_perHostLimit),
+    );
+    entry.users++;
+    var globalAcquired = false;
+    var hostAcquired = false;
+    try {
+      await _global.acquire(cancelToken);
+      globalAcquired = true;
+      await entry.semaphore.acquire(cancelToken);
+      hostAcquired = true;
+      return await operation();
+    } finally {
+      if (hostAcquired) entry.semaphore.release();
+      if (globalAcquired) _global.release();
+      entry.users--;
+      if (entry.users == 0 && entry.semaphore.isIdle) {
+        _hosts.remove(key);
+      }
+    }
+  }
+}
+

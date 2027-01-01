@@ -309,3 +309,12 @@ PHASE78 CI accepted on commit `edf5d3dfd96fe04736868d2c553761746b146cdc`: Androi
 - Removed the unused optional transport-validation constructor parameter that caused the first Phase79 strict-analysis warning.
 
 - QuickJS controller regression now expects Partial (not Healthy) for a sample URL rejected by transport policy; HLS/DASH downgrade tests assert the HTTP child is never requested.
+
+
+## PHASE80 — Bounded source-probe concurrency, deadlines and cancellation (2027-01-01)
+- One shared HTTP request budget caps the probe service at 4 concurrent requests globally and 2 per host; one batch starts no more than 3 source workers.
+- Each video source receives a separate 75-second deadline and its own Dio cancellation token. One source timeout cannot cancel its siblings.
+- A batch cancellation signal reaches active Dio and QuickJS work, prevents new queued work, and marks unstarted entries Not tested/cancelled. Completed rows remain preserved.
+- Diagnostic GET/HEAD requests retry at most once for 429/502/503/504. Retry-After is honored up to 2 seconds; longer requested delays are not retried early. Cloudflare challenge responses are not retried.
+- Existing SourceHostPolicy, response-size/receive-time limits, read-only source-state rules and Mihon exclusion remain unchanged.
+- Report: `PHASE80_BOUNDED_SOURCE_PROBE_CONCURRENCY_DEADLINES_AND_CANCELLATION.md`.

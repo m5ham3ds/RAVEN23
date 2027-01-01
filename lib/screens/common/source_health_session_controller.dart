@@ -65,6 +65,7 @@ class SourceHealthSessionController extends ChangeNotifier {
   Future<void>? _initializing;
   Future<void>? _activeTask;
   Future<void> _persistTail = Future<void>.value();
+  SourceHealthCancellationToken? _activeVideoScanCancellation;
 
   bool get hasResults => videoResults.isNotEmpty;
   bool get isComplete => hasRun && !isRunning && videoPhaseComplete;
@@ -187,6 +188,7 @@ class SourceHealthSessionController extends ChangeNotifier {
 
     isRunning = true;
     _resumeRequired = false;
+    _activeVideoScanCancellation = SourceHealthCancellationToken();
     notifyListeners();
     await _persist();
     await _nativeCall('start');
@@ -197,7 +199,20 @@ class SourceHealthSessionController extends ChangeNotifier {
       await task;
     } finally {
       _activeTask = null;
+      _activeVideoScanCancellation = null;
     }
+  }
+
+  /// Cancels the active video-source scan without changing provider settings.
+  /// Completed evidence stays visible; queued sources become Not tested.
+  void cancelActiveScan() {
+    final cancellation = _activeVideoScanCancellation;
+    if (!isRunning || cancellation == null || cancellation.isCancelled) {
+      return;
+    }
+    cancellation.cancel();
+    videoError = 'Source health scan cancelled.';
+    _notifyAndPersist();
   }
 
   Future<void> _run({required bool resume}) async {
@@ -295,6 +310,7 @@ class SourceHealthSessionController extends ChangeNotifier {
     videoProgressTotal = videoResults.length;
     await _probeService.checkVideoSources(
       pendingSources,
+      cancellationToken: _activeVideoScanCancellation,
       onProgress: (completed, total) {
         videoProgress = completedBeforeRun + completed;
         videoProgressTotal = completedBeforeRun + total;
@@ -307,7 +323,11 @@ class SourceHealthSessionController extends ChangeNotifier {
         _notifyAndPersist();
       },
     );
-    videoPhaseComplete = true;
+    final cancelled = _activeVideoScanCancellation?.isCancelled ?? false;
+    videoPhaseComplete = !cancelled;
+    if (cancelled) {
+      videoError ??= 'Source health scan cancelled.';
+    }
     videoProgress = videoResults.length;
     videoProgressTotal = videoResults.length;
     _notifyAndPersist();

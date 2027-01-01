@@ -14,6 +14,41 @@ import 'package:raven23/video_providers/unified/source_priority_manager.dart';
 import 'package:raven23/video_providers/unified/source_repository_manager.dart';
 import 'package:raven23/video_providers/unified/unified_source_service.dart';
 
+
+class _BlockingCancellableProbeService extends SourceHealthProbeService {
+  final Completer<void> entered = Completer<void>();
+  SourceHealthCancellationToken? observedCancellation;
+
+  @override
+  Future<List<SourceHealthCheckResult>> checkVideoSources(
+    List<SourceManifest> sources, {
+    void Function(int completed, int total)? onProgress,
+    void Function(SourceManifest source, SourceHealthCheckResult result)? onResult,
+    SourceHealthCancellationToken? cancellationToken,
+  }) async {
+    observedCancellation = cancellationToken;
+    if (!entered.isCompleted) entered.complete();
+    final cancelled = Completer<void>();
+    cancellationToken!.addListener(() {
+      if (!cancelled.isCompleted) cancelled.complete();
+    });
+    await cancelled.future;
+    final source = sources.single;
+    final result = SourceHealthCheckResult(
+      id: source.stableKey,
+      name: source.name,
+      engineLabel: source.engine.rawType,
+      status: SourceHealthStatus.notTested,
+      reason: SourceHealthReason.cancelled,
+      elapsed: Duration.zero,
+      videoSource: source,
+    );
+    onResult?.call(source, result);
+    onProgress?.call(1, 1);
+    return <SourceHealthCheckResult>[result];
+  }
+}
+
 class _InstalledProviderService extends UnifiedSourceService {
   final sources = <SourceManifest>[];
   final cacheModes = <bool>[];
@@ -454,6 +489,33 @@ void main() {
     expect(result.extractedStreamCount, 0);
     expect(result.categoryEvidence['movies']?.status, SourceHealthStatus.failed);
     expect(result.qualityLabels, isEmpty);
+  });
+
+
+  test('cancelActiveScan cancels the active probe batch and preserves its snapshot', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final source = _source('cancel-controller', tags: <String>['movies']);
+    final sourceService = _ReadOnlyCatalogService(<SourceManifest>[source]);
+    final probeService = _BlockingCancellableProbeService();
+    final session = SourceHealthSessionController.forTesting(
+      sourceService: sourceService,
+      probeService: probeService,
+    );
+    try {
+      final pending = session.start();
+      await probeService.entered.future.timeout(const Duration(seconds: 1));
+      session.cancelActiveScan();
+      await pending;
+
+      expect(probeService.observedCancellation?.isCancelled, isTrue);
+      expect(session.isRunning, isFalse);
+      expect(session.videoPhaseComplete, isFalse);
+      expect(session.videoResults, hasLength(1));
+      expect(session.videoResults.single.status, SourceHealthStatus.notTested);
+      expect(session.videoResults.single.reason, SourceHealthReason.cancelled);
+    } finally {
+      session.dispose();
+    }
   });
 
   test('QuickJS source is partial when category evidence is mixed', () async {
