@@ -879,12 +879,65 @@ class SourceHealthProbeService {
     for (final providerCategory in _quickJsSearchCategories(source)) {
       final categoryWatch = Stopwatch()..start();
       try {
-        final response = await _quickJsRuntime.call(source, 'search', <Object?>[
-          'M',
-          1,
-          <String, dynamic>{'category': providerCategory},
-        ], timeout: const Duration(seconds: 20), cancelToken: _activeCancelToken);
-        if (response is! List) {
+        final sampleCandidates = <String, Map<String, dynamic>>{};
+        var categoryResultCount = 0;
+        _HealthFailure? searchFailure;
+        var receivedSearchResponse = false;
+
+        // Search only once on the normal path. If it returns no usable sample,
+        // try one bounded fallback query instead of treating the arbitrary "M"
+        // query as a representative catalogue census.
+        for (final query in const <String>['M', 'A']) {
+          final response = await _quickJsRuntime.call(
+            source,
+            'search',
+            <Object?>[
+              query,
+              1,
+              <String, dynamic>{'category': providerCategory},
+            ],
+            timeout: const Duration(seconds: 20),
+            cancelToken: _activeCancelToken,
+          );
+          if (response is! List) {
+            searchFailure = _classifyError(
+              const FormatException(
+                'Provider search() did not return a list.',
+              ),
+            );
+            break;
+          }
+
+          receivedSearchResponse = true;
+          categoryResultCount += response.length;
+          for (final raw in response.whereType<Map>()) {
+            final item = Map<String, dynamic>.from(raw);
+            final identity = _readString(item, const <String>[
+              'url',
+              'link',
+              'id',
+            ]);
+            if (identity.isEmpty) continue;
+            sampleCandidates.putIfAbsent(identity, () => item);
+            if (sampleCandidates.length >= 2) break;
+          }
+          if (sampleCandidates.isNotEmpty) break;
+        }
+
+        if (searchFailure != null) {
+          final failure = searchFailure;
+          recordCategory(
+            providerCategory: providerCategory,
+            status: failure.status,
+            reason: failure.reason,
+            resultCount: categoryResultCount,
+            streamCount: 0,
+            elapsedMs: categoryWatch.elapsed.inMilliseconds,
+            httpStatusCode: failure.httpStatusCode,
+          );
+          continue;
+        }
+        if (!receivedSearchResponse) {
           const error = FormatException(
             'Provider search() did not return a list.',
           );
@@ -893,7 +946,7 @@ class SourceHealthProbeService {
             providerCategory: providerCategory,
             status: failure.status,
             reason: failure.reason,
-            resultCount: 0,
+            resultCount: categoryResultCount,
             streamCount: 0,
             elapsedMs: categoryWatch.elapsed.inMilliseconds,
             httpStatusCode: failure.httpStatusCode,
@@ -902,12 +955,12 @@ class SourceHealthProbeService {
         }
 
         hasSearchResponse = true;
-        totalResults += response.length;
-        final extractedStreams = response.isEmpty
+        totalResults += categoryResultCount;
+        final extractedStreams = sampleCandidates.isEmpty
             ? const <UnifiedStreamOption>[]
             : await _extractQuickJsSample(
                 source,
-                response,
+                sampleCandidates.values.toList(growable: false),
                 providerCategory: providerCategory,
               );
         final mediaValidation = await _validateMediaStreams(extractedStreams);
@@ -939,12 +992,12 @@ class SourceHealthProbeService {
         allContainers.addAll(containers);
         allAudioKinds.addAll(audioKinds);
 
-        final categoryStatus = response.isEmpty
+        final categoryStatus = categoryResultCount == 0
             ? SourceHealthStatus.reachable
             : streams.isNotEmpty
             ? SourceHealthStatus.healthy
             : mediaValidation.failure?.status ?? SourceHealthStatus.partial;
-        final categoryReason = response.isEmpty
+        final categoryReason = categoryResultCount == 0
             ? SourceHealthReason.emptySearchResults
             : streams.isNotEmpty
             ? SourceHealthReason.streamsExtracted
@@ -953,7 +1006,7 @@ class SourceHealthProbeService {
           providerCategory: providerCategory,
           status: categoryStatus,
           reason: categoryReason,
-          resultCount: response.length,
+          resultCount: categoryResultCount,
           streamCount: streams.length,
           elapsedMs: categoryWatch.elapsed.inMilliseconds,
           httpStatusCode: mediaValidation.failure?.httpStatusCode,
@@ -1064,7 +1117,9 @@ class SourceHealthProbeService {
           (item) =>
               _readString(item, const <String>['url', 'link', 'id']).isNotEmpty,
         )
-        .take(2);
+        .take(2)
+        .toList(growable: false);
+    final extracted = <UnifiedStreamOption>[];
 
     for (final candidate in candidates) {
       final listingUrl = _readString(candidate, const <String>[
@@ -1086,15 +1141,21 @@ class SourceHealthProbeService {
           timeout: const Duration(seconds: 25),
           cancelToken: _activeCancelToken,
         );
-        final streams = mapQuickJsVideoSources(source, rawStreams);
-        if (streams.isNotEmpty) return streams;
+        final streams = mapQuickJsVideoSources(source, rawStreams)
+            .where((stream) => stream.isPlayable)
+            .toList(growable: false);
+
+        // With one listing result, retain two server/quality alternatives.
+        // With multiple listing results, sample one stream from each so a bad
+        // first title cannot monopolize the bounded transport-validation slots.
+        extracted.addAll(streams.take(candidates.length > 1 ? 1 : 2));
+        if (extracted.length >= 2) break;
       } catch (_) {
         _throwIfProbeCancelled();
-        // A failed sample extraction is recorded as search-only evidence; the
-        // provider remains visible for diagnosis but is not priority-ranked.
+        // Continue to the next real catalogue result. No title or ID is made up.
       }
     }
-    return const <UnifiedStreamOption>[];
+    return List<UnifiedStreamOption>.unmodifiable(extracted);
   }
 
   Future<String?> _firstQuickJsEpisodeUrl(
@@ -1657,7 +1718,7 @@ class SourceHealthProbeService {
       );
     }
 
-    Map<String, dynamic>? sampleMeta;
+    final sampleMetas = <Map<String, dynamic>>[];
     for (final rawMeta in rawMetas.whereType<Map>()) {
       final candidate = Map<String, dynamic>.from(rawMeta);
       final metaId = _nonEmptyString(candidate['id']);
@@ -1665,7 +1726,7 @@ class SourceHealthProbeService {
           (_nonEmptyString(candidate['type']) ?? catalogType).toLowerCase();
       if (metaId == null || metaType != catalogType) continue;
       candidate['type'] = metaType;
-      if (_stremioSupportsResource(
+      if (!_stremioSupportsResource(
         rawResources,
         'stream',
         type: metaType,
@@ -1674,12 +1735,13 @@ class SourceHealthProbeService {
         rootIdPrefixes: rootIdPrefixes,
         requireType: true,
       )) {
-        sampleMeta = candidate;
-        break;
+        continue;
       }
+      sampleMetas.add(candidate);
+      if (sampleMetas.length >= 2) break;
     }
 
-    if (sampleMeta == null) {
+    if (sampleMetas.isEmpty) {
       final hasUsableMeta = rawMetas.whereType<Map>().any(
         (item) => _nonEmptyString(item['id']) != null,
       );
@@ -1698,95 +1760,186 @@ class SourceHealthProbeService {
       );
     }
 
-    final metaId = _nonEmptyString(sampleMeta['id'])!;
-    final metaType = _nonEmptyString(sampleMeta['type'])!;
-    final streamUri = _stremioResourceUri(
-      manifestUri,
-      <String>['stream', metaType, metaId + '.json'],
-    );
-
-    late final Response<String> streamResponse;
-    try {
-      streamResponse = await _safeGet(streamUri);
-    } catch (error) {
-      final failure = _classifyError(error);
-      return _stremioCategoryResult(
-        source,
-        watch: watch,
-        category: _stremioCategoryName(metaType),
-        resultCount: rawMetas.length,
-        status: failure.status,
-        reason: failure.reason,
-        httpStatusCode: failure.httpStatusCode,
-      );
-    }
-
-    final streamStatus = streamResponse.statusCode ?? 0;
-    if (streamStatus < 200 || streamStatus >= 300) {
-      final failure = _classifyResponse(streamResponse);
-      return _stremioCategoryResult(
-        source,
-        watch: watch,
-        category: _stremioCategoryName(metaType),
-        resultCount: rawMetas.length,
-        status: failure.status,
-        reason: failure.reason,
-        httpStatusCode: streamStatus,
-      );
-    }
-
-    final streamPayload = _decodeStremioObject(streamResponse);
-    final rawStreams = streamPayload?['streams'];
-    if (rawStreams is! List) {
-      final blocked = _looksLikeCloudflare(
-        streamResponse.data,
-        streamResponse.headers,
-        statusCode: streamStatus,
-      );
-      final needsConfiguration =
-          _isStremioConfigurationPage(streamResponse);
-      return _stremioCategoryResult(
-        source,
-        watch: watch,
-        category: _stremioCategoryName(metaType),
-        resultCount: rawMetas.length,
-        status: blocked
-            ? SourceHealthStatus.temporarilyBlocked
-            : needsConfiguration
-            ? SourceHealthStatus.needsConfiguration
-            : SourceHealthStatus.failed,
-        reason: blocked
-            ? SourceHealthReason.cloudflare
-            : needsConfiguration
-            ? SourceHealthReason.configurationRequired
-            : SourceHealthReason.invalidResponse,
-        httpStatusCode: streamStatus,
-      );
-    }
-
-    final candidates=<String>[];
-    for (final raw in rawStreams.whereType<Map>()) {
-      final url=_nonEmptyString(raw['url']);
-      final parsed=url==null?null:Uri.tryParse(url);
-      if (parsed==null || (parsed.scheme!='https' && parsed.scheme!='http') || parsed.host.isEmpty || parsed.userInfo.isNotEmpty) continue;
-      candidates.add(url!);
-      if (candidates.length>=2) break;
-    }
-    var verified=0;
     _MediaProbeOutcome? bestFailure;
-    for (final url in candidates) {
-      final outcome=await _validateMediaStream(url);
-      if (outcome.validated) verified++;
-      else if (bestFailure==null || _mediaFailurePriority(outcome)>_mediaFailurePriority(bestFailure)) bestFailure=outcome;
+    var transportAttempts = 0;
+    var lastStreamStatus = catalogStatus;
+    final resultCategory = _stremioCategoryName(catalogType);
+
+    for (final sampleMeta in sampleMetas) {
+      final metaId = _nonEmptyString(sampleMeta['id'])!;
+      final metaType = _nonEmptyString(sampleMeta['type'])!;
+      final streamUri = _stremioResourceUri(
+        manifestUri,
+        <String>['stream', metaType, metaId + '.json'],
+      );
+
+      late final Response<String> streamResponse;
+      try {
+        streamResponse = await _safeGet(streamUri);
+      } catch (error) {
+        final failure = _classifyError(error);
+        final outcome = _MediaProbeOutcome(
+          status: failure.status,
+          reason: failure.reason,
+          httpStatusCode: failure.httpStatusCode,
+        );
+        if (_isTerminalStremioFailure(outcome)) {
+          return _stremioCategoryResult(
+            source,
+            watch: watch,
+            category: resultCategory,
+            resultCount: rawMetas.length,
+            status: outcome.status,
+            reason: outcome.reason,
+            httpStatusCode: outcome.httpStatusCode,
+          );
+        }
+        if (bestFailure == null ||
+            _mediaFailurePriority(outcome) > _mediaFailurePriority(bestFailure)) {
+          bestFailure = outcome;
+        }
+        continue;
+      }
+
+      lastStreamStatus = streamResponse.statusCode ?? 0;
+      if (lastStreamStatus < 200 || lastStreamStatus >= 300) {
+        final failure = _classifyResponse(streamResponse);
+        final outcome = _MediaProbeOutcome(
+          status: failure.status,
+          reason: failure.reason,
+          httpStatusCode: lastStreamStatus,
+        );
+        if (_isTerminalStremioFailure(outcome)) {
+          return _stremioCategoryResult(
+            source,
+            watch: watch,
+            category: resultCategory,
+            resultCount: rawMetas.length,
+            status: outcome.status,
+            reason: outcome.reason,
+            httpStatusCode: outcome.httpStatusCode,
+          );
+        }
+        if (bestFailure == null ||
+            _mediaFailurePriority(outcome) > _mediaFailurePriority(bestFailure)) {
+          bestFailure = outcome;
+        }
+        continue;
+      }
+
+      final streamPayload = _decodeStremioObject(streamResponse);
+      final rawStreams = streamPayload?['streams'];
+      if (rawStreams is! List) {
+        final blocked = _looksLikeCloudflare(
+          streamResponse.data,
+          streamResponse.headers,
+          statusCode: lastStreamStatus,
+        );
+        final needsConfiguration =
+            _isStremioConfigurationPage(streamResponse);
+        final outcome = _MediaProbeOutcome(
+          status: blocked
+              ? SourceHealthStatus.temporarilyBlocked
+              : needsConfiguration
+              ? SourceHealthStatus.needsConfiguration
+              : SourceHealthStatus.failed,
+          reason: blocked
+              ? SourceHealthReason.cloudflare
+              : needsConfiguration
+              ? SourceHealthReason.configurationRequired
+              : SourceHealthReason.invalidResponse,
+          httpStatusCode: lastStreamStatus,
+        );
+        if (_isTerminalStremioFailure(outcome)) {
+          return _stremioCategoryResult(
+            source,
+            watch: watch,
+            category: resultCategory,
+            resultCount: rawMetas.length,
+            status: outcome.status,
+            reason: outcome.reason,
+            httpStatusCode: outcome.httpStatusCode,
+          );
+        }
+        if (bestFailure == null ||
+            _mediaFailurePriority(outcome) > _mediaFailurePriority(bestFailure)) {
+          bestFailure = outcome;
+        }
+        continue;
+      }
+
+      String? sampleUrl;
+      for (final raw in rawStreams.whereType<Map>()) {
+        final url = _nonEmptyString(raw['url']);
+        final parsed = url == null ? null : Uri.tryParse(url);
+        if (parsed == null ||
+            (parsed.scheme != 'https' && parsed.scheme != 'http') ||
+            parsed.host.isEmpty ||
+            parsed.userInfo.isNotEmpty) {
+          continue;
+        }
+        sampleUrl = url;
+        break;
+      }
+      if (sampleUrl == null) {
+        final outcome = const _MediaProbeOutcome(
+          status: SourceHealthStatus.partial,
+          reason: SourceHealthReason.streamExtractionFailed,
+        );
+        if (bestFailure == null ||
+            _mediaFailurePriority(outcome) > _mediaFailurePriority(bestFailure)) {
+          bestFailure = outcome;
+        }
+        continue;
+      }
+
+      // Phase81 keeps the existing two-transport-candidate ceiling, but draws
+      // one candidate from each of two real catalogue entries where possible.
+      transportAttempts++;
+      final outcome = await _validateMediaStream(sampleUrl);
+      if (outcome.validated) {
+        return _stremioCategoryResult(
+          source,
+          watch: watch,
+          category: resultCategory,
+          resultCount: rawMetas.length,
+          streamCount: 1,
+          status: SourceHealthStatus.healthy,
+          reason: SourceHealthReason.streamsExtracted,
+          httpStatusCode: lastStreamStatus,
+        );
+      }
+      if (bestFailure == null ||
+          _mediaFailurePriority(outcome) > _mediaFailurePriority(bestFailure)) {
+        bestFailure = outcome;
+      }
+      if (transportAttempts >= 2) break;
     }
-    final resultStatus=verified>0?SourceHealthStatus.healthy:bestFailure?.status??SourceHealthStatus.partial;
-    final resultReason=verified>0?SourceHealthReason.streamsExtracted:bestFailure?.reason??SourceHealthReason.streamExtractionFailed;
+
+    final resultStatus =
+        bestFailure?.status ?? SourceHealthStatus.partial;
+    final resultReason =
+        bestFailure?.reason ?? SourceHealthReason.streamExtractionFailed;
     return _stremioCategoryResult(
-      source,watch:watch,category:_stremioCategoryName(metaType),resultCount:rawMetas.length,
-      streamCount:verified,status:resultStatus,reason:resultReason,
-      httpStatusCode:bestFailure?.httpStatusCode??streamStatus,
+      source,
+      watch: watch,
+      category: resultCategory,
+      resultCount: rawMetas.length,
+      streamCount: 0,
+      status: resultStatus,
+      reason: resultReason,
+      httpStatusCode: bestFailure?.httpStatusCode ?? lastStreamStatus,
     );
   }
+
+  bool _isTerminalStremioFailure(_MediaProbeOutcome outcome) =>
+      outcome.status == SourceHealthStatus.needsConfiguration ||
+      outcome.status == SourceHealthStatus.temporarilyBlocked ||
+      outcome.reason == SourceHealthReason.unauthorized ||
+      outcome.reason == SourceHealthReason.forbidden ||
+      outcome.reason == SourceHealthReason.rateLimited ||
+      outcome.reason == SourceHealthReason.cloudflare ||
+      outcome.reason == SourceHealthReason.configurationRequired;
 
   bool _isStremioConfigurationPage(Response<String> response) {
     final finalPath = response.realUri.pathSegments
