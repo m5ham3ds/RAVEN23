@@ -122,33 +122,37 @@ void main() {
     },
   );
 
-  test('registry classifies disabled sources before engine dispatch', () async {
-    const source = SourceManifest(
-      id: 'disabled-native',
-      name: 'Disabled Native',
-      enabled: false,
-      engine: SourceEngineDescriptor(
-        rawType: 'native',
-        kind: SourceEngineKind.native,
-      ),
-    );
-    final registry = SourceEngineRegistry(
-      engines: <SourceEngine>[_FakeSourceEngine(const UnifiedSourceResult())],
-    );
+  test(
+    'registry dispatches a manually selected source when upstream marks it disabled',
+    () async {
+      const source = SourceManifest(
+        id: 'upstream-disabled-native',
+        name: 'Upstream Disabled Native',
+        enabled: false,
+        engine: SourceEngineDescriptor(
+          rawType: 'native',
+          kind: SourceEngineKind.native,
+        ),
+      );
+      final engine = _FakeSourceEngine(const UnifiedSourceResult());
+      final registry = SourceEngineRegistry(
+        engines: <SourceEngine>[engine],
+      );
 
-    final attempts = await registry.resolveMany(
-      sources: const <SourceManifest>[source],
-      media: media,
-    );
+      final attempts = await registry.resolveMany(
+        sources: const <SourceManifest>[source],
+        media: media,
+      );
 
-    expect(attempts, hasLength(1));
-    expect(attempts.single.diagnostics!.stage, SourceAttemptStage.preflight);
-    expect(
-      attempts.single.diagnostics!.failureKind,
-      SourceFailureKind.disabled,
-    );
-    expect(attempts.single.diagnostics!.retryable, isFalse);
-  });
+      expect(attempts, hasLength(1));
+      expect(engine.resolveCalls, 1);
+      expect(
+        attempts.single.diagnostics!.failureKind,
+        SourceFailureKind.emptyResponse,
+      );
+      expect(attempts.single.diagnostics!.stage, SourceAttemptStage.failed);
+    },
+  );
 
   test('diagnostic labels do not copy raw provider error text', () async {
     const source = SourceManifest(
@@ -284,6 +288,7 @@ class _FakeSourceEngine extends SourceEngine {
   _FakeSourceEngine(this.result);
 
   final UnifiedSourceResult result;
+  var resolveCalls = 0;
 
   @override
   SourceEngineKind get kind => SourceEngineKind.native;
@@ -294,5 +299,8 @@ class _FakeSourceEngine extends SourceEngine {
     required MediaIdentity media,
     String? preferredAudioLanguage,
     CancelToken? cancelToken,
-  }) async => result;
+  }) async {
+    resolveCalls++;
+    return result;
+  }
 }
