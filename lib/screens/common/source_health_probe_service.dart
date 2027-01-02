@@ -935,6 +935,9 @@ class SourceHealthProbeService {
             elapsedMs: categoryWatch.elapsed.inMilliseconds,
             httpStatusCode: failure.httpStatusCode,
           );
+          if (_isTerminalQuickJsFailure(failure.status, failure.reason)) {
+            break;
+          }
           continue;
         }
         if (!receivedSearchResponse) {
@@ -1015,6 +1018,9 @@ class SourceHealthProbeService {
           audioKinds: audioKinds,
           subtitleCount: subtitleCount,
         );
+        if (_isTerminalQuickJsFailure(categoryStatus, categoryReason)) {
+          break;
+        }
       } catch (error) {
         _throwIfProbeCancelled();
         final failure = _classifyError(error);
@@ -1027,6 +1033,9 @@ class SourceHealthProbeService {
           elapsedMs: categoryWatch.elapsed.inMilliseconds,
           httpStatusCode: failure.httpStatusCode,
         );
+        if (_isTerminalQuickJsFailure(failure.status, failure.reason)) {
+          break;
+        }
       }
     }
 
@@ -1066,25 +1075,39 @@ class SourceHealthProbeService {
         categoryOutcomes.every(
           (item) => item.status == SourceHealthStatus.healthy,
         );
-    final resultStatus = allCategoriesValidated
+    SourceHealthCategoryEvidence? terminalOutcome;
+    for (final outcome in categoryOutcomes) {
+      if (_isTerminalQuickJsFailure(outcome.status, outcome.reason)) {
+        terminalOutcome = outcome;
+        break;
+      }
+    }
+    final isSingleTerminalCategory =
+        terminalOutcome != null && categoryOutcomes.length == 1;
+    final resultStatus = isSingleTerminalCategory
+        ? terminalOutcome.status
+        : allCategoriesValidated
         ? SourceHealthStatus.healthy
         : allCategoriesEmpty
         ? SourceHealthStatus.reachable
         : SourceHealthStatus.partial;
     final hasMixedCategoryEvidence =
         categoryOutcomes.map((item) => item.status).toSet().length > 1;
-    final reason = switch (resultStatus) {
-      SourceHealthStatus.healthy => SourceHealthReason.streamsExtracted,
-      SourceHealthStatus.reachable => SourceHealthReason.emptySearchResults,
-      _ => hasMixedCategoryEvidence
-          ? SourceHealthReason.partialCategoryFailure
-          : SourceHealthReason.streamExtractionFailed,
-    };
+    final reason = isSingleTerminalCategory
+        ? terminalOutcome.reason
+        : switch (resultStatus) {
+            SourceHealthStatus.healthy => SourceHealthReason.streamsExtracted,
+            SourceHealthStatus.reachable => SourceHealthReason.emptySearchResults,
+            _ => hasMixedCategoryEvidence
+                ? SourceHealthReason.partialCategoryFailure
+                : SourceHealthReason.streamExtractionFailed,
+          };
 
     return _result(
       source,
       status: resultStatus,
       reason: reason,
+      httpStatusCode: terminalOutcome?.httpStatusCode,
       resultCount: totalResults,
       extractedStreamCount: totalStreams,
       qualityLabels: allQualities.toList()..sort(),
@@ -1096,6 +1119,18 @@ class SourceHealthProbeService {
       watch: watch,
     );
   }
+
+  bool _isTerminalQuickJsFailure(
+    SourceHealthStatus status,
+    SourceHealthReason reason,
+  ) =>
+      status == SourceHealthStatus.needsConfiguration ||
+      status == SourceHealthStatus.temporarilyBlocked ||
+      reason == SourceHealthReason.unauthorized ||
+      reason == SourceHealthReason.forbidden ||
+      reason == SourceHealthReason.rateLimited ||
+      reason == SourceHealthReason.cloudflare ||
+      reason == SourceHealthReason.configurationRequired;
 
   int _categoryFailurePriority(SourceHealthStatus status) => switch (status) {
     SourceHealthStatus.needsConfiguration => 4,
