@@ -78,6 +78,13 @@ android {
         unitTests {
             includeAndroidResources = true
             all {
+                // Robolectric downloads large android-all-instrumented jars at
+                // test runtime. Maven Central's repo1 endpoint can rate-limit
+                // parallel CI jobs (HTTP 429), so use Google's Maven Central
+                // mirror for these runtime SDK artifacts only.
+                systemProperty "robolectric.dependency.repo.id", "mavenCentralGoogleMirror"
+                systemProperty "robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/"
+
                 testLogging {
                     events "passed", "skipped", "failed"
                     exceptionFormat "full"
