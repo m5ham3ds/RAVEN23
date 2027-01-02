@@ -3,6 +3,8 @@ import 'package:raven23/data/models/auth_requests.dart';
 import 'package:raven23/core/error/result.dart';
 import 'package:raven23/data/models/announcement.dart';
 import 'package:raven23/data/repositories/announcement_repository.dart';
+import 'package:raven23/models/in_app_message_payload.dart';
+import 'package:raven23/presentation/notifications/in_app_message_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../support/session_harness.dart';
 
@@ -116,6 +118,63 @@ void main() {
     expect(request.extra['authRequired'], isTrue);
     expect(request.extra['sessionOwner'], 'user:7');
     expect(request.extra['cachePolicy'], CachePolicy.noStore);
+  });
+
+  test('a support reply announcement is presented and acknowledged without Push', () async {
+    await signIn();
+    const announcementId = '4e08b9e4-9ef6-4b90-9c7c-4b8a37f55d22';
+    h.adapter.enqueueJson({
+      'success': true,
+      'data': {
+        'items': [
+          {
+            'id': announcementId,
+            'title': 'New reply to your RAVEN23 support request',
+            'body': 'RAVEN23 Support replied to request RV-8C8F5001. Open Contact Support in your account to read the response.',
+            'category': 'info',
+            'read_at': null,
+          },
+        ],
+      },
+    });
+    h.adapter.enqueueJson({
+      'success': true,
+      'data': {'id': announcementId, 'read': true},
+    });
+
+    final shown = <InAppMessagePayload>[];
+    final controller = InAppMessageController(
+      AnnouncementRepository(h.dio),
+      h.preferences,
+      (payload, acknowledge) async {
+        shown.add(payload);
+        await acknowledge();
+        return true;
+      },
+      currentOwner: () => 'user:7',
+    );
+    addTearDown(controller.dispose);
+
+    await controller.boot();
+
+    expect(shown, hasLength(1));
+    expect(shown.single.id, announcementId);
+    expect(shown.single.isAnnouncement, isTrue);
+    expect(shown.single.displayType, 'modal');
+    expect(shown.single.title, contains('support request'));
+
+    final requests = h.adapter.requests;
+    final feedRequest = requests.singleWhere(
+      (request) => request.method == 'GET' && request.uri.path.endsWith('/user/announcements'),
+    );
+    expect(feedRequest.extra['authRequired'], isTrue);
+    expect(feedRequest.extra['sessionOwner'], 'user:7');
+    final receiptRequest = requests.singleWhere(
+      (request) => request.method == 'POST' && request.uri.path.endsWith('/user/announcements/$announcementId/read'),
+    );
+    expect(receiptRequest.extra['authRequired'], isTrue);
+    expect(receiptRequest.extra['sessionOwner'], 'user:7');
+    expect(requests.any((request) => request.uri.path.contains('/push/messages/')), isFalse);
   });
 
   test('bad envelopes and offline requests retry without poisoning the cache', () async {
