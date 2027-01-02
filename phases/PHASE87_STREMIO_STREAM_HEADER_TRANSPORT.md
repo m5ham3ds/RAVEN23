@@ -69,4 +69,4 @@ The tests use deterministic fake Stremio manifests and HTTP responses. They prov
 
 The QuickJS production stream mapper already carries each result's headers into UnifiedStreamOption, but the health probe's QuickJS validation path calls the transport validator without passing stream.headers. A QuickJS source that requires Referer, Authorization or Cookie can therefore be playable through the production mapper while its health probe reports a false transport failure.
 
-**Next: Phase88 — bounded QuickJS stream-header transport parity.** Reuse the Phase87 header sanitizer and redirect isolation for QuickJS direct media streams, retain the existing two-stream candidate ceiling, and add deterministic regressions for header forwarding and cross-origin stripping.
+**Phase88 is in progress.** The same audited header-parity gap exists in QuickJS: the production mapper attaches `stream.headers`, but the health checker previously ignored them. The next phase reuses the common bounded sanitizer and redirect isolation without changing the two-stream ceiling.
