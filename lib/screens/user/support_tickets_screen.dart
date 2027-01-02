@@ -287,7 +287,7 @@ class _CreateSupportTicketSheetState extends State<_CreateSupportTicketSheet> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                value: _category,
+                initialValue: _category,
                 decoration: const InputDecoration(labelText: 'التصنيف / Category'),
                 items: [
                   for (final entry in _supportCategories.entries)

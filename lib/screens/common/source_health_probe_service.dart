@@ -2083,14 +2083,15 @@ class SourceHealthProbeService {
       final remainingAttempts = 2 - transportAttempts;
       for (final raw in rawStreams.whereType<Map>()) {
         final url = _nonEmptyString(raw['url']);
-        final parsed = url == null ? null : Uri.tryParse(url);
+        if (url == null) continue;
+        final parsed = Uri.tryParse(url);
         if (parsed == null ||
             (parsed.scheme != 'https' && parsed.scheme != 'http') ||
             parsed.host.isEmpty ||
-            parsed.userInfo.isNotEmpty ||
-            !sampledStreamUrls.add(url)) {
+            parsed.userInfo.isNotEmpty) {
           continue;
         }
+        if (!sampledStreamUrls.add(url)) continue;
         sampleUrls.add(url);
         if (sampleUrls.length >= remainingAttempts) break;
       }
