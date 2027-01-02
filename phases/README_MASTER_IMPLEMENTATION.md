@@ -1,6 +1,6 @@
 # Current verified main status — 2 January 2027
 
-## SOURCE HEALTH TRACK — Phase81 accepted; Phase82 next
+## SOURCE HEALTH TRACK — Phase83 accepted; Phase84 next
 
 This track concerns the RAVEN23 source/server health checker only. It is independent of the RAVEN23-ADMIN feature-development plan and does not include ADMIN phase numbering.
 
@@ -13,7 +13,8 @@ This track concerns the RAVEN23 source/server health checker only. It is indepen
 - **Phase81 accepted** — alternate real-sample recovery for QuickJS and Stremio. Implementation `61766302892c448e2a1d22dc6da5d39aaedc0a3a`; tests `c57b53e4be9db82f6eba8285dbc0091ef8d04777`; report [PHASE81_ALTERNATE_REAL_SAMPLE_VALIDATION.md](PHASE81_ALTERNATE_REAL_SAMPLE_VALIDATION.md).
 - Latest-main verification: Android CI [#713](https://github.com/m5ham3ds/RAVEN23/actions/runs/53215618285) SUCCESS; Laravel HTTP Integration [#309](https://github.com/m5ham3ds/RAVEN23/actions/runs/53215618325) SUCCESS; current verified `main` head `80c3d92acd00285188c67e1cf91f1860dc3f6025`.
 - **Phase82 accepted** — bounded multi-catalog Stremio category coverage. It checks one optional-extra-free catalogue for each distinct category (maximum three), preserves per-category evidence, and aggregates mixed outcomes as Partial. Android CI [#718](https://github.com/m5ham3ds/RAVEN23/actions/runs/53224159653) passed 35/35 steps including all 953 focused Flutter tests, 62 Android unit methods, ARM64 APK build and audit; Laravel [#314](https://github.com/m5ham3ds/RAVEN23/actions/runs/53224159601) passed. Details: [PHASE82_BOUNDED_STREMIO_MULTI_CATALOG_HEALTH.md](PHASE82_BOUNDED_STREMIO_MULTI_CATALOG_HEALTH.md).
-- **Next: Phase83 — terminal QuickJS category failure short-circuit.** Stop additional category requests after provider-wide authorization/configuration/rate-limit/Cloudflare barriers while retaining completed evidence.
+- **Phase83 accepted** — QuickJS stops testing further content categories after provider-wide authorization/configuration/rate-limit/Cloudflare barriers, retaining already-collected category evidence. Android CI [#725](https://github.com/m5ham3ds/RAVEN23/actions/runs/53230121675) passed 35/35 steps; 108 focused Flutter files completed 955 tests, including both new terminal-barrier regressions; 62 Android unit methods passed; ARM64 APK build/audit and artifact upload succeeded. Laravel [#321](https://github.com/m5ham3ds/RAVEN23/actions/runs/53230121703) passed 17/17 steps. Final accepted head: `e1c0beef7fead3214ecfa14f410648bb538f632b`. Details: [PHASE83_QUICKJS_TERMINAL_CATEGORY_FAILURE_SHORT_CIRCUIT.md](PHASE83_QUICKJS_TERMINAL_CATEGORY_FAILURE_SHORT_CIRCUIT.md).
+- **Next: Phase84 — stable Stremio category priority under the three-category budget.** Reserve the bounded slots for Movies, Series and Anime before optional/secondary types, without increasing the three-category cap.
 
 Do not mark a source Playback Verified based on catalogue presence, extraction, or transport evidence. Do not alter source priority, installation, or disabled-default state as part of a read-only health scan.
 
