@@ -747,11 +747,11 @@ Formatter gate: `tool/format_phase57_dart.sh` now explicitly includes the four n
 - [`PHASE42_REPOSITORY_VERSIONING_SECURITY_PLAN.md`](PHASE42_REPOSITORY_VERSIONING_SECURITY_PLAN.md) — الهدف والحدود ومعايير القبول.
 - [`PHASE42_REPOSITORY_VERSIONING_SECURITY_AUDIT.md`](PHASE42_REPOSITORY_VERSIONING_SECURITY_AUDIT.md) — تدقيق الفجوات والمخاطر المتبقية.
 - [`PHASE42_REPOSITORY_VERSIONING_SECURITY_IMPLEMENTATION.md`](PHASE42_REPOSITORY_VERSIONING_SECURITY_IMPLEMENTATION.md) — ملفات التنفيذ وسلوك الإصدار والمعاينة والأمان.
-- [`PHASE42_REPOSITORY_VERSIONING_SECURITY_TESTS.md`](PHASE42_REPOSITORY_VERSIONING_SECURITY_TESTS.md) — بوابة CI ذات الملفات العشرة والتغطية الحرجة.
+- [`PHASE42_REPOSITORY_VERSIONING_SECURITY_TESTS.md`](PHASE42_REPOSITORY_VERSIONING_SECURITY_TESTS.md) — بوابة CI ذات الملفات الإحدى عشرة والتغطية الحرجة؛ اجتازت على الرأس الحالي في #742.
 - [`PHASE42_REPOSITORY_VERSIONING_SECURITY_CHANGELOG.md`](PHASE42_REPOSITORY_VERSIONING_SECURITY_CHANGELOG.md) — قائمة الإضافات والتعديلات وخط التراجع.
 - [`PHASE42_REPOSITORY_VERSIONING_SECURITY_REPORT.md`](PHASE42_REPOSITORY_VERSIONING_SECURITY_REPORT.md) — حالة التنفيذ وحدود التحقق ومعايير الإغلاق.
 
-**الحالة التاريخية عند إعداد Phase42:** كانت بوابة CI pending آنذاك. اجتازت عقود Phase42 المحددة لاحقاً ضمن البوابة المشتركة الناجحة في run `42428688859`؛ التحقق من WebView على جهاز فعلي يظل منفصلاً.
+**الحالة الحالية — 2 يناير 2027:** Phase42 مقبولة على الرأس `e254c2e30c0e23162a96f167ebdb3514096f49f9`: Android CI #742 (36/36)، مجموعة Phase42 ذات 11 ملفًا (115/115)، وLaravel HTTP Integration #338 (18/18). يظل التحقق من WebView على جهاز فعلي وتشغيل مزود خارجي منفصلًا. run `42428688859` هو القبول التاريخي المشترك للاعتماديات السابقة.
 
 ## Phase 41 outputs
 

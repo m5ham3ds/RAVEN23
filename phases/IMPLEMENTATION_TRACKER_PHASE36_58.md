@@ -2,7 +2,7 @@
 
 # RAVEN23 — Implementation Tracker (Phase 36–58)
 
-**آخر تحديث (2026-11-11): PHASE58.** أكد المالك نجاح بناء PHASE57.7 وعمل تثبيت إضافات Mihon. أُعيدت صفحة Home للأفلام والمسلسلات والأنمي إلى ملف PHASE55(1) المطابق بايتًا ببايت، وأصبحت روابط AniList المباشرة اختيارية ومحصورة في Manga. تستخدم Manga/Manhwa عناصر Home المشتركة مع الحفاظ على 18 رفًا وصفوف JP/KR/CN في All. تعديلات Phase58 اجتازت الفحوص البنيوية فقط؛ CI والجهاز لم يُختبرا في هذه البيئة.
+**آخر تحديث (2027-01-02): Phase42 exact-head CI/Release accepted.** يحتفظ هذا الملف بسجل مراحل 36–58 كما تم توثيقه تاريخياً؛ أحدث نتيجة تشغيل مرتبطة بمرحلة 42 سُجلت أدناه على رأس `e254c2e3`. لا تُحوّل نتائج CI إلى ادعاءات تشغيل مزود خارجي أو اختبار جهاز فعلي.
 
 | Phase | الاسم | الحالة | الاعتماد | بوابة الإغلاق |
 |---:|---|---|---|---|
@@ -13,7 +13,7 @@
 | 39 | QuickJS Settings System | CI contract gate passed — run `42428688859`; live extension execution/device UX remains unverified | 36, 37 | schema parser, installed-source UI, secure persistence, per-provider runtime injection واختبارات العقود المحددة اجتازت البوابة |
 | 40 | Stremio Manifest & Configuration | CI contract gate passed — latest shared run `42428688859`; live add-on playback remains unverified | 36, 37 | Stremio manifest/config contracts passed within the 179-test gate; ARM64 Release and ABI audit passed |
 | 41 | VidKing Language & Quality | CI contract gate passed — run `42428688859`; live VidKing playback remains unverified | 36, 37, 38 | preference persistence, language/quality independence, OpenStream legacy migration and dependency contracts passed in shared gate |
-| 42 | Repository Versioning, Integrity & Security | CI contract gate passed — run `42428688859`; WebView DNS-rebinding/device review remains limited | 36, 37 | revision/hash/provenance, GitHub commit pin, exact preview apply/rollback, SSRF/redirect/size limits and QuickJS bridge tests passed in the shared gate |
+| 42 | Repository Versioning, Integrity & Security | **Exact-head CI/Release passed — Android #742 + HTTP #338 (2027-01-02); WebView DNS-rebinding/device review remains limited** | 36, 37 | Current head `e254c2e3`: Flutter Analyze; 962 focused tests; 11 Phase42 files / 115 tests; Android ABI/offline gate; ARM64 APK and package/ABI audit. See exact-head acceptance below. |
 | 43 | OpenStream Integration | CI contract gate passed — run `42428688859`; external source availability/playback not proven | 37, 38, 42 | OpenStream Movie/Series/Anime adapter contracts and Release/ABI gate passed; provider playback remains unverified |
 | 44 | Zangetsu & Spyhell QuickJS | CI gate passed — run `42428688859`; live extension playback remains unverified | 37, 38, 39, 42 | type/safety/status/fallback metadata، فصل Live TV عن VOD، archive/credential review؛ لا تفعيل تلقائي أو playback claim |
 | 45 | Execution & Fallback | CI gate passed — run `42428688859`; live-source behavior remains dependent on external providers | 37, 38, 41, 43, 44 | bounded engine concurrency، first playable callback، measured stable ranking، expiry-only cache، circuit breaker، cancellation and metrics tests passed |
@@ -76,16 +76,17 @@
 - Acceptance scope: Phase 40 automatic CI gate is accepted. This does not establish live add-on playback, nor does it retroactively close every pending post-change/device check in Phases 37/37.1/38/39.
 - Phase 41: started immediately per the approved blueprint. Added dedicated VidKing `audioLanguage`, allowlist-only normalization/migration for Vyse and Fade, legacy Killjoy compatibility, resolution-only `qualityFilter`, user-preference pass-through, and bounded dependency/Phase40/Phase41 CI test selection.
 - Phase 41 files: see `PHASE41_VIDKING_LANGUAGE_QUALITY_PLAN.md`, `_AUDIT.md`, `_IMPLEMENTATION.md`, `_TESTS.md`, `_CHANGELOG.md`, and `_REPORT.md`.
-- Phase 41 acceptance remains pending: no Flutter/Dart SDK was available in the packaging environment; Analyze, 12-file test gate and ARM64 Release evidence are still required before marking Passed. The original sequencing recommendation to wait before Phase 42 was superseded by the user's explicit instruction to start Phase 42 immediately; see the current status block below.
+- Phase 41 VidKing language/quality dependencies were accepted within the shared CI gate `42428688859`; the older packaging note that marked them pending is historical. This does not imply live VidKing playback has been verified.
 
-## الحالة التنفيذية الحالية بعد بدء Phase 42 — 2026-11-07
+## الحالة التنفيذية الحالية بعد قبول Phase 42 — 2027-01-02
 
-- Phase 40: مقبولة ضمن نطاق بوابة CI المحددة فقط؛ live playback خارج هذا الإثبات.
-- Phase 41: تنفيذ مضاف في الأرشيف السابق، لكن CI لم يُشغّل ولم تُعتمد المرحلة.
-- Phase 42: بدأ التنفيذ مباشرةً بتوجيه المستخدم؛ لا يُفسر ذلك على أنه اعتماد Phase41. اعتماداتها الرسمية في الخطة 36 و37.
-- بوابة Phase42 التلقائية: أحد عشر ملفًا محددًا، مهلة 10 دقائق للخطوة و30 ثانية لكل test، توازي 4؛ لا full suite ولا دفعات UI عامة.
-- لم تتوفر Flutter/Dart في بيئة الحزمة؛ لا توجد نتيجة Analyze أو tests أو APK لهذه المرحلة بعد.
-- راجع `PHASE42_REPOSITORY_VERSIONING_SECURITY_*.md` للحدود، المخاطر، الملفات وبوابة الاعتماد.
+- Phase40 وPhase41: مقبولتان ضمن نطاقات CI المسجلة في Tracker؛ live provider playback يبقى منفصلاً.
+- Phase42: **COMPLETE / ACCEPTED** على commit `e254c2e30c0e23162a96f167ebdb3514096f49f9`.
+- Android CI #742: SUCCESS (36/36)، وLaravel HTTP Integration #338: SUCCESS (18/18).
+- Flutter Analyze ناجح؛ مجموعة Flutter العامة 962/962؛ مجموعة Phase42 المحددة 11 ملفًا و115/115؛ Android ABI/offline gate وARM64 Release/package/ABI audit نجحت.
+- APK archive `18446106606` (45,281,702 bytes); uncompressed APK 47,791,565 bytes / 45.58 MiB. Build diagnostics artifact `18446116493`.
+- لا تزال حدود Phase42 موثقة: DNS rebinding عبر حل socket المستقل/WebView، وعدم كون SHA-256 دليلاً على هوية الناشر، وفحص WebView/Playback على جهاز حقيقي.
+- راجع `PHASE42_REPOSITORY_VERSIONING_SECURITY_*.md` وFinal CI acceptance في هذا الملف لتفاصيل النتائج.
 
 ## نموذج سجل إغلاق مرحلة
 
@@ -286,7 +287,7 @@
 | 2026-11-07 | Phase 40 UI regression reconciliation | CI run `42339568444` passed `flutter pub get`, Dart format, `flutter analyze`, and 160 focused tests; the separate Phase 40 regression group reported 149 passed / 4 failed. The four failures were traced to test timing/finder assumptions and a stale TV subtitle size expectation; Home, Discover and TV Settings production files are byte-identical to Phase 35.1. | Restore reference test flow for Home/Discover, advance one extra test frame for zero-delay RevealItem scheduling, and align TV test values with the implemented 12px default and 15px next option; preserve production UI | follow-up tests updated; CI rerun pending |
 
 
-| 2026-11-07 | Phase 42 | تنفيذ revision store مع SHA-256 وHTTP metadata/ETag/Last-Modified، commit pin، معاينة exact snapshot وتطبيقها دون fetch ثانٍ، rollback/resume، provenance/duplicate review، QuickJS XHR disabled، host/redirect/response limits على repository وQuickJS وStremio وVidKing Direct وOpenStream Anime/Web Embed. | إغلاق متطلبات versioning/integrity/security مع الحفاظ على SourceRepositoryManager الحالي وتقليص الاختبارات. | implementation prepared; CI pending؛ بدأ بناءً على توجيه المستخدم قبل إغلاق Phase41؛ لا Flutter/Dart SDK في بيئة التعبئة. راجع `PHASE42_REPOSITORY_VERSIONING_SECURITY_*.md`. |
+| 2027-01-02 | Phase 42 | استكمال بوابة CI الصريحة ذات 11 ملفًا على آخر main؛ إصلاح اختبار disabled-upstream/manual-selection ليعكس عقد الاختيار اليدوي؛ ARM64 Release وHTTP integration ناجحان. | إغلاق versioning/integrity/SSRF/QuickJS boundary مع إثبات CI على الرأس النهائي. | **Accepted:** Android #742 (36/36), Phase42 (115/115), Flutter focused (962/962), HTTP #338 (18/18); WebView DNS rebinding/device and live playback remain limitations. راجع `PHASE42_REPOSITORY_VERSIONING_SECURITY_*.md`. |
 
 
 ## Phase 43 implementation record — 2026-11-07
@@ -733,3 +734,14 @@ RAVEN23 — PHASE63.17: persistent source-health session and page-load optimizat
 - Existing SourceHostPolicy public-host checks, redirect validation, HTTPS downgrade protection, and 512 KiB streamed response limit remain in effect. PHASE76 read-only and PHASE77 evidence invariants are unchanged.
 - PHASE78 CI: **accepted** on commit `edf5d3dfd96fe04736868d2c553761746b146cdc`. Android [#53132195073](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073) passed 35/35 steps, including 914 focused Flutter tests, 60 Android ABI/offline cases, ARM64 APK build/audit and artifact [#18399871127](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132195073) (45,235,145-byte archive). Laravel Integration [#53132194788](https://github.com/m5ham3ds/RAVEN23/actions/runs/53132194788) passed. Development signing only; no physical-device playback claim. Bounded media fetch/HLS/DASH checks, shared global/per-host concurrency, per-source deadlines and bounded transient retries remain future stages.
 - Detailed report: PHASE78_ENGINE_SPECIFIC_SOURCE_HEALTH_CONTRACTS.md.
+
+
+## Final Phase42 exact-head acceptance — 2027-01-02
+
+- RAVEN23 source head: `e254c2e30c0e23162a96f167ebdb3514096f49f9`.
+- Android Release CI [#742](https://github.com/m5ham3ds/RAVEN23/actions/runs/53247702790): SUCCESS, 36/36 steps.
+- Laravel HTTP Integration [#338](https://github.com/m5ham3ds/RAVEN23/actions/runs/53247702798): SUCCESS, 18/18 steps.
+- Flutter analyze: success; focused Flutter pre-build suite: 962 passed; Phase42's exact 11-file security group: 115 passed, exit code 0.
+- Android ABI/offline tests and ARM64-only Release APK build passed; Gradle reported BUILD SUCCESSFUL; APK/package/ABI audit and artifacts succeeded.
+- APK archive artifact `18446106606`: 45,281,702 bytes. Uncompressed APK measurement in the audit report: 47,791,565 bytes (45.58 MiB).
+- Residuals: SHA-256 is integrity, not publisher authenticity; DNS rebinding cannot be claimed fully closed where the socket performs independent DNS resolution/WebView owns internal sockets; live provider playback and physical-device WebView validation remain separate.
