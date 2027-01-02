@@ -1,4 +1,23 @@
-# Current verified main status — 1 January 2027
+# Current verified main status — 2 January 2027
+
+## SOURCE HEALTH TRACK — Phase81 accepted; Phase82 next
+
+This track concerns the RAVEN23 source/server health checker only. It is independent of the RAVEN23-ADMIN feature-development plan and does not include ADMIN phase numbering.
+
+- Phase75: exclude Mihon from the video catalogue scan and failure review.
+- Phase76: read-only full safe SOURCE CATALOG audit; preserve installs, disabled overrides and PRIMARY/BACKUP preferences.
+- Phase77: evidence-based status semantics and per-category results; endpoint/search/extraction/transport are distinct.
+- Phase78: engine-specific contracts for QuickJS, Stremio, VidKing, Web Embed and Anime Site.
+- Phase79: bounded HLS/DASH/progressive sample transport validation.
+- Phase80: bounded batch/per-host concurrency, source deadlines, cancellation and one transient retry.
+- **Phase81 accepted** — alternate real-sample recovery for QuickJS and Stremio. Implementation `61766302892c448e2a1d22dc6da5d39aaedc0a3a`; tests `c57b53e4be9db82f6eba8285dbc0091ef8d04777`; report [PHASE81_ALTERNATE_REAL_SAMPLE_VALIDATION.md](PHASE81_ALTERNATE_REAL_SAMPLE_VALIDATION.md).
+- Latest-main verification: Android CI [#713](https://github.com/m5ham3ds/RAVEN23/actions/runs/53215618285) SUCCESS; Laravel HTTP Integration [#309](https://github.com/m5ham3ds/RAVEN23/actions/runs/53215618325) SUCCESS; current verified `main` head `80c3d92acd00285188c67e1cf91f1860dc3f6025`.
+- **Next: Phase82 — bounded multi-catalog Stremio category coverage.** The current probe selects only the first usable catalogue, so other declared content categories may remain unchecked. Phase82 will collect independent evidence for each supported category under an explicit category budget.
+
+Do not mark a source Playback Verified based on catalogue presence, extraction, or transport evidence. Do not alter source priority, installation, or disabled-default state as part of a read-only health scan.
+
+---
+
 
 ## PHASE37 — First-party Playback Diagnostics (CI accepted 1 January 2027)
 
