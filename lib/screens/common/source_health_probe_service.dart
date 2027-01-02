@@ -1970,6 +1970,9 @@ class SourceHealthProbeService {
     }
 
     _MediaProbeOutcome? bestFailure;
+    // Count distinct direct transport URLs across all selected metadata
+    // entries, not just one URL per metadata response.
+    final sampledStreamUrls = <String>{};
     var transportAttempts = 0;
     var lastStreamStatus = catalogStatus;
 
@@ -2076,20 +2079,22 @@ class SourceHealthProbeService {
         continue;
       }
 
-      String? sampleUrl;
+      final sampleUrls = <String>[];
+      final remainingAttempts = 2 - transportAttempts;
       for (final raw in rawStreams.whereType<Map>()) {
         final url = _nonEmptyString(raw['url']);
         final parsed = url == null ? null : Uri.tryParse(url);
         if (parsed == null ||
             (parsed.scheme != 'https' && parsed.scheme != 'http') ||
             parsed.host.isEmpty ||
-            parsed.userInfo.isNotEmpty) {
+            parsed.userInfo.isNotEmpty ||
+            !sampledStreamUrls.add(url)) {
           continue;
         }
-        sampleUrl = url;
-        break;
+        sampleUrls.add(url);
+        if (sampleUrls.length >= remainingAttempts) break;
       }
-      if (sampleUrl == null) {
+      if (sampleUrls.isEmpty) {
         const outcome = _MediaProbeOutcome(
           status: SourceHealthStatus.partial,
           reason: SourceHealthReason.streamExtractionFailed,
@@ -2101,25 +2106,28 @@ class SourceHealthProbeService {
         continue;
       }
 
-      // The per-category budget is still two real catalogue entries, with
-      // one transport sample taken from each entry where available.
-      transportAttempts++;
-      final outcome = await _validateMediaStream(sampleUrl);
-      if (outcome.validated) {
-        return _stremioCategoryResult(
-          source,
-          watch: categoryWatch,
-          category: category,
-          resultCount: rawMetas.length,
-          streamCount: 1,
-          status: SourceHealthStatus.healthy,
-          reason: SourceHealthReason.streamsExtracted,
-          httpStatusCode: lastStreamStatus,
-        );
-      }
-      if (bestFailure == null ||
-          _mediaFailurePriority(outcome) > _mediaFailurePriority(bestFailure)) {
-        bestFailure = outcome;
+      // Phase86: the existing two-transport-candidate ceiling is shared by
+      // all direct URLs and metadata entries in this category.
+      for (final sampleUrl in sampleUrls) {
+        transportAttempts++;
+        final outcome = await _validateMediaStream(sampleUrl);
+        if (outcome.validated) {
+          return _stremioCategoryResult(
+            source,
+            watch: categoryWatch,
+            category: category,
+            resultCount: rawMetas.length,
+            streamCount: 1,
+            status: SourceHealthStatus.healthy,
+            reason: SourceHealthReason.streamsExtracted,
+            httpStatusCode: lastStreamStatus,
+          );
+        }
+        if (bestFailure == null ||
+            _mediaFailurePriority(outcome) > _mediaFailurePriority(bestFailure)) {
+          bestFailure = outcome;
+        }
+        if (transportAttempts >= 2) break;
       }
       if (transportAttempts >= 2) break;
     }

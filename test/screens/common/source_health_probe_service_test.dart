@@ -493,6 +493,116 @@ void main() {
   );
 
   test(
+    'Stremio validates a second direct URL from the same metadata response',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        switch (request.uri.path) {
+          case '/addon/manifest.json':
+            return _jsonResponse(200, _stremioManifest());
+          case '/addon/catalog/movie/popular.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'metas': <Object?>[
+                <String, Object?>{'id': 'tt91911', 'type': 'movie'},
+              ],
+            });
+          case '/addon/stream/movie/tt91911.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{'url': 'https://media.example.com/broken.mp4'},
+                <String, Object?>{'url': 'https://media.example.com/working.mp4'},
+              ],
+            });
+          case '/broken.mp4':
+            return _response(404, 'first stream unavailable');
+          case '/working.mp4':
+            return _rangeResponse();
+          default:
+            return _response(404, 'not found');
+        }
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(result.mediaTransportValidated, isTrue);
+        expect(result.extractedStreamCount, 1);
+        expect(
+          adapter.requests.map((request) => request.uri.path),
+          <String>[
+            '/addon/manifest.json',
+            '/addon/catalog/movie/popular.json',
+            '/addon/stream/movie/tt91911.json',
+            '/broken.mp4',
+            '/working.mp4',
+          ],
+        );
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'Stremio keeps the two-URL transport budget across metadata entries',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        switch (request.uri.path) {
+          case '/addon/manifest.json':
+            return _jsonResponse(200, _stremioManifest());
+          case '/addon/catalog/movie/popular.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'metas': <Object?>[
+                <String, Object?>{'id': 'tt91921', 'type': 'movie'},
+                <String, Object?>{'id': 'tt91922', 'type': 'movie'},
+              ],
+            });
+          case '/addon/stream/movie/tt91921.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{'url': 'https://media.example.com/one.mp4'},
+                <String, Object?>{'url': 'https://media.example.com/two.mp4'},
+              ],
+            });
+          case '/one.mp4':
+          case '/two.mp4':
+            return _response(404, 'sample unavailable');
+          case '/addon/stream/movie/tt91922.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{'url': 'https://media.example.com/third.mp4'},
+              ],
+            });
+          default:
+            return _response(404, 'not found');
+        }
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+
+        expect(result.status, SourceHealthStatus.failed);
+        expect(result.reason, SourceHealthReason.pathNotFound);
+        expect(result.extractedStreamCount, 0);
+        expect(
+          adapter.requests.map((request) => request.uri.path),
+          <String>[
+            '/addon/manifest.json',
+            '/addon/catalog/movie/popular.json',
+            '/addon/stream/movie/tt91921.json',
+            '/one.mp4',
+            '/two.mp4',
+          ],
+        );
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
     'Stremio tries a second catalogue item when the first sample URL fails',
     () async {
       final adapter = _FakeHttpAdapter((request) {
