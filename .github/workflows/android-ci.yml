@@ -414,7 +414,7 @@ jobs:
               printf 'Required focused test file is missing or empty: %s\n' "$test_file" | tee -a "$log_file"
               exit 2
             fi
-              printf '  - %s\n' "$test_file" | tee -a "$log_file"
+            printf '  - %s\n' "$test_file" | tee -a "$log_file"
           done
           flutter test --no-pub --reporter expanded --timeout 90s --concurrency=2 \
             "${test_files[@]}" 2>&1 | tee -a "$log_file"
@@ -458,7 +458,7 @@ jobs:
               printf 'Required Phase42 test file is missing or empty: %s\n' "$test_file" | tee -a "$log_file"
               exit 2
             fi
-              printf '  - %s\n' "$test_file" | tee -a "$log_file"
+            printf '  - %s\n' "$test_file" | tee -a "$log_file"
           done
           flutter test --no-pub --reporter expanded --timeout 30s --concurrency=4 "${test_files[@]}" 2>&1 | tee -a "$log_file"
           command_status=${PIPESTATUS[0]}
