@@ -2,7 +2,7 @@
 
 Date: 2027-01-02  
 Repository: RAVEN23  
-Status: implementation and regression tests committed; CI acceptance pending.
+Status: **ACCEPTED** on final CI-validated main head 7d43ac0b9cf2edbeb2948c1d3e9f32e0eb8faf30.
 
 ## Audited gap
 
@@ -41,3 +41,32 @@ Pending verification on the exact implementation-and-test main head:
 - Laravel HTTP Integration.
 
 Passing CI proves bounded header handling under deterministic fixtures; it does not prove provider uptime, media decoding or physical-device playback.
+
+
+## CI acceptance — 2027-01-02
+
+**Accepted.** Android and Laravel workflows completed successfully on the same final main head:
+
+- Android APK CI [#744](https://github.com/m5ham3ds/RAVEN23/actions/runs/53251898306) — **SUCCESS, 36/36 steps**.
+- Flutter Analyze and Dart formatting — **SUCCESS**.
+- Focused Flutter pre-build suite — **965 tests passed**. The log explicitly records all three new Phase87 regression tests as passed:
+  - Stremio health validation forwards bounded stream request headers
+  - Stremio health validation preserves request headers for same-origin HLS segments
+  - Stremio health validation strips stream credentials on cross-origin redirects
+- Android ABI/offline-download contract tests — **62/62 methods passed**.
+- ARM64 Release APK build and package/ABI audit — **SUCCESS**.
+- APK payload — **47,793,329 bytes (45.58 MiB)**; native ABI arm64-v8a only.
+- APK artifact [RAVEN23-apk, ID 18448280422](https://github.com/m5ham3ds/RAVEN23/actions/runs/53251898306) — archive size **45,284,516 bytes**.
+- Laravel HTTP Integration [#340](https://github.com/m5ham3ds/RAVEN23/actions/runs/53251898325) — **SUCCESS, 17/17 steps**.
+
+The Phase42 security/repository contract gate also ran as part of Android #744: 11 explicit files and 115 tests passed. No step failed in the final Android or Laravel workflows.
+
+## Scope limitations
+
+The tests use deterministic fake Stremio manifests and HTTP responses. They prove header extraction, bounded pass-through and cross-origin redirect isolation; they do not prove live add-on availability, media decoding or physical-device playback. CI signing is developmental, not a production release.
+
+## Next audited source-health gap
+
+The QuickJS production stream mapper already carries each result's headers into UnifiedStreamOption, but the health probe's QuickJS validation path calls the transport validator without passing stream.headers. A QuickJS source that requires Referer, Authorization or Cookie can therefore be playable through the production mapper while its health probe reports a false transport failure.
+
+**Next: Phase88 — bounded QuickJS stream-header transport parity.** Reuse the Phase87 header sanitizer and redirect isolation for QuickJS direct media streams, retain the existing two-stream candidate ceiling, and add deterministic regressions for header forwarding and cross-origin stripping.
