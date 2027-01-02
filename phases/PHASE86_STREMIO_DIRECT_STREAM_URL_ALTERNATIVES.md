@@ -2,7 +2,7 @@
 
 Date: 2027-01-02  
 Repository: `m5ham3ds/RAVEN23`  
-Status: implementation and regression tests committed; CI acceptance pending.
+Status: COMPLETE — exact-head Android and Laravel HTTP CI accepted.
 
 ## Gap addressed
 
@@ -39,3 +39,16 @@ Pending verification on the final implementation-and-test commit:
 - Laravel HTTP Integration.
 
 Passing CI proves bounded URL selection with deterministic fixtures, not live add-on availability, media decoding or playback.
+
+
+## Final CI acceptance — 2 January 2027
+
+- Accepted main SHA: `55e7f8fd4e642a59a28f1e443c71236faeaa3a60`.
+- Android APK CI [#735](https://github.com/m5ham3ds/RAVEN23/actions/runs/53238274590): **SUCCESS, 35/35 steps**. Includes Flutter analyze, focused Flutter suite, Gradle wrapper generation, Android ABI/offline-download contracts, ARM64 APK build, package/ABI audit and upload.
+- Laravel HTTP Integration [#331](https://github.com/m5ham3ds/RAVEN23/actions/runs/53238274550): **SUCCESS, 18/18 steps**.
+- APK artifact: `18442101776`, `RAVEN23-apk`, 45,281,798 bytes.
+- Analyzer failure on intermediate head `ccd2af46` was traced to a nullable direct stream URL in Phase86 source-health code, not a candidate-budget regression. The final implementation guards null before URL validation and deduplication, then adds only validated URLs. The existing two-candidate transport cap is unchanged.
+- The support-ticket category dropdown's deprecated initializer was migrated to `initialValue` in the same corrective commit.
+- Phase86 uses deterministic fake HTTP responses. CI does not prove live Stremio add-on availability or actual media decoding/playback. The source-health dashboard must continue to distinguish transport validation from Playback Verified.
+
+**Disposition:** Phase86 source/CI accepted. No Phase87 scope is currently specified in the source-health plan; it should be opened from a separately audited requirement rather than inferred from this phase.
