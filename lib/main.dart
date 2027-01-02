@@ -369,9 +369,8 @@ void main() async {
     // Read after the owner is known, so the first frame shows this account's.
     await playlistProvider.load();
   }
-  // The in-app presentation queue is independent from device-push delivery.
-  // Public polling remains disabled until Laravel exposes the matching
-  // messages/active contract; no FCM or OneSignal client is created here.
+  // Authenticated Laravel announcements are polled on boot, account
+  // changes and app resume. This path remains independent of FCM/OneSignal.
   final messages = InAppMessageController(
     injector.announcementRepository,
     injector.kvStore,
