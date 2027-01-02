@@ -12,7 +12,7 @@ This track concerns the RAVEN23 source/server health checker only. It is indepen
 - Phase80: bounded batch/per-host concurrency, source deadlines, cancellation and one transient retry.
 - **Phase81 accepted** — alternate real-sample recovery for QuickJS and Stremio. Implementation `61766302892c448e2a1d22dc6da5d39aaedc0a3a`; tests `c57b53e4be9db82f6eba8285dbc0091ef8d04777`; report [PHASE81_ALTERNATE_REAL_SAMPLE_VALIDATION.md](PHASE81_ALTERNATE_REAL_SAMPLE_VALIDATION.md).
 - Latest-main verification: Android CI [#713](https://github.com/m5ham3ds/RAVEN23/actions/runs/53215618285) SUCCESS; Laravel HTTP Integration [#309](https://github.com/m5ham3ds/RAVEN23/actions/runs/53215618325) SUCCESS; current verified `main` head `80c3d92acd00285188c67e1cf91f1860dc3f6025`.
-- **Next: Phase82 — bounded multi-catalog Stremio category coverage.** The current probe selects only the first usable catalogue, so other declared content categories may remain unchecked. Phase82 will collect independent evidence for each supported category under an explicit category budget.
+- **Phase82 implementation under validation** — bounded multi-catalog Stremio category coverage. The current implementation checks one optional-extra-free catalogue for each distinct category (maximum three), preserves per-category evidence, and aggregates mixed outcomes as Partial. It is not accepted until Android CI runs on the final code-and-test head. Details: [PHASE82_BOUNDED_STREMIO_MULTI_CATALOG_HEALTH.md](PHASE82_BOUNDED_STREMIO_MULTI_CATALOG_HEALTH.md).
 
 Do not mark a source Playback Verified based on catalogue presence, extraction, or transport evidence. Do not alter source priority, installation, or disabled-default state as part of a read-only health scan.
 
