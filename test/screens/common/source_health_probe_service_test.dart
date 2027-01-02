@@ -187,6 +187,142 @@ void main() {
   );
 
   test(
+    'QuickJS health validation forwards sanitized stream request headers',
+    () async {
+      final runtime = _FakeQuickJsProviderRuntime()
+        ..videoSourcesByListingUrl['https://listing.example.com/movie'] =
+            <Map<String, Object?>>[
+              <String, Object?>{
+                'url': 'https://media.example.com/protected.mp4',
+                'container': 'mp4',
+                'headers': <String, String>{
+                  'Referer': 'https://player.example/title/88001',
+                  'Authorization': 'Bearer quickjs-token',
+                  'Cookie': 'session=quickjs-cookie',
+                  'User-Agent': 'QuickJS Health Fixture',
+                  'Range': 'bytes=100-200',
+                  'Host': 'spoofed.example',
+                  'Connection': 'close',
+                  'X-Bad-Value': 'bad\r\ninjected: yes',
+                },
+              },
+            ];
+      final adapter = _FakeHttpAdapter((request) {
+        if (request.uri.path == '/protected.mp4') return _rangeResponse();
+        return _response(404, 'not found');
+      });
+      final probe = _probeWithAdapter(adapter, runtime: runtime);
+      const source = SourceManifest(
+        id: 'quickjs-header-provider',
+        name: 'QuickJS Header Provider',
+        tags: <String>['movies'],
+        engine: SourceEngineDescriptor(
+          rawType: 'javascript',
+          kind: SourceEngineKind.javascript,
+          endpoint: 'https://example.com/provider.js',
+        ),
+      );
+
+      try {
+        final result = await probe.checkVideoSource(source);
+        final mediaRequest = adapter.requests.singleWhere(
+          (request) => request.uri.path == '/protected.mp4',
+        );
+        final headers = <String, String>{
+          for (final entry in mediaRequest.headers.entries)
+            entry.key.toLowerCase(): entry.value.toString(),
+        };
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(headers['referer'], 'https://player.example/title/88001');
+        expect(headers['authorization'], 'Bearer quickjs-token');
+        expect(headers['cookie'], 'session=quickjs-cookie');
+        expect(headers['user-agent'], 'QuickJS Health Fixture');
+        expect(headers['range'], 'bytes=0-0');
+        expect(headers.containsKey('host'), isFalse);
+        expect(headers.containsKey('connection'), isFalse);
+        expect(headers.containsKey('x-bad-value'), isFalse);
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'QuickJS health validation strips custom headers on cross-origin redirects',
+    () async {
+      final runtime = _FakeQuickJsProviderRuntime()
+        ..videoSourcesByListingUrl['https://listing.example.com/movie'] =
+            <Map<String, Object?>>[
+              <String, Object?>{
+                'url': 'https://media.example.com/protected.mp4',
+                'container': 'mp4',
+                'headers': <String, String>{
+                  'Authorization': 'Bearer quickjs-secret',
+                  'Cookie': 'session=quickjs-secret',
+                  'Referer': 'https://player.example/title/88002',
+                  'User-Agent': 'QuickJS Health Fixture',
+                  'X-Provider-Token': 'must-not-leak',
+                },
+              },
+            ];
+      final adapter = _FakeHttpAdapter((request) {
+        if (request.uri.path == '/protected.mp4') {
+          return _response(
+            302,
+            '',
+            headers: <String, List<String>>{
+              'location': <String>['https://edge.example/final.mp4'],
+            },
+          );
+        }
+        if (request.uri.path == '/final.mp4') return _rangeResponse();
+        return _response(404, 'not found');
+      });
+      final probe = _probeWithAdapter(adapter, runtime: runtime);
+      const source = SourceManifest(
+        id: 'quickjs-redirect-header-provider',
+        name: 'QuickJS Redirect Header Provider',
+        tags: <String>['movies'],
+        engine: SourceEngineDescriptor(
+          rawType: 'javascript',
+          kind: SourceEngineKind.javascript,
+          endpoint: 'https://example.com/provider.js',
+        ),
+      );
+
+      try {
+        final result = await probe.checkVideoSource(source);
+        final originalRequest = adapter.requests.singleWhere(
+          (request) => request.uri.path == '/protected.mp4',
+        );
+        final redirectedRequest = adapter.requests.singleWhere(
+          (request) => request.uri.path == '/final.mp4',
+        );
+        Map<String, String> normalizedHeaders(RequestOptions request) => {
+          for (final entry in request.headers.entries)
+            entry.key.toLowerCase(): entry.value.toString(),
+        };
+        final originalHeaders = normalizedHeaders(originalRequest);
+        final redirectedHeaders = normalizedHeaders(redirectedRequest);
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(originalHeaders['authorization'], 'Bearer quickjs-secret');
+        expect(originalHeaders['cookie'], 'session=quickjs-secret');
+        expect(originalHeaders['x-provider-token'], 'must-not-leak');
+        expect(redirectedHeaders['authorization'], isNull);
+        expect(redirectedHeaders['cookie'], isNull);
+        expect(redirectedHeaders['referer'], isNull);
+        expect(redirectedHeaders['user-agent'], isNull);
+        expect(redirectedHeaders['x-provider-token'], isNull);
+        expect(redirectedHeaders['range'], 'bytes=0-0');
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
     'QuickJS retries an empty generic search with one bounded fallback query',
     () async {
       final runtime = _FakeQuickJsProviderRuntime()

@@ -1311,7 +1311,11 @@ class SourceHealthProbeService {
           (stream.drmType?.trim().isNotEmpty ?? false)) continue;
       if (attempts >= 2) break;
       attempts++;
-      final result = await _validateMediaStream(stream.url, container: stream.container);
+      final result = await _validateMediaStream(
+        stream.url,
+        container: stream.container,
+        headers: _sanitizeProviderRequestHeaders(stream.headers),
+      );
       if (result.validated) {
         valid.add(stream);
       } else if (strongestFailure == null ||
@@ -1380,6 +1384,43 @@ class SourceHealthProbeService {
     }
     merge(proxyRequest);
     merge(stream['headers']);
+    final rawHeaders = <String, String>{
+      for (final entry in merged.values) entry.key: entry.value,
+    };
+    return _sanitizeProviderRequestHeaders(rawHeaders);
+  }
+
+  Map<String, String> _sanitizeProviderRequestHeaders(
+    Map<String, String> rawHeaders,
+  ) {
+    final merged = <String, MapEntry<String, String>>{};
+    for (final entry in rawHeaders.entries) {
+      final name = entry.key.trim();
+      final value = entry.value;
+      final normalizedName = name.toLowerCase();
+      if (!RegExp(r"^[A-Za-z0-9!#$%&'*+.^_|~-]{1,64}$").hasMatch(name) ||
+          value.length > 2048 ||
+          value.codeUnits.any((unit) => unit == 0 || unit == 10 || unit == 13)) {
+        continue;
+      }
+      if (const <String>{
+        'host',
+        'connection',
+        'content-length',
+        'transfer-encoding',
+        'proxy-connection',
+        'proxy-authorization',
+        'keep-alive',
+        'te',
+        'trailer',
+        'upgrade',
+        'set-cookie',
+        'range',
+      }.contains(normalizedName)) {
+        continue;
+      }
+      merged[normalizedName] = MapEntry<String, String>(name, value);
+    }
     final result = <String, String>{};
     var totalCharacters = 0;
     for (final entry in merged.values) {
