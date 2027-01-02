@@ -426,10 +426,54 @@ jobs:
           printf '\nFocused Flutter pre-build tests exit code: %s\n' "$command_status" | tee -a "$log_file"
           exit "$command_status"
 
+      # Phase42 protects repository snapshots, pinned refs, host boundaries and
+      # provider-specific URL handling. Keep this dedicated suite separate from
+      # routine Flutter regressions so every security contract is explicit.
+      - name: Run Phase42 repository versioning and security contract tests
+        id: phase42_security_tests
+        if: ${{ steps.resolve_dependencies.outcome == 'success' && steps.dart_format_phase57.outcome == 'success' && steps.analyze.outcome == 'success' && steps.flutter_tests.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p build-artifacts
+          log_file=build-artifacts/phase42-repository-security-tests.log
+          : > "$log_file"
+          test_files=(
+            test/video_providers/source_contracts_test.dart
+            test/video_providers/source_engine_contract_test.dart
+            test/video_providers/source_repository_manager_test.dart
+            test/video_providers/unified/quickjs_source_engine_test.dart
+            test/video_providers/source_repository_parser_test.dart
+            test/video_providers/source_repository_client_test.dart
+            test/video_providers/stremio_addon_provider_test.dart
+            test/video_providers/source_repository_revision_test.dart
+            test/video_providers/source_host_policy_test.dart
+            test/video_providers/quickjs_bridge_security_test.dart
+            test/video_providers/vidking_direct_provider_test.dart
+          )
+          printf 'Phase42 repository/security test files: %s\\n' "${#test_files[@]}" | tee -a "$log_file"
+          for test_file in "${test_files[@]}"; do
+            if [ ! -s "$test_file" ]; then
+              printf 'Required Phase42 test file is missing or empty: %s\\n' "$test_file" | tee -a "$log_file"
+              exit 2
+            fi
+            printf '  - %s\\n' "$test_file" | tee -a "$log_file"
+          done
+          flutter test --no-pub --reporter expanded --timeout 90s --concurrency=2 \\
+            "${test_files[@]}" 2>&1 | tee -a "$log_file"
+          command_status=${PIPESTATUS[0]}
+          if [ "$command_status" -eq 0 ] && ! grep -Eq 'All tests passed|[0-9]+ tests passed' "$log_file"; then
+            printf 'Phase42 test completion marker was not observed.\\n' | tee -a "$log_file"
+            command_status=3
+          fi
+          printf '\\nPhase42 repository/security test exit code: %s\\n' "$command_status" | tee -a "$log_file"
+          exit "$command_status"
+
       - name: Generate Android Gradle Wrapper after Flutter pre-build checks
         id: gradle_wrapper
         # Create the wrapper only after every earlier required validation succeeds.
-        if: ${{ steps.resolve_dependencies.outcome == 'success' && steps.dart_format_phase57.outcome == 'success' && steps.analyze.outcome == 'success' && steps.flutter_tests.outcome == 'success' && steps.setup_java.outcome == 'success' && steps.setup_gradle.outcome == 'success' && steps.setup_flutter.outcome == 'success' && steps.setup_android_sdk.outcome == 'success' }}
+        if: ${{ steps.resolve_dependencies.outcome == 'success' && steps.dart_format_phase57.outcome == 'success' && steps.analyze.outcome == 'success' && steps.flutter_tests.outcome == 'success' && steps.phase42_security_tests.outcome == 'success' && steps.setup_java.outcome == 'success' && steps.setup_gradle.outcome == 'success' && steps.setup_flutter.outcome == 'success' && steps.setup_android_sdk.outcome == 'success' }}
         working-directory: android
         shell: bash
         run: |
@@ -471,7 +515,7 @@ jobs:
       # Gradle also compiles the production Android sources before running them.
       - name: Run focused Android ABI and offline-download contract tests
         id: android_unit_tests
-        if: ${{ steps.resolve_dependencies.outcome == 'success' && steps.dart_format_phase57.outcome == 'success' && steps.analyze.outcome == 'success' && steps.flutter_tests.outcome == 'success' && steps.gradle_wrapper.outcome == 'success' }}
+        if: ${{ steps.resolve_dependencies.outcome == 'success' && steps.dart_format_phase57.outcome == 'success' && steps.analyze.outcome == 'success' && steps.flutter_tests.outcome == 'success' && steps.phase42_security_tests.outcome == 'success' && steps.gradle_wrapper.outcome == 'success' }}
         working-directory: android
         timeout-minutes: 12
         shell: bash
@@ -688,7 +732,7 @@ jobs:
       - name: Build production ${{ env.BUILD_MODE }} APK (local development mode, ARM64 only)
         id: build_apk
         # Build only after dependency resolution, formatting, full analysis, the focused Flutter suite recorded in its test log, Gradle wrapper generation, and focused Android ABI/download contract tests succeed.
-        if: ${{ steps.resolve_dependencies.outcome == 'success' && steps.dart_format_phase57.outcome == 'success' && steps.analyze.outcome == 'success' && steps.flutter_tests.outcome == 'success' && steps.gradle_wrapper.outcome == 'success' && steps.android_unit_tests.outcome == 'success' }}
+        if: ${{ steps.resolve_dependencies.outcome == 'success' && steps.dart_format_phase57.outcome == 'success' && steps.analyze.outcome == 'success' && steps.flutter_tests.outcome == 'success' && steps.phase42_security_tests.outcome == 'success' && steps.gradle_wrapper.outcome == 'success' && steps.android_unit_tests.outcome == 'success' }}
         shell: bash
         run: |
           set -uo pipefail
