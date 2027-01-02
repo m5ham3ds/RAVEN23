@@ -550,6 +550,121 @@ void main() {
   );
 
   test(
+    'Stremio tries one alternate catalogue when the default catalogue is empty',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        switch (request.uri.path) {
+          case '/addon/manifest.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'id': 'org.example.catalog-fallback',
+              'resources': <Object?>[
+                <String, Object?>{'name': 'catalog', 'types': <String>['movie']},
+                <String, Object?>{'name': 'stream', 'types': <String>['movie']},
+              ],
+              'catalogs': <Object?>[
+                <String, Object?>{'type': 'movie', 'id': 'popular'},
+                <String, Object?>{'type': 'movie', 'id': 'recent'},
+                <String, Object?>{'type': 'movie', 'id': 'archive'},
+              ],
+            });
+          case '/addon/catalog/movie/popular.json':
+            return _jsonResponse(200, <String, dynamic>{'metas': <Object?>[]});
+          case '/addon/catalog/movie/recent.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'metas': <Object?>[
+                <String, Object?>{'id': 'tt98765', 'type': 'movie'},
+              ],
+            });
+          case '/addon/stream/movie/tt98765.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{'url': 'https://media.example.com/recent.mp4'},
+              ],
+            });
+          case '/recent.mp4':
+            return _rangeResponse();
+          default:
+            return _response(404, 'not found');
+        }
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(result.reason, SourceHealthReason.streamsExtracted);
+        expect(result.resultCount, 1);
+        expect(result.extractedStreamCount, 1);
+        expect(result.categoryEvidence['movies']?.mediaTransportValidated, isTrue);
+        expect(
+          adapter.requests.map((request) => request.uri.path),
+          <String>[
+            '/addon/manifest.json',
+            '/addon/catalog/movie/popular.json',
+            '/addon/catalog/movie/recent.json',
+            '/addon/stream/movie/tt98765.json',
+            '/recent.mp4',
+          ],
+        );
+        expect(
+          adapter.requests.any(
+            (request) => request.uri.path == '/addon/catalog/movie/archive.json',
+          ),
+          isFalse,
+        );
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'Stremio does not use a same-category fallback after an authorization barrier',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        switch (request.uri.path) {
+          case '/addon/manifest.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'id': 'org.example.catalog-auth-barrier',
+              'resources': <Object?>[
+                <String, Object?>{'name': 'catalog', 'types': <String>['movie']},
+                <String, Object?>{'name': 'stream', 'types': <String>['movie']},
+              ],
+              'catalogs': <Object?>[
+                <String, Object?>{'type': 'movie', 'id': 'popular'},
+                <String, Object?>{'type': 'movie', 'id': 'recent'},
+              ],
+            });
+          case '/addon/catalog/movie/popular.json':
+            return _response(401, 'unauthorized');
+          default:
+            return _response(404, 'not found');
+        }
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+
+        expect(result.status, SourceHealthStatus.needsConfiguration);
+        expect(result.reason, SourceHealthReason.unauthorized);
+        expect(result.httpStatusCode, 401);
+        expect(result.categoryEvidence['movies']?.status, SourceHealthStatus.needsConfiguration);
+        expect(
+          adapter.requests.map((request) => request.uri.path),
+          <String>[
+            '/addon/manifest.json',
+            '/addon/catalog/movie/popular.json',
+          ],
+        );
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
     'Stremio checks movie and series catalogues independently',
     () async {
       final adapter = _FakeHttpAdapter((request) {
@@ -816,6 +931,7 @@ void main() {
               },
               <String, Object?>{'type': 'movie', 'id': 'popular'},
               <String, Object?>{'type': 'movie', 'id': 'popular-secondary'},
+              <String, Object?>{'type': 'movie', 'id': 'popular-tertiary'},
               <String, Object?>{'type': 'series', 'id': 'recent'},
               <String, Object?>{'type': 'anime', 'id': 'seasonal'},
               <String, Object?>{'type': 'documentary', 'id': 'archive'},
@@ -845,6 +961,7 @@ void main() {
           requestedPaths,
           containsAll(<String>[
             '/addon/catalog/movie/popular.json',
+            '/addon/catalog/movie/popular-secondary.json',
             '/addon/catalog/series/recent.json',
             '/addon/catalog/anime/seasonal.json',
           ]),
@@ -855,7 +972,7 @@ void main() {
         );
         expect(
           requestedPaths,
-          isNot(contains('/addon/catalog/movie/popular-secondary.json')),
+          isNot(contains('/addon/catalog/movie/popular-tertiary.json')),
         );
         expect(
           requestedPaths,

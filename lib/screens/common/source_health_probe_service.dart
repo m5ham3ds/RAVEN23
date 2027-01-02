@@ -1641,10 +1641,9 @@ class SourceHealthProbeService {
       );
     }
 
-    // Collect one optional-extra-free default catalogue per distinct
-    // category. The manifest body is already capped at 512 KiB; the selected
-    // network probes remain capped at three categories below.
-    final catalogsByCategory = <String, Map<String, dynamic>>{};
+    // Retain at most two optional-extra-free, resource-compatible
+    // catalogues per category: a default and one bounded alternate.
+    final catalogsByCategory = <String, List<Map<String, dynamic>>>{};
     for (final rawCatalog in rawCatalogs.whereType<Map>()) {
       final candidate = Map<String, dynamic>.from(rawCatalog);
       final catalogId = _nonEmptyString(candidate['id']);
@@ -1667,7 +1666,11 @@ class SourceHealthProbeService {
       if (requiresExtra) continue;
 
       final category = _stremioCategoryName(catalogType);
-      catalogsByCategory.putIfAbsent(category, () => candidate);
+      final candidates = catalogsByCategory.putIfAbsent(
+        category,
+        () => <Map<String, dynamic>>[],
+      );
+      if (candidates.length < 2) candidates.add(candidate);
     }
 
     if (catalogsByCategory.isEmpty) {
@@ -1694,13 +1697,13 @@ class SourceHealthProbeService {
     final categoryResults = <SourceHealthCheckResult>[];
     for (final categoryName in orderedCategoryNames) {
       final categoryWatch = Stopwatch()..start();
-      final result = await _checkStremioCatalog(
+      final result = await _checkStremioCategoryWithFallback(
         source,
         manifestUri: manifestUri,
         rawResources: rawResources,
         rootTypes: rootTypes,
         rootIdPrefixes: rootIdPrefixes,
-        catalog: catalogsByCategory[categoryName]!,
+        catalogs: catalogsByCategory[categoryName]!,
         categoryWatch: categoryWatch,
       );
       categoryResults.add(result);
@@ -1780,6 +1783,56 @@ class SourceHealthProbeService {
       categoryEvidence: categoryEvidence,
       watch: watch,
     );
+  }
+
+  bool _isTerminalStremioResult(SourceHealthCheckResult result) =>
+      result.status == SourceHealthStatus.needsConfiguration ||
+      result.status == SourceHealthStatus.temporarilyBlocked ||
+      result.reason == SourceHealthReason.unauthorized ||
+      result.reason == SourceHealthReason.forbidden ||
+      result.reason == SourceHealthReason.rateLimited ||
+      result.reason == SourceHealthReason.cloudflare ||
+      result.reason == SourceHealthReason.configurationRequired;
+
+  bool _shouldTryAlternateStremioCatalog(SourceHealthCheckResult result) =>
+      (result.status == SourceHealthStatus.reachable &&
+          (result.reason == SourceHealthReason.emptySearchResults ||
+              result.reason == SourceHealthReason.endpointResponded)) ||
+      (result.status == SourceHealthStatus.failed &&
+          result.reason == SourceHealthReason.pathNotFound);
+
+  Future<SourceHealthCheckResult> _checkStremioCategoryWithFallback(
+    SourceManifest source, {
+    required Uri manifestUri,
+    required List<dynamic> rawResources,
+    required List<String> rootTypes,
+    required List<String> rootIdPrefixes,
+    required List<Map<String, dynamic>> catalogs,
+    required Stopwatch categoryWatch,
+  }) async {
+    SourceHealthCheckResult? lastResult;
+    final candidateCount = math.min(2, catalogs.length).toInt();
+    for (var index = 0; index < candidateCount; index++) {
+      // _checkStremioCatalog stops the category watch when it builds each
+      // result. Resume it only when testing the one allowed alternate.
+      if (index > 0) categoryWatch.start();
+      final result = await _checkStremioCatalog(
+        source,
+        manifestUri: manifestUri,
+        rawResources: rawResources,
+        rootTypes: rootTypes,
+        rootIdPrefixes: rootIdPrefixes,
+        catalog: catalogs[index],
+        categoryWatch: categoryWatch,
+      );
+      lastResult = result;
+      if (index + 1 >= candidateCount ||
+          _isTerminalStremioResult(result) ||
+          !_shouldTryAlternateStremioCatalog(result)) {
+        return result;
+      }
+    }
+    return lastResult!;
   }
 
   Future<SourceHealthCheckResult> _checkStremioCatalog(
