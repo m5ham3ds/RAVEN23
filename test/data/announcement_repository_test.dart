@@ -177,6 +177,61 @@ void main() {
     expect(requests.any((request) => request.uri.path.contains('/push/messages/')), isFalse);
   });
 
+  test('a support status notice is shown and acknowledged without Push', () async {
+    await signIn();
+    const announcementId = 'c3a25f66-ccf8-4ec7-8518-a230c2f79f42';
+    h.adapter.enqueueJson({
+      'success': true,
+      'data': {
+        'items': [
+          {
+            'id': announcementId,
+            'title': 'Your RAVEN23 support request status changed',
+            'body': 'RAVEN23 Support updated request RV-8C8F5001. Status: in progress. Open Contact Support in your account for details.',
+            'category': 'info',
+            'read_at': null,
+          },
+        ],
+      },
+    });
+    h.adapter.enqueueJson({
+      'success': true,
+      'data': {'id': announcementId, 'read': true},
+    });
+
+    final shown = <InAppMessagePayload>[];
+    final controller = InAppMessageController(
+      AnnouncementRepository(h.dio),
+      h.preferences,
+      (payload, acknowledge) async {
+        shown.add(payload);
+        await acknowledge();
+        return true;
+      },
+      currentOwner: () => 'user:7',
+    );
+    addTearDown(controller.dispose);
+
+    await controller.boot();
+
+    expect(shown, hasLength(1));
+    expect(shown.single.id, announcementId);
+    expect(shown.single.isAnnouncement, isTrue);
+    expect(shown.single.displayType, 'modal');
+    expect(shown.single.title, contains('status changed'));
+    expect(shown.single.body, contains('in progress'));
+
+    final requests = h.adapter.requests;
+    expect(
+      requests.any((request) =>
+          request.method == 'POST' &&
+          request.uri.path.endsWith('/user/announcements/$announcementId/read') &&
+          request.extra['sessionOwner'] == 'user:7'),
+      isTrue,
+    );
+    expect(requests.any((request) => request.uri.path.contains('/push/messages/')), isFalse);
+  });
+
   test('bad envelopes and offline requests retry without poisoning the cache', () async {
     await signIn();
     final repository = AnnouncementRepository(h.dio);
