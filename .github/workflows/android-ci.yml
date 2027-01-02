@@ -414,7 +414,7 @@ jobs:
               printf 'Required focused test file is missing or empty: %s\n' "$test_file" | tee -a "$log_file"
               exit 2
             fi
-            printf '  - %s\n' "$test_file" | tee -a "$log_file"
+              printf '  - %s\n' "$test_file" | tee -a "$log_file"
           done
           flutter test --no-pub --reporter expanded --timeout 90s --concurrency=2 \
             "${test_files[@]}" 2>&1 | tee -a "$log_file"
@@ -452,22 +452,21 @@ jobs:
             test/video_providers/quickjs_bridge_security_test.dart
             test/video_providers/vidking_direct_provider_test.dart
           )
-          printf 'Phase42 repository/security test files: %s\\n' "${#test_files[@]}" | tee -a "$log_file"
+          printf 'Phase42 repository/security test files: %s\n' "${#test_files[@]}" | tee -a "$log_file"
           for test_file in "${test_files[@]}"; do
             if [ ! -s "$test_file" ]; then
-              printf 'Required Phase42 test file is missing or empty: %s\\n' "$test_file" | tee -a "$log_file"
+              printf 'Required Phase42 test file is missing or empty: %s\n' "$test_file" | tee -a "$log_file"
               exit 2
             fi
-            printf '  - %s\\n' "$test_file" | tee -a "$log_file"
+              printf '  - %s\n' "$test_file" | tee -a "$log_file"
           done
-          flutter test --no-pub --reporter expanded --timeout 30s --concurrency=4 \\
-            "${test_files[@]}" 2>&1 | tee -a "$log_file"
+          flutter test --no-pub --reporter expanded --timeout 30s --concurrency=4 "${test_files[@]}" 2>&1 | tee -a "$log_file"
           command_status=${PIPESTATUS[0]}
           if [ "$command_status" -eq 0 ] && ! grep -Eq 'All tests passed|[0-9]+ tests passed' "$log_file"; then
-            printf 'Phase42 test completion marker was not observed.\\n' | tee -a "$log_file"
+            printf 'Phase42 test completion marker was not observed.\n' | tee -a "$log_file"
             command_status=3
           fi
-          printf '\\nPhase42 repository/security test exit code: %s\\n' "$command_status" | tee -a "$log_file"
+          printf '\nPhase42 repository/security test exit code: %s\n' "$command_status" | tee -a "$log_file"
           exit "$command_status"
 
       - name: Generate Android Gradle Wrapper after Flutter pre-build checks
