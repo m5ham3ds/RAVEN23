@@ -14,6 +14,7 @@ class _FakeQuickJsProviderRuntime extends QuickJsProviderRuntime {
   final searchedTerms = <String>[];
   final requestedStreamUrls = <String>[];
   final searchResultsByQuery = <String, List<Map<String, Object?>>>{};
+  final searchFailuresByCategory = <String, Object>{};
   final videoSourcesByListingUrl =
       <String, List<Map<String, Object?>>>{};
 
@@ -32,7 +33,10 @@ class _FakeQuickJsProviderRuntime extends QuickJsProviderRuntime {
         final query = arguments[0] as String;
         final options = arguments[2] as Map<String, dynamic>;
         searchedTerms.add(query);
-        searchedCategories.add(options['category'] as String);
+        final category = options['category'] as String;
+        searchedCategories.add(category);
+        final searchFailure = searchFailuresByCategory[category];
+        if (searchFailure != null) throw searchFailure;
         final configured = searchResultsByQuery[query];
         if (configured != null) return configured;
         return <Map<String, Object?>>[
@@ -291,6 +295,91 @@ void main() {
         expect(result.status, SourceHealthStatus.healthy);
         expect(result.mediaTransportValidated, isTrue);
         expect(result.extractedStreamCount, 1);
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'QuickJS stops later category searches after an authorization barrier',
+    () async {
+      final runtime = _FakeQuickJsProviderRuntime()
+        ..searchFailuresByCategory['movie'] =
+            Exception('HTTP error 401 Unauthorized');
+      final probe = SourceHealthProbeService(quickJsRuntime: runtime);
+      const source = SourceManifest(
+        id: 'auth-blocked-provider',
+        name: 'Auth Blocked Provider',
+        tags: <String>['movies', 'series', 'anime'],
+        engine: SourceEngineDescriptor(
+          rawType: 'javascript',
+          kind: SourceEngineKind.javascript,
+          endpoint: 'https://example.com/provider.js',
+        ),
+      );
+
+      try {
+        final result = await probe.checkVideoSource(source);
+
+        expect(runtime.searchedCategories, <String>['movie']);
+        expect(result.status, SourceHealthStatus.needsConfiguration);
+        expect(result.reason, SourceHealthReason.unauthorized);
+        expect(result.httpStatusCode, 401);
+        expect(result.categoryEvidence.keys, <String>['movies']);
+        expect(
+          result.categoryEvidence['movies']?.status,
+          SourceHealthStatus.needsConfiguration,
+        );
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'QuickJS stops later categories after a rate-limited media transport sample',
+    () async {
+      final runtime = _FakeQuickJsProviderRuntime()
+        ..videoSourcesByListingUrl['https://listing.example.com/movie'] =
+            <Map<String, Object?>>[
+              <String, Object?>{
+                'url': 'https://media.example.com/blocked.mp4',
+                'quality': '720p',
+                'container': 'mp4',
+              },
+            ];
+      final adapter = _FakeHttpAdapter(
+        (request) => _response(429, 'rate limited'),
+      );
+      final probe = _probeWithAdapter(adapter, runtime: runtime);
+      const source = SourceManifest(
+        id: 'rate-limited-provider',
+        name: 'Rate Limited Provider',
+        tags: <String>['movies', 'series'],
+        engine: SourceEngineDescriptor(
+          rawType: 'javascript',
+          kind: SourceEngineKind.javascript,
+          endpoint: 'https://example.com/provider.js',
+        ),
+      );
+
+      try {
+        final result = await probe.checkVideoSource(source);
+
+        expect(runtime.searchedCategories, <String>['movie']);
+        expect(
+          adapter.requests.map((request) => request.uri.path),
+          <String>['/blocked.mp4'],
+        );
+        expect(result.status, SourceHealthStatus.temporarilyBlocked);
+        expect(result.reason, SourceHealthReason.rateLimited);
+        expect(result.httpStatusCode, 429);
+        expect(result.categoryEvidence.keys, <String>['movies']);
+        expect(
+          result.categoryEvidence['movies']?.reason,
+          SourceHealthReason.rateLimited,
+        );
       } finally {
         probe.dispose();
       }
