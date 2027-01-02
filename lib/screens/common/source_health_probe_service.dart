@@ -1538,6 +1538,7 @@ class SourceHealthProbeService {
         watch: watch,
       );
     }
+
     final rawResources = manifest['resources'];
     if (_nonEmptyString(manifest['id']) == null ||
         rawResources is! List ||
@@ -1579,9 +1580,6 @@ class SourceHealthProbeService {
         .where((value) => value.isNotEmpty)
         .toList(growable: false);
 
-    // A valid manifest may expose only a stream resource and require the
-    // caller to supply a media ID. Do not fabricate an ID or report this as
-    // stream health; wait for a real catalogue-provided ID.
     if (!_stremioSupportsResource(
       rawResources,
       'catalog',
@@ -1608,7 +1606,9 @@ class SourceHealthProbeService {
       );
     }
 
-    Map<String, dynamic>? selectedCatalog;
+    // Check one optional-extra-free default catalogue for each distinct
+    // content category. The three-category cap prevents catalogue crawling.
+    final catalogsByCategory = <String, Map<String, dynamic>>{};
     for (final rawCatalog in rawCatalogs.whereType<Map>()) {
       final candidate = Map<String, dynamic>.from(rawCatalog);
       final catalogId = _nonEmptyString(candidate['id']);
@@ -1629,11 +1629,13 @@ class SourceHealthProbeService {
         (item) => item is Map && item['isRequired'] == true,
       );
       if (requiresExtra) continue;
-      selectedCatalog = candidate;
-      break;
+
+      final category = _stremioCategoryName(catalogType);
+      catalogsByCategory.putIfAbsent(category, () => candidate);
+      if (catalogsByCategory.length >= 3) break;
     }
 
-    if (selectedCatalog == null) {
+    if (catalogsByCategory.isEmpty) {
       return _result(
         source,
         status: SourceHealthStatus.reachable,
@@ -1643,9 +1645,117 @@ class SourceHealthProbeService {
       );
     }
 
-    final catalogType = _nonEmptyString(selectedCatalog['type'])!
-        .toLowerCase();
-    final catalogId = _nonEmptyString(selectedCatalog['id'])!;
+    final categoryResults = <SourceHealthCheckResult>[];
+    for (final entry in catalogsByCategory.entries) {
+      final categoryWatch = Stopwatch()..start();
+      final result = await _checkStremioCatalog(
+        source,
+        manifestUri: manifestUri,
+        rawResources: rawResources,
+        rootTypes: rootTypes,
+        rootIdPrefixes: rootIdPrefixes,
+        catalog: entry.value,
+        categoryWatch: categoryWatch,
+      );
+      categoryResults.add(result);
+
+      // Authentication/configuration and anti-bot blocks generally apply to
+      // the whole add-on. Preserve the category evidence and stop there rather
+      // than repeating requests against the same blocked service.
+      if (result.status == SourceHealthStatus.needsConfiguration ||
+          result.status == SourceHealthStatus.temporarilyBlocked ||
+          result.reason == SourceHealthReason.unauthorized ||
+          result.reason == SourceHealthReason.forbidden ||
+          result.reason == SourceHealthReason.rateLimited ||
+          result.reason == SourceHealthReason.cloudflare ||
+          result.reason == SourceHealthReason.configurationRequired) {
+        break;
+      }
+    }
+
+    final categoryEvidence = <String, SourceHealthCategoryEvidence>{};
+    for (final result in categoryResults) {
+      categoryEvidence.addAll(result.categoryEvidence);
+    }
+
+    final firstResult = categoryResults.first;
+    final sameOutcome = categoryResults.every(
+      (result) =>
+          result.status == firstResult.status &&
+          result.reason == firstResult.reason,
+    );
+    final allHealthy = categoryResults.every(
+      (result) => result.status == SourceHealthStatus.healthy,
+    );
+    final allReachable = categoryResults.every(
+      (result) => result.status == SourceHealthStatus.reachable,
+    );
+
+    final aggregateStatus = allHealthy
+        ? SourceHealthStatus.healthy
+        : allReachable
+        ? SourceHealthStatus.reachable
+        : sameOutcome
+        ? firstResult.status
+        : SourceHealthStatus.partial;
+    final aggregateReason = allHealthy
+        ? SourceHealthReason.streamsExtracted
+        : allReachable
+        ? categoryResults.every(
+                (result) =>
+                    result.reason == SourceHealthReason.emptySearchResults,
+              )
+              ? SourceHealthReason.emptySearchResults
+              : SourceHealthReason.endpointResponded
+        : sameOutcome
+        ? firstResult.reason
+        : SourceHealthReason.partialCategoryFailure;
+
+    final firstHttpFailure = categoryResults
+        .map((result) => result.httpStatusCode)
+        .firstWhere((value) => value != null, orElse: () => null);
+    final totalResults = categoryResults.fold<int>(
+      0,
+      (total, result) => total + (result.resultCount ?? 0),
+    );
+    final totalStreams = categoryResults.fold<int>(
+      0,
+      (total, result) => total + result.extractedStreamCount,
+    );
+
+    return _result(
+      source,
+      status: aggregateStatus,
+      reason: aggregateReason,
+      resultCount: totalResults,
+      extractedStreamCount: totalStreams,
+      mediaTransportValidated: totalStreams > 0,
+      httpStatusCode: firstHttpFailure,
+      categoryEvidence: categoryEvidence,
+      watch: watch,
+    );
+  }
+
+  Future<SourceHealthCheckResult> _checkStremioCatalog(
+    SourceManifest source, {
+    required Uri manifestUri,
+    required List<dynamic> rawResources,
+    required List<String> rootTypes,
+    required List<String> rootIdPrefixes,
+    required Map<String, dynamic> catalog,
+    required Stopwatch categoryWatch,
+  }) async {
+    final catalogId = _nonEmptyString(catalog['id']);
+    final catalogType = _nonEmptyString(catalog['type'])?.toLowerCase();
+    if (catalogId == null || catalogType == null) {
+      return _stremioCategoryResult(
+        source,
+        watch: categoryWatch,
+        category: 'unknown',
+        status: SourceHealthStatus.failed,
+        reason: SourceHealthReason.invalidResponse,
+      );
+    }
     final category = _stremioCategoryName(catalogType);
     final catalogUri = _stremioResourceUri(
       manifestUri,
@@ -1659,7 +1769,7 @@ class SourceHealthProbeService {
       final failure = _classifyError(error);
       return _stremioCategoryResult(
         source,
-        watch: watch,
+        watch: categoryWatch,
         category: category,
         status: failure.status,
         reason: failure.reason,
@@ -1672,7 +1782,7 @@ class SourceHealthProbeService {
       final failure = _classifyResponse(catalogResponse);
       return _stremioCategoryResult(
         source,
-        watch: watch,
+        watch: categoryWatch,
         category: category,
         status: failure.status,
         reason: failure.reason,
@@ -1692,7 +1802,7 @@ class SourceHealthProbeService {
           _isStremioConfigurationPage(catalogResponse);
       return _stremioCategoryResult(
         source,
-        watch: watch,
+        watch: categoryWatch,
         category: category,
         status: blocked
             ? SourceHealthStatus.temporarilyBlocked
@@ -1710,7 +1820,7 @@ class SourceHealthProbeService {
     if (rawMetas.isEmpty) {
       return _stremioCategoryResult(
         source,
-        watch: watch,
+        watch: categoryWatch,
         category: category,
         status: SourceHealthStatus.reachable,
         reason: SourceHealthReason.emptySearchResults,
@@ -1747,7 +1857,7 @@ class SourceHealthProbeService {
       );
       return _stremioCategoryResult(
         source,
-        watch: watch,
+        watch: categoryWatch,
         category: category,
         resultCount: rawMetas.length,
         status: hasUsableMeta
@@ -1763,7 +1873,6 @@ class SourceHealthProbeService {
     _MediaProbeOutcome? bestFailure;
     var transportAttempts = 0;
     var lastStreamStatus = catalogStatus;
-    final resultCategory = _stremioCategoryName(catalogType);
 
     for (final sampleMeta in sampleMetas) {
       final metaId = _nonEmptyString(sampleMeta['id'])!;
@@ -1786,8 +1895,8 @@ class SourceHealthProbeService {
         if (_isTerminalStremioFailure(outcome)) {
           return _stremioCategoryResult(
             source,
-            watch: watch,
-            category: resultCategory,
+            watch: categoryWatch,
+            category: category,
             resultCount: rawMetas.length,
             status: outcome.status,
             reason: outcome.reason,
@@ -1812,8 +1921,8 @@ class SourceHealthProbeService {
         if (_isTerminalStremioFailure(outcome)) {
           return _stremioCategoryResult(
             source,
-            watch: watch,
-            category: resultCategory,
+            watch: categoryWatch,
+            category: category,
             resultCount: rawMetas.length,
             status: outcome.status,
             reason: outcome.reason,
@@ -1853,8 +1962,8 @@ class SourceHealthProbeService {
         if (_isTerminalStremioFailure(outcome)) {
           return _stremioCategoryResult(
             source,
-            watch: watch,
-            category: resultCategory,
+            watch: categoryWatch,
+            category: category,
             resultCount: rawMetas.length,
             status: outcome.status,
             reason: outcome.reason,
@@ -1882,7 +1991,7 @@ class SourceHealthProbeService {
         break;
       }
       if (sampleUrl == null) {
-        final outcome = const _MediaProbeOutcome(
+        const outcome = _MediaProbeOutcome(
           status: SourceHealthStatus.partial,
           reason: SourceHealthReason.streamExtractionFailed,
         );
@@ -1893,15 +2002,15 @@ class SourceHealthProbeService {
         continue;
       }
 
-      // Phase81 keeps the existing two-transport-candidate ceiling, but draws
-      // one candidate from each of two real catalogue entries where possible.
+      // The per-category budget is still two real catalogue entries, with
+      // one transport sample taken from each entry where available.
       transportAttempts++;
       final outcome = await _validateMediaStream(sampleUrl);
       if (outcome.validated) {
         return _stremioCategoryResult(
           source,
-          watch: watch,
-          category: resultCategory,
+          watch: categoryWatch,
+          category: category,
           resultCount: rawMetas.length,
           streamCount: 1,
           status: SourceHealthStatus.healthy,
@@ -1916,14 +2025,13 @@ class SourceHealthProbeService {
       if (transportAttempts >= 2) break;
     }
 
-    final resultStatus =
-        bestFailure?.status ?? SourceHealthStatus.partial;
+    final resultStatus = bestFailure?.status ?? SourceHealthStatus.partial;
     final resultReason =
         bestFailure?.reason ?? SourceHealthReason.streamExtractionFailed;
     return _stremioCategoryResult(
       source,
-      watch: watch,
-      category: resultCategory,
+      watch: categoryWatch,
+      category: category,
       resultCount: rawMetas.length,
       streamCount: 0,
       status: resultStatus,
