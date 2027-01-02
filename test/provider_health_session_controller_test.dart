@@ -567,14 +567,17 @@ void main() {
     expect(result.status, SourceHealthStatus.temporarilyBlocked);
     expect(result.reason, SourceHealthReason.rateLimited);
     expect(result.httpStatusCode, 429);
-    expect(result.categoryEvidence.values, hasLength(2));
+    // A rate limit is provider-wide: retain the blocked category only and
+    // do not issue further category searches after the terminal response.
+    expect(result.categoryEvidence.keys, <String>['movies']);
+    expect(result.categoryEvidence.values, hasLength(1));
     expect(
-      result.categoryEvidence.values,
-      everyElement(
-        predicate<SourceHealthCategoryEvidence>(
-          (item) => item.status == SourceHealthStatus.temporarilyBlocked,
-        ),
-      ),
+      result.categoryEvidence['movies']?.status,
+      SourceHealthStatus.temporarilyBlocked,
+    );
+    expect(
+      result.categoryEvidence['movies']?.reason,
+      SourceHealthReason.rateLimited,
     );
   });
 
