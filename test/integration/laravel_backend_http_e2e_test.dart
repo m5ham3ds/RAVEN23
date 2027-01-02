@@ -16,6 +16,7 @@ import 'package:raven23/data/repositories/recently_watched_repository.dart';
 import 'package:raven23/data/sources/google_identity_client.dart';
 import 'package:raven23/data/sources/laravel_api.dart';
 import 'package:raven23/presentation/session/session_view_model.dart';
+import 'package:raven23/services/support_ticket_service.dart';
 import '../support/fakes.dart';
 
 class _MemoryTokenStore extends SecureTokenStore {
@@ -45,7 +46,7 @@ class _NoopGoogleIdentity implements GoogleIdentityClient {
 
 void main() {
   test(
-    'real Flutter HTTP client completes Laravel register, login, profile, device and Recently Watched v2 ACK',
+    'real Flutter HTTP client completes Laravel auth, support tickets, devices and Recently Watched v2 ACK',
     () async {
       const configuredUrl = String.fromEnvironment('LARAVEL_API_URL');
       expect(
@@ -136,6 +137,47 @@ void main() {
         err: (failure) => fail('Authenticated profile request failed: $failure'),
       );
       expect(currentUser.id, registered.user.id);
+
+      // Exercise the real application support-ticket service over HTTP. The
+      // integration workflow uses only its per-run disposable PostgreSQL DB.
+      final supportTickets = SupportTicketService(LaravelApi(dio));
+      final createdTicket = await supportTickets.create(
+        category: 'other',
+        subject: 'CI support ticket contract',
+        message: 'Verify ticket creation through the production Flutter API client.',
+      );
+      final supportTicketId = createdTicket['id']?.toString() ?? '';
+      expect(supportTicketId, isNotEmpty);
+      expect(createdTicket['status'], 'open');
+      expect(createdTicket['can_reply'], isTrue);
+      final initialMessages = createdTicket['messages'] as List<dynamic>;
+      expect(initialMessages, hasLength(1));
+      expect((initialMessages.single as Map)['body'],
+          'Verify ticket creation through the production Flutter API client.');
+
+      final listedTickets = await supportTickets.list(page: 1, perPage: 10);
+      final listedItems = listedTickets['items'] as List<dynamic>;
+      expect(
+        listedItems.whereType<Map>().any((ticket) => ticket['id'] == supportTicketId),
+        isTrue,
+      );
+
+      final ticketDetail = await supportTickets.detail(supportTicketId);
+      expect(ticketDetail['id'], supportTicketId);
+      expect(ticketDetail['can_reply'], isTrue);
+      expect(ticketDetail['messages'], hasLength(1));
+
+      const userReply = 'The account owner can reply through the support screen.';
+      final repliedTicket = await supportTickets.reply(
+        ticketId: supportTicketId,
+        message: userReply,
+      );
+      final repliedMessages = repliedTicket['messages'] as List<dynamic>;
+      expect(
+        repliedMessages.whereType<Map>().any((message) => message['body'] == userReply),
+        isTrue,
+      );
+      expect(repliedTicket['can_reply'], isTrue);
 
       final devices = await DeviceRepository(dio).listSignedInDevices(
         owner: 'user:${registered.user.id}',
@@ -252,6 +294,32 @@ void main() {
       expect(tokenStore.value, isNull);
       final signedOutProfile = await repository.profile();
       expect(signedOutProfile, isA<Err<AppUser>>());
+      
+      // A second real Laravel account must see an empty list and must not be
+      // able to resolve the first account's ticket ID.
+      final secondSuffix = DateTime.now().microsecondsSinceEpoch.toString();
+      final secondSignUp = await session.signUp(
+        RegisterRequest(
+          name: 'RAVEN23 Second CI Account',
+          email: 'raven23-ci-owner-$secondSuffix@example.test',
+          username: 'raven_ci_owner_$secondSuffix',
+          password: password,
+        ),
+      );
+      secondSignUp.when(
+        ok: (value) => value,
+        err: (failure) => fail('Second Laravel account registration failed: $failure'),
+      );
+      final secondAccountTickets = SupportTicketService(LaravelApi(dio));
+      final secondAccountList = await secondAccountTickets.list();
+      expect(secondAccountList['items'], isEmpty);
+      try {
+        await secondAccountTickets.detail(supportTicketId);
+        fail('A different account must not read another user support ticket.');
+      } on DioException catch (error) {
+        expect(error.response?.statusCode, 404);
+      }
+
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
