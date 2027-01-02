@@ -460,7 +460,7 @@ jobs:
             fi
             printf '  - %s\\n' "$test_file" | tee -a "$log_file"
           done
-          flutter test --no-pub --reporter expanded --timeout 90s --concurrency=2 \\
+          flutter test --no-pub --reporter expanded --timeout 30s --concurrency=4 \\
             "${test_files[@]}" 2>&1 | tee -a "$log_file"
           command_status=${PIPESTATUS[0]}
           if [ "$command_status" -eq 0 ] && ! grep -Eq 'All tests passed|[0-9]+ tests passed' "$log_file"; then
@@ -1000,6 +1000,7 @@ jobs:
           name: RAVEN23-focused-prebuild-test-diagnostics
           path: |
             build-artifacts/flutter-prebuild-tests.log
+            build-artifacts/phase42-repository-security-tests.log
             build-artifacts/android-mihon-abi-test.log
             build-artifacts/phase57-dart-format.log
             build/app/test-results/**
