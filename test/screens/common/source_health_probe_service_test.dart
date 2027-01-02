@@ -712,6 +712,84 @@ void main() {
   );
 
   test(
+    'Stremio prioritizes Movies, Series and Anime over earlier secondary catalogues',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        if (request.uri.path == '/addon/manifest.json') {
+          return _jsonResponse(200, <String, dynamic>{
+            'id': 'org.example.category-priority',
+            'resources': <Object?>[
+              <String, Object?>{
+                'name': 'catalog',
+                'types': <String>[
+                  'documentary',
+                  'sports',
+                  'movie',
+                  'series',
+                  'anime',
+                ],
+              },
+              <String, Object?>{
+                'name': 'stream',
+                'types': <String>[
+                  'documentary',
+                  'sports',
+                  'movie',
+                  'series',
+                  'anime',
+                ],
+              },
+            ],
+            // Secondary types intentionally precede all three core lanes.
+            'catalogs': <Object?>[
+              <String, Object?>{'type': 'documentary', 'id': 'archive'},
+              <String, Object?>{'type': 'sports', 'id': 'live'},
+              <String, Object?>{'type': 'movie', 'id': 'popular'},
+              <String, Object?>{'type': 'series', 'id': 'recent'},
+              <String, Object?>{'type': 'anime', 'id': 'seasonal'},
+            ],
+          });
+        }
+        if (request.uri.path.startsWith('/addon/catalog/')) {
+          return _jsonResponse(200, <String, dynamic>{'metas': <Object?>[]});
+        }
+        return _response(404, 'not found');
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+        final catalogueRequests = adapter.requests
+            .map((request) => request.uri.path)
+            .where((path) => path.startsWith('/addon/catalog/'))
+            .toList(growable: false);
+
+        expect(result.status, SourceHealthStatus.reachable);
+        expect(result.categoryEvidence.keys, <String>[
+          'movies',
+          'series',
+          'anime',
+        ]);
+        expect(catalogueRequests, <String>[
+          '/addon/catalog/movie/popular.json',
+          '/addon/catalog/series/recent.json',
+          '/addon/catalog/anime/seasonal.json',
+        ]);
+        expect(
+          catalogueRequests,
+          isNot(contains('/addon/catalog/documentary/archive.json')),
+        );
+        expect(
+          catalogueRequests,
+          isNot(contains('/addon/catalog/sports/live.json')),
+        );
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
     'Stremio deduplicates catalogues by category and applies the three-category cap',
     () async {
       final adapter = _FakeHttpAdapter((request) {

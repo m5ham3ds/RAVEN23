@@ -1641,8 +1641,9 @@ class SourceHealthProbeService {
       );
     }
 
-    // Check one optional-extra-free default catalogue for each distinct
-    // content category. The three-category cap prevents catalogue crawling.
+    // Collect one optional-extra-free default catalogue per distinct
+    // category. The manifest body is already capped at 512 KiB; the selected
+    // network probes remain capped at three categories below.
     final catalogsByCategory = <String, Map<String, dynamic>>{};
     for (final rawCatalog in rawCatalogs.whereType<Map>()) {
       final candidate = Map<String, dynamic>.from(rawCatalog);
@@ -1667,7 +1668,6 @@ class SourceHealthProbeService {
 
       final category = _stremioCategoryName(catalogType);
       catalogsByCategory.putIfAbsent(category, () => candidate);
-      if (catalogsByCategory.length >= 3) break;
     }
 
     if (catalogsByCategory.isEmpty) {
@@ -1680,8 +1680,19 @@ class SourceHealthProbeService {
       );
     }
 
+    // Prefer RAVEN23's core VOD lanes irrespective of upstream manifest
+    // ordering. Fill any remaining slot from other distinct types in their
+    // original declaration order; never exceed the three-category budget.
+    const preferredCategoryOrder = <String>['movies', 'series', 'anime'];
+    final orderedCategoryNames = <String>[
+      ...preferredCategoryOrder.where(catalogsByCategory.containsKey),
+      ...catalogsByCategory.keys.where(
+        (category) => !preferredCategoryOrder.contains(category),
+      ),
+    ].take(3);
+
     final categoryResults = <SourceHealthCheckResult>[];
-    for (final entry in catalogsByCategory.entries) {
+    for (final categoryName in orderedCategoryNames) {
       final categoryWatch = Stopwatch()..start();
       final result = await _checkStremioCatalog(
         source,
@@ -1689,7 +1700,7 @@ class SourceHealthProbeService {
         rawResources: rawResources,
         rootTypes: rootTypes,
         rootIdPrefixes: rootIdPrefixes,
-        catalog: entry.value,
+        catalog: catalogsByCategory[categoryName]!,
         categoryWatch: categoryWatch,
       );
       categoryResults.add(result);
