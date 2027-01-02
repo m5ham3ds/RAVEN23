@@ -46,3 +46,10 @@ The workflow YAML parses successfully, all 13 embedded Bash run blocks pass `bas
 A passing mocked contract test is `Contract Verified`, not `Playback Verified`. A source may be called playback verified only after a real, valid stream URL has been observed playing on a supported Android device, with headers/subtitles/quality/expiry behavior recorded.
 
 **Execution:** Flutter/Dart SDK is unavailable in the packaging environment. These tests are prepared but have not been executed locally; GitHub Actions must validate them.
+
+
+## CI acceptance record — 8 November 2026
+
+The earlier `Implementation prepared / CI pending` status was a packaging-time snapshot, not the final project disposition. The implementation tracker records Phase43 as **CI contract gate passed** in the shared Release gate `42428688859` (commit `45a734d9d8d42f55bea575e3630bab5054249029`). The same shared gate recorded 179 focused tests across 19 explicit files, Flutter Analyze, formatting, ARM64 Release and APK/ABI audit. The later current-main Phase42 gate #742 also reran its 11 source/security dependency contracts (115 tests) and Release ARM64 on `e254c2e3`.
+
+**Still not claimed:** the mocked route/mapping tests do not prove current external source uptime or playable media. AnimePahe Cloudflare/Turnstile behavior, real WebView navigation and live playback remain runtime/device acceptance, and no source should be labeled `Playback Verified` based on these CI results alone.

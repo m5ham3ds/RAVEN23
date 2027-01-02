@@ -1,6 +1,6 @@
 # Phase 43 — OpenStream Sources Integration Report
 
-**Status:** Implementation prepared — CI pending.  
+**Status:** ACCEPTED — shared CI/Release gate #42428688859; live playback remains unverified.  
 **Base:** `RAVEN23-PHASE42-IMPLEMENTATION-PENDING-CI.zip`.  
 **User decision:** Proceeded directly to Phase 43 without waiting for Phase 42 CI; Phase 42 and Phase 41 are not thereby marked accepted.
 
@@ -44,3 +44,10 @@ A byte comparison against the Phase 42 base archive found 6 new Phase43 plan/aud
 - AnimePahe still depends on Android WebView Cloudflare clearance; interactive challenges may not be solvable automatically.
 - Some anime sources may only support series in practice even though the shared anime mapper can map a feature-film id; verify provider-specific real playback before changing the capability declaration.
 - Explicit expiry is passed through only when upstream payload provides one; no TTL is inferred or fabricated.
+
+
+## CI acceptance record — 8 November 2026
+
+The earlier `Implementation prepared / CI pending` status was a packaging-time snapshot, not the final project disposition. The implementation tracker records Phase43 as **CI contract gate passed** in the shared Release gate `42428688859` (commit `45a734d9d8d42f55bea575e3630bab5054249029`). The same shared gate recorded 179 focused tests across 19 explicit files, Flutter Analyze, formatting, ARM64 Release and APK/ABI audit. The later current-main Phase42 gate #742 also reran its 11 source/security dependency contracts (115 tests) and Release ARM64 on `e254c2e3`.
+
+**Still not claimed:** the mocked route/mapping tests do not prove current external source uptime or playable media. AnimePahe Cloudflare/Turnstile behavior, real WebView navigation and live playback remain runtime/device acceptance, and no source should be labeled `Playback Verified` based on these CI results alone.
