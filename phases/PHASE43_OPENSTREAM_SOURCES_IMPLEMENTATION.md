@@ -3,7 +3,7 @@
 ## Base and preservation
 
 - Base archive: `RAVEN23-PHASE42-IMPLEMENTATION-PENDING-CI.zip`.
-- Phase 42 and Phase 41 are carried forward with their prior `CI pending` status; starting Phase 43 was explicitly requested by the user.
+- Phase 41/42 were pending at the original Phase43 packaging point. Their later CI acceptance is recorded in the implementation tracker; Phase43 was subsequently included in the shared integration/Release gate #42428688859.
 - Existing engine registry and playback pipeline are retained. No player engine, player adapter contract or fallback ranking changes were made.
 
 ## Implementation changes

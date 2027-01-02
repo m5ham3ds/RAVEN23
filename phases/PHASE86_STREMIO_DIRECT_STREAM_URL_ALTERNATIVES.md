@@ -51,4 +51,4 @@ Passing CI proves bounded URL selection with deterministic fixtures, not live ad
 - The support-ticket category dropdown's deprecated initializer was migrated to `initialValue` in the same corrective commit.
 - Phase86 uses deterministic fake HTTP responses. CI does not prove live Stremio add-on availability or actual media decoding/playback. The source-health dashboard must continue to distinguish transport validation from Playback Verified.
 
-**Disposition:** Phase86 source/CI accepted. No Phase87 scope is currently specified in the source-health plan; it should be opened from a separately audited requirement rather than inferred from this phase.
+**Disposition:** Phase86 source/CI accepted. A later audit found that the production Stremio adapter preserves `stream.headers` and `behaviorHints.proxyHeaders.request`, while the health probe previously validated media URLs without these declared request headers. Phase87 addresses this separate audited gap and prevents provider credentials from crossing a redirect to a different origin.

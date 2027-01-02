@@ -493,6 +493,214 @@ void main() {
   );
 
   test(
+    'Stremio health validation forwards bounded stream request headers',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        switch (request.uri.path) {
+          case '/addon/manifest.json':
+            return _jsonResponse(200, _stremioManifest());
+          case '/addon/catalog/movie/popular.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'metas': <Object?>[
+                <String, Object?>{'id': 'tt87001', 'type': 'movie'},
+              ],
+            });
+          case '/addon/stream/movie/tt87001.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{
+                  'url': 'https://media.example.com/protected.mp4',
+                  'behaviorHints': <String, Object?>{
+                    'proxyHeaders': <String, Object?>{
+                      'request': <String, String>{
+                        'Referer': 'https://upstream.example/watch',
+                        'User-Agent': 'OpenStream Health Fixture',
+                        'Authorization': 'Bearer stream-token',
+                        'Cookie': 'session=stream-cookie',
+                        'X-Source-Marker': 'from-proxy',
+                        'Range': 'bytes=100-200',
+                        'Host': 'spoofed.example',
+                        'Connection': 'close',
+                        'X-Bad-Value': 'bad\r\ninjected: yes',
+                      },
+                    },
+                  },
+                  'headers': <String, String>{
+                    'Referer': 'https://player.example/title/87001',
+                    'X-Source-Marker': 'from-explicit',
+                  },
+                },
+              ],
+            });
+          case '/protected.mp4':
+            return _rangeResponse();
+          default:
+            return _response(404, 'not found');
+        }
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+        final mediaRequest = adapter.requests.singleWhere(
+          (request) => request.uri.path == '/protected.mp4',
+        );
+        final headers = <String, String>{
+          for (final entry in mediaRequest.headers.entries)
+            entry.key.toLowerCase(): entry.value.toString(),
+        };
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(headers['referer'], 'https://player.example/title/87001');
+        expect(headers['user-agent'], 'OpenStream Health Fixture');
+        expect(headers['authorization'], 'Bearer stream-token');
+        expect(headers['cookie'], 'session=stream-cookie');
+        expect(headers['x-source-marker'], 'from-explicit');
+        expect(headers['range'], 'bytes=0-0');
+        expect(headers.containsKey('host'), isFalse);
+        expect(headers.containsKey('connection'), isFalse);
+        expect(headers.containsKey('x-bad-value'), isFalse);
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'Stremio health validation preserves request headers for same-origin HLS segments',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        switch (request.uri.path) {
+          case '/addon/manifest.json':
+            return _jsonResponse(200, _stremioManifest());
+          case '/addon/catalog/movie/popular.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'metas': <Object?>[
+                <String, Object?>{'id': 'tt87002', 'type': 'movie'},
+              ],
+            });
+          case '/addon/stream/movie/tt87002.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{
+                  'url': 'https://media.example.com/master.m3u8',
+                  'headers': <String, String>{
+                    'Referer': 'https://player.example/',
+                    'Authorization': 'Bearer hls-token',
+                  },
+                },
+              ],
+            });
+          case '/master.m3u8':
+            return _response(200, '#EXTM3U\n#EXTINF:5,\nsegment.ts\n');
+          case '/segment.ts':
+            return _rangeResponse();
+          default:
+            return _response(404, 'not found');
+        }
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+        final playlistRequest = adapter.requests.singleWhere(
+          (request) => request.uri.path == '/master.m3u8',
+        );
+        final segmentRequest = adapter.requests.singleWhere(
+          (request) => request.uri.path == '/segment.ts',
+        );
+        Map<String, String> normalizedHeaders(RequestOptions request) => {
+          for (final entry in request.headers.entries)
+            entry.key.toLowerCase(): entry.value.toString(),
+        };
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(normalizedHeaders(playlistRequest)['authorization'], 'Bearer hls-token');
+        expect(normalizedHeaders(segmentRequest)['authorization'], 'Bearer hls-token');
+        expect(normalizedHeaders(segmentRequest)['referer'], 'https://player.example/');
+        expect(normalizedHeaders(segmentRequest)['range'], 'bytes=0-0');
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'Stremio health validation strips stream credentials on cross-origin redirects',
+    () async {
+      final adapter = _FakeHttpAdapter((request) {
+        switch (request.uri.path) {
+          case '/addon/manifest.json':
+            return _jsonResponse(200, _stremioManifest());
+          case '/addon/catalog/movie/popular.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'metas': <Object?>[
+                <String, Object?>{'id': 'tt87003', 'type': 'movie'},
+              ],
+            });
+          case '/addon/stream/movie/tt87003.json':
+            return _jsonResponse(200, <String, dynamic>{
+              'streams': <Object?>[
+                <String, Object?>{
+                  'url': 'https://media.example.com/protected.mp4',
+                  'headers': <String, String>{
+                    'Authorization': 'Bearer do-not-leak',
+                    'Cookie': 'session=do-not-leak',
+                    'Referer': 'https://player.example/',
+                    'User-Agent': 'OpenStream Health Fixture',
+                    'X-Provider-Token': 'do-not-leak',
+                  },
+                },
+              ],
+            });
+          case '/protected.mp4':
+            return _response(
+              302,
+              '',
+              headers: <String, List<String>>{
+                'location': <String>['https://edge.example/final.mp4'],
+              },
+            );
+          case '/final.mp4':
+            return _rangeResponse();
+          default:
+            return _response(404, 'not found');
+        }
+      });
+      final probe = _probeWithAdapter(adapter);
+
+      try {
+        final result = await probe.checkVideoSource(_stremioSource());
+        final originalRequest = adapter.requests.singleWhere(
+          (request) => request.uri.path == '/protected.mp4',
+        );
+        final redirectedRequest = adapter.requests.singleWhere(
+          (request) => request.uri.path == '/final.mp4',
+        );
+        Map<String, String> normalizedHeaders(RequestOptions request) => {
+          for (final entry in request.headers.entries)
+            entry.key.toLowerCase(): entry.value.toString(),
+        };
+        final originalHeaders = normalizedHeaders(originalRequest);
+        final redirectedHeaders = normalizedHeaders(redirectedRequest);
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(originalHeaders['authorization'], 'Bearer do-not-leak');
+        expect(originalHeaders['cookie'], 'session=do-not-leak');
+        expect(originalHeaders['x-provider-token'], 'do-not-leak');
+        expect(redirectedHeaders['authorization'], isNull);
+        expect(redirectedHeaders['cookie'], isNull);
+        expect(redirectedHeaders['referer'], isNull);
+        expect(redirectedHeaders['user-agent'], isNull);
+        expect(redirectedHeaders['x-provider-token'], isNull);
+        expect(redirectedHeaders['range'], 'bytes=0-0');
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
     'Stremio validates a second direct URL from the same metadata response',
     () async {
       final adapter = _FakeHttpAdapter((request) {

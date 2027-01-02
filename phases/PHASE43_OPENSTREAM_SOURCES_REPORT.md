@@ -32,7 +32,7 @@ The implementation adds exact manifest-to-route and lifecycle checks, determinis
 
 ## Phase 43 acceptance state
 
-The code and focused tests are prepared. Static packaging checks passed. Phase 43 remains `In Progress / CI Pending`. The next gate must run the explicit 15-file test list, analyzer, formatter and Release ARM64 build. Real device playback checks remain separate.
+The initial packaging-time `CI Pending` statement above is historical. The current implementation tracker records Phase43 as accepted within shared integration/Release gate #42428688859 (commit 45a734d9d8d42f55bea575e3630bab5054249029), which completed 179 focused tests across 19 explicit files, Flutter Analyze/formatting, ARM64 Release and APK/ABI audit. This later shared gate supersedes the earlier pending state. Real device playback checks remain separate.
 
 ## Packaging integrity
 

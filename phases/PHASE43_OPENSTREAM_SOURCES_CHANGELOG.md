@@ -30,3 +30,8 @@
 The earlier `Implementation prepared / CI pending` status was a packaging-time snapshot, not the final project disposition. The implementation tracker records Phase43 as **CI contract gate passed** in the shared Release gate `42428688859` (commit `45a734d9d8d42f55bea575e3630bab5054249029`). The same shared gate recorded 179 focused tests across 19 explicit files, Flutter Analyze, formatting, ARM64 Release and APK/ABI audit. The later current-main Phase42 gate #742 also reran its 11 source/security dependency contracts (115 tests) and Release ARM64 on `e254c2e3`.
 
 **Still not claimed:** the mocked route/mapping tests do not prove current external source uptime or playable media. AnimePahe Cloudflare/Turnstile behavior, real WebView navigation and live playback remain runtime/device acceptance, and no source should be labeled `Playback Verified` based on these CI results alone.
+
+
+## Phase43 acceptance reconciliation — 2027-01-02
+
+The initial packaging-time CI-pending note is superseded by shared integration/Release gate #42428688859 as recorded in the implementation tracker: 179 focused tests / 19 files and ARM64-only APK audit passed. Live source availability and playback remain unverified.
