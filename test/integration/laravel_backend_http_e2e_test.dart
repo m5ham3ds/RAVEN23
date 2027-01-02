@@ -302,7 +302,7 @@ void main() {
         RegisterRequest(
           name: 'RAVEN23 Second CI Account',
           email: 'raven23-ci-owner-$secondSuffix@example.test',
-          username: 'raven_ci_owner_$secondSuffix',
+          username: 'ci_$secondSuffix',
           password: password,
         ),
       );
