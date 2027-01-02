@@ -368,9 +368,11 @@ void main() {
         final result = await probe.checkVideoSource(source);
 
         expect(runtime.searchedCategories, <String>['movie']);
+        // Phase80 permits one bounded retry for an idempotent 429.
+        // Phase83 must still avoid probing the next content category.
         expect(
           adapter.requests.map((request) => request.uri.path),
-          <String>['/blocked.mp4'],
+          <String>['/blocked.mp4', '/blocked.mp4'],
         );
         expect(result.status, SourceHealthStatus.temporarilyBlocked);
         expect(result.reason, SourceHealthReason.rateLimited);
