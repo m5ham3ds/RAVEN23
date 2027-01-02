@@ -323,6 +323,177 @@ void main() {
   );
 
   test(
+    'QuickJS header sanitization rejects control bytes and folds duplicate names',
+    () async {
+      final runtime = _FakeQuickJsProviderRuntime()
+        ..videoSourcesByListingUrl['https://listing.example.com/movie'] =
+            <Map<String, Object?>>[
+              <String, Object?>{
+                'url': 'https://media.example.com/protected.mp4',
+                'container': 'mp4',
+                'headers': <String, String>{
+                  'Referer': 'https://first.example/title',
+                  'referer': 'https://last.example/title',
+                  'X-Control-Start': 'badvalue',
+                  'X-Control-Delete': 'badvalue',
+                  'X-Allowed-Tab': 'left	right',
+                  'X-Too-Large': List<String>.filled(2049, 'x').join(),
+                  'X-Multibyte-Too-Large': List<String>.filled(513, '😀').join(),
+                },
+              },
+            ];
+      final adapter = _FakeHttpAdapter((request) {
+        if (request.uri.path == '/protected.mp4') return _rangeResponse();
+        return _response(404, 'not found');
+      });
+      final probe = _probeWithAdapter(adapter, runtime: runtime);
+      const source = SourceManifest(
+        id: 'quickjs-header-sanitizer-provider',
+        name: 'QuickJS Header Sanitizer Provider',
+        tags: <String>['movies'],
+        engine: SourceEngineDescriptor(
+          rawType: 'javascript',
+          kind: SourceEngineKind.javascript,
+          endpoint: 'https://example.com/provider.js',
+        ),
+      );
+
+      try {
+        final result = await probe.checkVideoSource(source);
+        final request = adapter.requests.singleWhere(
+          (item) => item.uri.path == '/protected.mp4',
+        );
+        final headers = <String, String>{
+          for (final entry in request.headers.entries)
+            entry.key.toLowerCase(): entry.value.toString(),
+        };
+
+        expect(result.status, SourceHealthStatus.healthy);
+        expect(headers['referer'], 'https://last.example/title');
+        expect(headers['x-allowed-tab'], 'left	right');
+        expect(headers.containsKey('x-control-start'), isFalse);
+        expect(headers.containsKey('x-control-delete'), isFalse);
+        expect(headers.containsKey('x-too-large'), isFalse);
+        expect(headers.containsKey('x-multibyte-too-large'), isFalse);
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
+    'QuickJS header sanitization enforces provider header count and UTF-8 aggregate budget',
+    () async {
+      final countHeaders = <String, String>{
+        'Authorization': 'Bearer count-budget',
+        for (var i = 0; i < 20; i++) 'X-Count-$i': 'v',
+        'Referer': 'https://late.example/title',
+      };
+      final runtime = _FakeQuickJsProviderRuntime()
+        ..searchResultsByQuery['M'] = <Map<String, Object?>>[
+          <String, Object?>{
+            'id': 'count',
+            'url': 'https://listing.example.com/count',
+          },
+        ]
+        ..videoSourcesByListingUrl['https://listing.example.com/count'] =
+            <Map<String, Object?>>[
+              <String, Object?>{
+                'url': 'https://media.example.com/count.mp4',
+                'container': 'mp4',
+                'headers': countHeaders,
+              },
+            ]
+        ..videoSourcesByListingUrl['https://listing.example.com/aggregate'] =
+            <Map<String, Object?>>[
+              <String, Object?>{
+                'url': 'https://media.example.com/aggregate.mp4',
+                'container': 'mp4',
+                'headers': <String, String>{
+                  'X-Large-A': List<String>.filled(2000, 'a').join(),
+                  'X-Large-B': List<String>.filled(2000, 'b').join(),
+                  'X-Large-C': List<String>.filled(2000, 'c').join(),
+                  'X-Large-D': List<String>.filled(2000, 'd').join(),
+                  'X-Overflow': List<String>.filled(2000, 'o').join(),
+                  'Authorization': 'Bearer still-kept',
+                  'Referer': 'https://late-safe.example/title',
+                },
+              },
+            ];
+      final adapter = _FakeHttpAdapter((request) {
+        if (request.uri.path.endsWith('.mp4')) return _rangeResponse();
+        return _response(404, 'not found');
+      });
+      final probe = _probeWithAdapter(adapter, runtime: runtime);
+      const countSource = SourceManifest(
+        id: 'quickjs-header-count-provider',
+        name: 'QuickJS Header Count Provider',
+        tags: <String>['movies'],
+        engine: SourceEngineDescriptor(
+          rawType: 'javascript',
+          kind: SourceEngineKind.javascript,
+          endpoint: 'https://example.com/provider.js',
+        ),
+      );
+
+      try {
+        final countResult = await probe.checkVideoSource(countSource);
+        final countRequest = adapter.requests.singleWhere(
+          (item) => item.uri.path == '/count.mp4',
+        );
+        final countHeaders = <String, String>{
+          for (final entry in countRequest.headers.entries)
+            entry.key.toLowerCase(): entry.value.toString(),
+        };
+        final countNames = countHeaders.keys
+            .where((name) => name.startsWith('x-count-'))
+            .toList(growable: false);
+
+        expect(countResult.status, SourceHealthStatus.healthy);
+        expect(countHeaders['authorization'], 'Bearer count-budget');
+        expect(countNames, hasLength(15));
+        expect(countHeaders.containsKey('x-count-14'), isTrue);
+        expect(countHeaders.containsKey('x-count-15'), isFalse);
+        expect(countHeaders.containsKey('referer'), isFalse);
+
+        const aggregateSource = SourceManifest(
+          id: 'quickjs-header-aggregate-provider',
+          name: 'QuickJS Header Aggregate Provider',
+          tags: <String>['movies'],
+          engine: SourceEngineDescriptor(
+            rawType: 'javascript',
+            kind: SourceEngineKind.javascript,
+            endpoint: 'https://example.com/provider.js',
+          ),
+        );
+        // Use the same QuickJS category/listing contract while replacing the
+        // first listing URL with the aggregate-budget fixture.
+        runtime.searchResultsByQuery['M'] = <Map<String, Object?>>[
+          <String, Object?>{
+            'id': 'aggregate',
+            'url': 'https://listing.example.com/aggregate',
+          },
+        ];
+        final aggregateResult = await probe.checkVideoSource(aggregateSource);
+        final aggregateRequest = adapter.requests.singleWhere(
+          (item) => item.uri.path == '/aggregate.mp4',
+        );
+        final aggregateHeaders = <String, String>{
+          for (final entry in aggregateRequest.headers.entries)
+            entry.key.toLowerCase(): entry.value.toString(),
+        };
+
+        expect(aggregateResult.status, SourceHealthStatus.healthy);
+        expect(aggregateHeaders['authorization'], 'Bearer still-kept');
+        expect(aggregateHeaders['referer'], 'https://late-safe.example/title');
+        expect(aggregateHeaders.containsKey('x-overflow'), isFalse);
+      } finally {
+        probe.dispose();
+      }
+    },
+  );
+
+  test(
     'QuickJS retries an empty generic search with one bounded fallback query',
     () async {
       final runtime = _FakeQuickJsProviderRuntime()

@@ -1398,9 +1398,13 @@ class SourceHealthProbeService {
       final name = entry.key.trim();
       final value = entry.value;
       final normalizedName = name.toLowerCase();
+      final valueBytes = utf8.encode(value).length;
+      final hasForbiddenControl = value.codeUnits.any(
+        (unit) => (unit < 0x20 && unit != 0x09) || unit == 0x7f,
+      );
       if (!RegExp(r"^[A-Za-z0-9!#$%&'*+.^_|~-]{1,64}$").hasMatch(name) ||
-          value.length > 2048 ||
-          value.codeUnits.any((unit) => unit == 0 || unit == 10 || unit == 13)) {
+          valueBytes > 2048 ||
+          hasForbiddenControl) {
         continue;
       }
       if (const <String>{
@@ -1421,13 +1425,15 @@ class SourceHealthProbeService {
       }
       merged[normalizedName] = MapEntry<String, String>(name, value);
     }
+
     final result = <String, String>{};
-    var totalCharacters = 0;
+    var totalBytes = 0;
     for (final entry in merged.values) {
-      final size = entry.key.length + entry.value.length;
-      if (result.length >= 16 || totalCharacters + size > 8192) break;
+      if (result.length >= 16) break;
+      final size = entry.key.length + utf8.encode(entry.value).length;
+      if (totalBytes + size > 8192) continue;
       result[entry.key] = entry.value;
-      totalCharacters += size;
+      totalBytes += size;
     }
     return result;
   }

@@ -1,6 +1,6 @@
 # Current verified main status — 2 January 2027
 
-## SOURCE HEALTH TRACK — Phase88 accepted; Phase89 next
+## SOURCE HEALTH TRACK — Phase88 accepted; Phase89 in progress
 
 This track concerns the RAVEN23 source/server health checker only. It is independent of the RAVEN23-ADMIN feature-development plan and does not include ADMIN phase numbering.
 
@@ -1100,4 +1100,4 @@ The corrective change restores `applicationId` and Google OAuth metadata to the 
 - The client snapshot contract covers cold 200, process restart with ETag 304, and offline last-known-good cache, excluding TMDB secrets and the internal Backend URL.
 - APK: 45.48 MiB, package `com.m5ham3ds.raven23`, version 4.4.0 (versionCode 12), arm64-v8a only. SHA-256 `74990ada5bba0324115bce415d2e1c6290900cc183cb5d02ac5675888c780d00`. It is signed with the CI development key, not the production distribution key.
 - `MigrationFlags.config` remains disabled. Physical device and Android TV cold/offline checks are still required before the Laravel config migration is accepted for rollout.
-- **Next: Phase89 — provider-header sanitizer boundary and control-character hardening.** Reject disallowed C0 controls and DEL while allowing horizontal tab, preserve 16-header / 2,048-per-value / 8,192-total bounds, ensure over-budget values do not suppress later safe headers, and test case-insensitive duplicate names and exact budget boundaries.
+- **Phase89 implementation under validation** — provider-header sanitizer boundary hardening. Header values now reject C0 control bytes except HTAB and reject DEL; per-value and aggregate limits are measured in UTF-8 bytes; aggregate-overflow entries are skipped so later safe headers can still fit; case-insensitive duplicate names are folded consistently. New tests cover control bytes, HTAB, duplicate casing, per-value UTF-8 bytes, 16-header cap and 8,192-byte aggregate recovery. Details: [PHASE89_PROVIDER_HEADER_SANITIZER_BOUNDARIES.md](PHASE89_PROVIDER_HEADER_SANITIZER_BOUNDARIES.md).
